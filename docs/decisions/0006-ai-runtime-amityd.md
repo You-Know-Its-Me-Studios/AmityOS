@@ -1,6 +1,26 @@
 # 0006: amityd, the Amity AI runtime
 
-Status: accepted (default from the owner's brief).
+Status: accepted (default from the owner's brief); **amended by the owner on 2026-11-21,
+see the next section. Where the two differ, the amendment wins.**
+
+## Amendment, 2026-11-21: Amity runs in the cloud
+
+The owner ruled that the design screenshots are right and the brief's text is wrong on
+where the model runs: Amity is a cloud service ("Amity Cloud"), and no model is
+downloaded to the user's computer.
+
+- The **remote provider is the product**, not a stub. No local model backend is planned
+  or built; llama.cpp and ONNX Runtime are dropped from the dependency plan.
+- The `ModelProvider` trait, the D-Bus and socket APIs, the permission model and the
+  "ask before acting" rule stay as described below.
+- "Nothing leaves the machine unless the user enables a remote provider" becomes: nothing
+  is sent except what a granted permission covers for a task the user started (the
+  wording of screenshot 34).
+- VRAM scheduling no longer applies, as no model is loaded locally.
+- When Amity Cloud cannot be reached, the system shows the offline state of screenshot
+  15 and queues requests.
+- Open: the address, protocol and sign-in of Amity Cloud. The owner has to supply them;
+  nothing about the service is invented here.
 
 ## Decision
 

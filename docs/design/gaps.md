@@ -10,6 +10,16 @@ For the owner's review. Four lists:
 
 Numbers are screenshot numbers from [inventory.md](inventory.md).
 
+Two rulings by the owner on 2026-11-21 apply to everything below:
+
+- **Every screen has to match its reference almost exactly.** Each one is captured from
+  the running system at the reference's size and compared; a deviation is acceptable
+  only if it is listed in this file.
+- **Screens work for real in Phase 4.** The system code behind each screen (network,
+  sound, displays, updates, workspaces, the Amity service and so on) is written with the
+  screen instead of in Phases 5 to 8. The reference's sample content is used for the
+  comparison captures only.
+
 ## 1. Screenshots that contradict each other
 
 The rule is to follow the majority. Where the majority would not work as a product, the
@@ -17,7 +27,7 @@ entry says so and is marked **owner decision**.
 
 | # | Subject | What the screenshots show | Followed |
 |---|---|---|---|
-| 1.1 | Taskbar content | Full form in 01 (applications, prompt with key caps, agent state, status icons, workspace button, clock). Workspace-switcher form in 03 (applications, workspace segments, agent state, clock; no prompt). Reduced form in 24 screens (Amity button, prompt, clock; no applications although a window is open). 20 adds two applications to the reduced form. 15 replaces the prompt by an offline notice. | **Owner decision.** The majority is the reduced form, but it has no buttons for open windows, so windows could not be found or restored from it. Recommended: the full form of 01 as the product taskbar; each section can be switched off (28 has a switch for the prompt). The verification captures switch sections to match each screenshot. |
+| 1.1 | Taskbar content | Full form in 01 (applications, prompt with key caps, agent state, status icons, workspace button, clock). Workspace-switcher form in 03 (applications, workspace segments, agent state, clock; no prompt). Reduced form in 24 screens (Amity button, prompt, clock; no applications although a window is open). 20 adds two applications to the reduced form. 15 replaces the prompt by an offline notice. | **Decided by the owner, 2026-11-21: the full form of 01** is the product taskbar. The majority form has no buttons for open windows, so windows could not be found or restored from it. The verification captures switch sections off to match each screenshot. |
 | 1.2 | Text wrapping in the taskbar | In 01 the placeholder, the agent label and the date each wrap onto two lines. In every other screenshot they are on one line. | One line (majority). When the prompt is too narrow for its placeholder and key caps, the placeholder is shortened with an ellipsis. |
 | 1.3 | Window corner radius | The sheet (04) says 14 for windows. Measured: windows and toasts 16 (07, 01, 17), cards inside windows 14. | 16 for windows, 14 for cards (majority of screens). |
 | 1.4 | Dialog and popup radius | 20 (21), 22 (15, 22, 23, 24), 24 (14). The sheet gives 24 for the launcher only. | 22 for dialogs and popups; 24 for the launcher. |
@@ -41,8 +51,8 @@ phase that builds the feature.
 
 | # | Subject | Screenshot | Brief | Followed |
 |---|---|---|---|---|
-| 2.1 | Where Amity runs | "Amity runs in the cloud, so it will be back when you reconnect" (15); "Amity runs on Amity Cloud" (06); "Connected to Amity Cloud, idle" (04); Amity Cloud account, connection tests and plans (07, 31, 34, 38); "cloud" models (11). | Section 4: a local model first; "Nothing leaves the machine unless the user enables a remote provider"; a remote provider is a stub. | **Owner decision.** Recommended: the brief. Layouts stay; "Amity Cloud" becomes the name of the optional remote provider; the offline dialog (15) applies only while a remote provider is selected and says that the local model keeps working. |
-| 2.2 | Amity models | "Amity", "Amity Code", "Amity Vision" with stated abilities (06, 11); "[MODEL NAME]" (07). | "Don't invent or fake Amity model capabilities. Use a placeholder open model and label it as one." | The model lists show the models actually installed, each labelled with its real name and "placeholder open model". The three designed cards are used in fixtures only. |
+| 2.1 | Where Amity runs | "Amity runs in the cloud, so it will be back when you reconnect" (15); "Amity runs on Amity Cloud" (06); "Connected to Amity Cloud, idle" (04); Amity Cloud account, connection tests and plans (07, 31, 34, 38); "cloud" models (11). | Section 4: a local model first; "Nothing leaves the machine unless the user enables a remote provider"; a remote provider is a stub. | **Decided by the owner, 2026-11-21: the screenshots are right.** Amity runs in the cloud; nobody downloads models. The brief's local-model text is wrong on this point (decision 0006 is amended). The screens keep their Amity Cloud wording. Open: the service's address, protocol and sign-in, which the owner has to supply. |
+| 2.2 | Amity models | "Amity", "Amity Code", "Amity Vision" with stated abilities (06, 11); "[MODEL NAME]" (07). | "Don't invent or fake Amity model capabilities. Use a placeholder open model and label it as one." | The model lists show what Amity Cloud reports. Until the service is connected the three designed cards appear in fixtures only, and no ability is claimed in the running system. |
 | 2.3 | Kernel | "Kernel: Amity kernel (Rust)" (38); "Write verbose kernel messages to /SYSTEM/LOGS" (36). | Linux kernel; no "original kernel" language anywhere. | About shows the running Linux kernel release. The debug-log row describes the kernel log level and the journal. Not used in fixtures either: these two texts are replaced in the captures, and the comparison notes it. |
 | 2.4 | Shell | "Default shell: amsh" (36). | Mainstream Linux base. | The dropdown lists the shells in `/etc/shells`. |
 | 2.5 | Store | "Amity Store" with its own catalogue, "Amity skills", starter kits (11, 22). | Flatpak with Flathub by default, plus .deb for tools that need it. | The Store screen is a front end to Flatpak and the toolchain installers. "Amity skills" and kits have no definition in the brief: **owner decision** before the Store is made functional. |
