@@ -64,9 +64,8 @@ remove it from that set; the gate then fails until the crates that need it are r
 
 ### Patched third-party code in this repository
 
-| Component | Licence | Change |
-|---|---|---|
-| `vendor/softbuffer` (softbuffer 0.4.8) | MIT OR Apache-2.0 | two lines: Wayland buffers are created with an alpha channel. Reason and removal conditions: `vendor/softbuffer/AMITYOS-PATCH.md` |
+None. (Phase 3 carried a patched copy of softbuffer for the software renderer; it was removed when
+the shell moved to wgpu in Phase 4.)
 
 ### System libraries loaded at run time (dynamic linking)
 

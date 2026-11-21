@@ -1,0 +1,145 @@
+//! The desktop: wallpaper and desktop items (design screenshot 01).
+
+use amity_ui::{
+    pressable::{pressable, Appearance},
+    text::label,
+    theme,
+    tokens::{radius, typography, DESKTOP_DIM},
+};
+use iced::{
+    alignment::Horizontal,
+    widget::{column, container, image, pin, space, stack, text::Wrapping, Stack},
+    Alignment, Background, Color, ContentFit, Element, Length, Padding,
+};
+
+use super::taskbar::picture;
+use crate::{app::Message, model::DesktopItem};
+
+/// Side of a desktop item's cell.
+pub const CELL: f32 = 104.0;
+/// Distance between the columns of cells.
+pub const COLUMN_PITCH: f32 = 112.0;
+/// Distance of the first cell from the top and left edges of the screen.
+pub const MARGIN: f32 = 20.0;
+
+/// Characters of a label that fit on one line of a cell (13 px text in 96 px).
+const LABEL_LINE: usize = 13;
+
+/// Where item `index` sits: column by column, `rows` items per column.
+pub fn cell_position(index: usize, rows: usize) -> (f32, f32) {
+    let rows = rows.max(1);
+    let (column, row) = (index / rows, index % rows);
+    (
+        MARGIN + column as f32 * COLUMN_PITCH,
+        MARGIN + row as f32 * CELL,
+    )
+}
+
+/// How many items fit in a column on a screen whose work area is `height` high.
+pub fn rows_for(height: f32) -> usize {
+    (((height - MARGIN) / CELL).floor() as usize).max(1)
+}
+
+fn cell<'a>(item: &'a DesktopItem, index: usize) -> Element<'a, Message> {
+    // A label of two lines leaves less room: the picture gives way, as in the reference.
+    let two_lines = item.name.chars().count() > LABEL_LINE;
+    let side = if two_lines { 44.0 } else { 48.0 };
+    let name = label(item.name.clone(), typography::SMALL.weight(500).size(13.0, 16.0))
+        .color(theme::text())
+        .width(Length::Fill)
+        .align_x(Horizontal::Center)
+        .wrapping(Wrapping::Word);
+    let selected = item.selected;
+    pressable(
+        column![picture(&item.picture, side), space().height(8), name]
+            .align_x(Alignment::Center)
+            .width(Length::Fill),
+    )
+    .width(CELL)
+    .height(CELL)
+    .padding(Padding {
+        top: 10.0,
+        right: 4.0,
+        bottom: 4.0,
+        left: 4.0,
+    })
+    .align_y(iced::alignment::Vertical::Top)
+    .on_press(Message::DesktopItemPressed(index))
+    .style(move |status| {
+        if selected {
+            let fill = theme::selection();
+            let edge = theme::over(theme::tinted(theme::accent().soft(), 34), fill);
+            Appearance::filled(fill, radius::TILE).border(edge, 1.0)
+        } else if status.hovered {
+            Appearance::filled(theme::hover_fill(), radius::TILE)
+        } else {
+            Appearance::clear(radius::TILE)
+        }
+    })
+    .into()
+}
+
+/// The background surface of one screen.
+pub fn view<'a>(
+    wallpaper: Option<&image::Handle>,
+    items: &'a [DesktopItem],
+    rows: usize,
+    dimmed: bool,
+) -> Element<'a, Message> {
+    let backdrop: Element<'a, Message> = match wallpaper {
+        Some(handle) => image(handle.clone())
+            .content_fit(ContentFit::Cover)
+            .filter_method(image::FilterMethod::Linear)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        None => container(space())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Background::Color(theme::ground())),
+                ..container::Style::default()
+            })
+            .into(),
+    };
+
+    let mut layers: Stack<'a, Message> = stack![backdrop];
+    if dimmed {
+        let shade = 1.0 - f32::from(DESKTOP_DIM) / 100.0;
+        layers = layers.push(
+            container(space())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(Color { a: shade, ..Color::BLACK })),
+                    ..container::Style::default()
+                }),
+        );
+    }
+    for (index, item) in items.iter().enumerate() {
+        let (x, y) = cell_position(index, rows);
+        layers = layers.push(pin(cell(item, index)).x(x).y(y));
+    }
+    layers.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_fill_column_by_column() {
+        assert_eq!(cell_position(0, 6), (20.0, 20.0));
+        assert_eq!(cell_position(1, 6), (20.0, 124.0));
+        assert_eq!(cell_position(5, 6), (20.0, 540.0));
+        assert_eq!(cell_position(6, 6), (132.0, 20.0));
+        // A column never has zero rows.
+        assert_eq!(cell_position(2, 0), (244.0, 20.0));
+    }
+
+    #[test]
+    fn a_work_area_of_824_holds_seven_rows() {
+        assert_eq!(rows_for(824.0), 7);
+        assert_eq!(rows_for(50.0), 1);
+    }
+}

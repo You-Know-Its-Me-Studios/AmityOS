@@ -44,6 +44,15 @@ No requirement forces another toolkit.
 - **Icons.** Application icons are not drawn yet; a tile with the application's initials
   stands in. Phase 4 adds icon lookup (freedesktop icon themes) and the AmityOS icon set.
 
+## Renderer decision (Phase 4)
+
+The owner chose GPU rendering through wgpu on 2026-11-21. The shell and the applications
+build iced with the `wgpu` renderer only; the software renderer, the vendored softbuffer
+patch and the shadow restriction described above are gone. On a machine without a GPU,
+and in the test VM, wgpu runs on Mesa's software Vulkan driver (lavapipe, package
+`mesa-vulkan-drivers`). iced's `web-colors` feature is on: colours are blended in sRGB
+space, as in the design references.
+
 ## Fonts
 
 All three fonts in the design are under the SIL Open Font License 1.1, which allows
@@ -59,5 +68,3 @@ bundling and commercial use: Space Grotesk (display), Inter (UI) and JetBrains M
 | cosmic-text | MIT/Apache-2.0 | yes |
 | Space Grotesk, Inter, JetBrains Mono | OFL-1.1 | bundled font files |
 | iced_layershell, layershellev | MIT | yes |
-| tiny-skia | BSD-3-Clause | yes |
-| softbuffer (vendored, patched) | MIT OR Apache-2.0 | yes |

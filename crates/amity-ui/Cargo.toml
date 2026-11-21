@@ -9,8 +9,21 @@ publish.workspace = true
 
 [features]
 # The tokens alone have no dependencies (the compositor uses them that way).
-# `iced` adds the toolkit styles and components for the shell and the apps.
-iced = ["dep:iced"]
+# `iced` adds the components for the shell and the applications.
+iced = ["dep:iced", "dep:image"]
 
 [dependencies]
-iced = { version = "0.14", default-features = false, optional = true }
+# GPU rendering through wgpu (decision 0005). "web-colors": blend in sRGB space, as the
+# design references were composed.
+iced = { version = "0.14", default-features = false, optional = true, features = [
+    "wgpu",
+    "wayland",
+    "tokio",
+    "web-colors",
+    "svg",
+    "image-without-codecs",
+    "advanced",
+    "canvas",
+] }
+# PNG only: the emblem. iced's "image" feature would enable every codec.
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }

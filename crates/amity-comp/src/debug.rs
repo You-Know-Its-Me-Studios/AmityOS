@@ -53,6 +53,8 @@ struct DebugWindow {
     geometry: Option<[i32; 4]>,
     server_side_decoration: bool,
     x11: bool,
+    /// True once the window has attached a buffer: it has drawn something.
+    has_content: bool,
 }
 
 #[derive(Serialize)]
@@ -64,6 +66,8 @@ struct DebugOutput {
     /// Id of the fullscreen window that covers this output right now, hiding
     /// the taskbar and the other windows.
     covered_by: Option<u64>,
+    /// Namespaces of the shell surfaces on this output that have drawn something.
+    layers: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -77,6 +81,12 @@ struct DebugState {
     shell_running: bool,
     wayland_display: Option<String>,
     x11_display: Option<u32>,
+}
+
+/// True when the surface has a buffer attached.
+fn has_buffer(surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface) -> bool {
+    smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| state.buffer().is_some())
+        .unwrap_or(false)
 }
 
 fn socket_path() -> Option<PathBuf> {
@@ -191,6 +201,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                         [location.x, location.y, size.w, size.h]
                     }),
                     server_side_decoration: window.header_height() > 0,
+                    has_content: window.wl_surface().is_some_and(|surface| has_buffer(&surface)),
                     #[cfg(feature = "xwayland")]
                     x11: window.is_x11(),
                     #[cfg(not(feature = "xwayland"))]
@@ -228,6 +239,11 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                     .get::<crate::shell::FullscreenSurface>()
                     .and_then(|slot| slot.covering())
                     .and_then(|window| window.id()),
+                layers: smithay::desktop::layer_map_for_output(output)
+                    .layers()
+                    .filter(|layer| has_buffer(layer.wl_surface()))
+                    .map(|layer| layer.namespace().to_string())
+                    .collect(),
             })
             .collect();
         DebugState {

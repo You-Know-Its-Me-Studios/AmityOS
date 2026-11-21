@@ -1,0 +1,16 @@
+{
+  "01": {
+    "reference": "01 - Desktop.png",
+    "comparison": "01-desktop.jpg",
+    "mean_difference": 1.303,
+    "percent_over_8": 1.02,
+    "percent_over_32": 0.52
+  },
+  "04": {
+    "reference": "04 - Shell Design Language.png",
+    "comparison": "04-shell-design-language.jpg",
+    "mean_difference": 1.642,
+    "percent_over_8": 1.95,
+    "percent_over_32": 1.3
+  }
+}
