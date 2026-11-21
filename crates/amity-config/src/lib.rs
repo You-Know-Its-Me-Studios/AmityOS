@@ -216,6 +216,28 @@ impl Settings for Appearance {
     const NAME: &'static str = "appearance";
 }
 
+/// Settings > Developer (design screenshot 36).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Developer {
+    pub developer_mode: bool,
+    /// The shell terminals start; `None` for the shell of the user's account.
+    pub shell: Option<PathBuf>,
+}
+
+impl Default for Developer {
+    fn default() -> Self {
+        Developer {
+            developer_mode: true,
+            shell: None,
+        }
+    }
+}
+
+impl Settings for Developer {
+    const NAME: &'static str = "developer";
+}
+
 /// Settings > Storage (design screenshot 35).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

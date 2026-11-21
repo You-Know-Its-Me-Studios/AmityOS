@@ -4,6 +4,7 @@
 //! `pages` with its own model. `--page NAME` opens a page; `AMITY_FIXTURE=NN` shows the
 //! content of design reference NN instead of the system's state (verification only).
 
+mod developer;
 mod pages;
 mod system;
 
@@ -58,6 +59,7 @@ pub enum Message {
     Appearance(pages::appearance::Message),
     About(pages::about::Message),
     Storage(pages::storage::Message),
+    Developer(pages::developer::Message),
 }
 
 struct Settings {
@@ -67,6 +69,7 @@ struct Settings {
     appearance: pages::appearance::Model,
     about: pages::about::Model,
     storage: pages::storage::Model,
+    developer: pages::developer::Model,
 }
 
 impl Settings {
@@ -78,6 +81,7 @@ impl Settings {
             appearance: pages::appearance::Model::load(fixture),
             about: pages::about::Model::load(fixture),
             storage: pages::storage::Model::load(fixture),
+            developer: pages::developer::Model::load(fixture),
         };
         let entered = settings.entered(page);
         (settings, entered)
@@ -87,6 +91,7 @@ impl Settings {
     fn entered(&mut self, page: Page) -> Task<Message> {
         match page {
             Page::Storage => self.storage.shown().map(Message::Storage),
+            Page::Developer => self.developer.shown().map(Message::Developer),
             _ => Task::none(),
         }
     }
@@ -103,6 +108,7 @@ impl Settings {
             Message::Appearance(message) => self.appearance.update(message),
             Message::About(message) => return self.about.update(message).map(Message::About),
             Message::Storage(message) => return self.storage.update(message).map(Message::Storage),
+            Message::Developer(message) => return self.developer.update(message).map(Message::Developer),
         }
         Task::none()
     }
@@ -160,6 +166,7 @@ impl Settings {
             Page::Appearance => pages::appearance::view(&self.appearance).map(Message::Appearance),
             Page::About => pages::about::view(&self.about).map(Message::About),
             Page::Storage => pages::storage::view(&self.storage).map(Message::Storage),
+            Page::Developer => pages::developer::view(&self.developer).map(Message::Developer),
             other => pages::placeholder(other),
         };
         let content = scrollable(container(page).width(Length::Fill).padding(Padding {

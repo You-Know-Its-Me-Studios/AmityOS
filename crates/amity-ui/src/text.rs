@@ -117,14 +117,31 @@ impl<'a> Label<'a> {
 impl<'a, Message: 'a> From<Label<'a>> for Element<'a, Message> {
     fn from(label: Label<'a>) -> Self {
         Element::new(Nudge {
+            dx: 0.0,
             content: label.text.into(),
             dy: label.shift,
         })
     }
 }
 
-/// Draws its content moved down by `dy`; its place in the layout is unchanged.
+/// Draws `content` moved by (`dx`, `dy`) logical pixels. Its place in the layout is
+/// unchanged: for a mark that a reference has standing a few pixels off its place, also
+/// beyond the edge of what holds it.
+pub fn shifted<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    dx: f32,
+    dy: f32,
+) -> Element<'a, Message> {
+    Element::new(Nudge {
+        content: content.into(),
+        dx,
+        dy,
+    })
+}
+
+/// Draws its content moved by (`dx`, `dy`); its place in the layout is unchanged.
 struct Nudge<'a, Message> {
+    dx: f32,
     content: Element<'a, Message>,
     dy: f32,
 }
@@ -160,7 +177,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Nudge<'a, Message> {
     ) {
         use iced::advanced::Renderer as _;
 
-        renderer.with_translation(iced::Vector::new(0.0, self.dy), |renderer| {
+        renderer.with_translation(iced::Vector::new(self.dx, self.dy), |renderer| {
             self.content.as_widget().draw(
                 &tree.children[0],
                 renderer,

@@ -2,7 +2,7 @@
   "01": {
     "reference": "01 - Desktop.png",
     "comparison": "01-desktop.jpg",
-    "mean_difference": 1.092,
+    "mean_difference": 1.057,
     "percent_over_8": 0.93,
     "percent_over_32": 0.42
   },
@@ -30,9 +30,16 @@
   "35": {
     "reference": "35 - Settings - Storage.png",
     "comparison": "35-settings-storage.jpg",
-    "mean_difference": 1.841,
+    "mean_difference": 1.901,
     "percent_over_8": 1.64,
     "percent_over_32": 1.13
+  },
+  "36": {
+    "reference": "36 - Settings - Developer.png",
+    "comparison": "36-settings-developer.jpg",
+    "mean_difference": 1.485,
+    "percent_over_8": 1.39,
+    "percent_over_32": 0.89
   },
   "38": {
     "reference": "38 - Settings - About AmityOS.png",

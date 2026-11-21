@@ -165,6 +165,36 @@ pub fn search_field<'a, Message: Clone + 'a>(
     .into()
 }
 
+/// How the closed box of a dropdown looks.
+#[derive(Clone, Copy, Debug)]
+pub struct DropdownLook {
+    /// The type style of the chosen option.
+    pub text: crate::tokens::TypeStyle,
+    pub height: f32,
+    /// The size of the chevron.
+    pub chevron: f32,
+    pub corner: f32,
+    /// Between the option and the chevron.
+    pub spacing: f32,
+    /// The insets at the left and at the right, with the border.
+    pub left: f32,
+    pub right: f32,
+}
+
+impl Default for DropdownLook {
+    fn default() -> Self {
+        DropdownLook {
+            text: typography::BUTTON.weight(400),
+            height: metric::DROPDOWN,
+            chevron: 16.0,
+            corner: radius::SMALL,
+            spacing: 6.0,
+            left: 13.0,
+            right: 12.0,
+        }
+    }
+}
+
 /// A dropdown, 34 high and as wide as its chosen option: the option and a chevron.
 /// Pressing it opens the list of `options` below it.
 pub fn dropdown<'a, T, Message>(
@@ -176,23 +206,37 @@ where
     T: ToString + PartialEq + Clone + 'a,
     Message: Clone + 'a,
 {
+    dropdown_with(DropdownLook::default(), options, selected, on_select)
+}
+
+/// A [`dropdown`] whose closed box has a look of its own.
+pub fn dropdown_with<'a, T, Message>(
+    look: DropdownLook,
+    options: &[T],
+    selected: Option<T>,
+    on_select: impl Fn(T) -> Message + 'a,
+) -> Element<'a, Message>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    Message: Clone + 'a,
+{
     let current = selected.as_ref().map(ToString::to_string).unwrap_or_default();
     let anchor = container(
         row![
-            label(current, typography::BUTTON.weight(400)).color(theme::text()),
-            icon(Icon::ChevronDown, 16.0, theme::body()),
+            label(current, look.text).color(theme::text()),
+            icon(Icon::ChevronDown, look.chevron, theme::body()),
         ]
-        .spacing(6)
+        .spacing(look.spacing)
         .align_y(Alignment::Center),
     )
-    .height(metric::DROPDOWN)
+    .height(look.height)
     .padding(Padding {
-        left: 13.0,
-        right: 12.0,
+        left: look.left,
+        right: look.right,
         ..Padding::ZERO
     })
     .align_y(Vertical::Center)
-    .style(|_| crate::surfaces::panel(theme::surface(), theme::control_border(), radius::SMALL));
+    .style(move |_| crate::surfaces::panel(theme::surface(), theme::control_border(), look.corner));
 
     let mut list = column![].spacing(1);
     for option in options {

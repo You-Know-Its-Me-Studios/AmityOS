@@ -3,6 +3,7 @@
 pub mod about;
 pub mod amity;
 pub mod appearance;
+pub mod developer;
 pub mod storage;
 
 use amity_ui::{
@@ -14,19 +15,44 @@ use amity_ui::{
 };
 use iced::{
     widget::{column, space},
-    Element, Padding,
+    Element, Padding, Task,
 };
+
+/// Runs `work` on a thread of its own and delivers what it returns. A worker that dies
+/// delivers the default.
+pub fn on_worker<T, Message>(
+    work: impl FnOnce() -> T + Send + 'static,
+    done: fn(T) -> Message,
+) -> Task<Message>
+where
+    T: Default + Send + 'static,
+    Message: Send + 'static,
+{
+    Task::perform(
+        async move {
+            let (sender, receiver) = iced::futures::channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(work());
+            });
+            receiver.await.unwrap_or_default()
+        },
+        done,
+    )
+}
 
 /// An outlined button as the Settings pages draw it: a label of regular weight and a
 /// height that includes the border. Buttons of 36 and more have the radius of controls,
-/// smaller ones the small radius.
+/// smaller ones the small radius; those below 32 have a smaller label.
 pub fn outlined<'a, Message: Clone + 'a>(text: impl Into<String>, height: f32) -> Pressable<'a, Message> {
-    let (corner, padding) = if height >= 36.0 {
-        (radius::CONTROL, 15.4)
+    // The smallest ones, inside rows of a list, have a smaller label too.
+    let (corner, padding, size) = if height >= 36.0 {
+        (radius::CONTROL, 15.4, 13.0)
+    } else if height >= 32.0 {
+        (radius::SMALL, 12.8, 13.0)
     } else {
-        (radius::SMALL, 12.8)
+        (radius::SMALL, 10.9, 12.0)
     };
-    pressable(label(text, typography::BUTTON.weight(400)))
+    pressable(label(text, typography::BUTTON.weight(400).size(size, 18.0)))
         .height(height)
         .padding(Padding::from([0.0, padding]))
         .center()

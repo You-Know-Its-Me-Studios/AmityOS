@@ -41,6 +41,8 @@ entry says so and is marked **owner decision**.
 | 1.12 | Agent state wording | "Ready / Working / Waiting on you / Stopped" on the sheet; "amity · cloud" (01), "amity · waiting on you" (03), "amity · offline" (15) in the taskbar. | Taskbar label is `amity · <state>` in lower case, with the sheet's four states. "cloud" in 01 is treated as the name of the connection (see 2.1). |
 | 1.13 | Sample values | The connected network has IP 192.168.1.24 and 866 Mbps in 24, 192.168.1.42 and 1.2 Gbps in 31. Clock times differ per screenshot. | Sample data only; each fixture copies its own screenshot. |
 | 1.14 | Wallpaper brightness | Full brightness on the bare desktop and behind popups (01, 20, 24, 25), about 60% behind windows and dialogs (07 to 23). | Followed as shown: the desktop dims while a window or dialog is open. |
+| 1.15 | Position of the page title | On 36 the title stands 4 px higher than on 07, 28 and 35: there it shares its line with the "Developer mode" switch. | Each page as its own screenshot has it. |
+| 1.16 | Slips inside 36 | The heading "VALUE" stands 42 px left of the column of values, and the crosses that remove a variable touch the card's edge. | Followed as drawn. Say so if these are slips to correct. |
 
 ## 2. Screenshots that contradict the brief
 
@@ -54,11 +56,12 @@ phase that builds the feature.
 | 2.1 | Where Amity runs | "Amity runs in the cloud, so it will be back when you reconnect" (15); "Amity runs on Amity Cloud" (06); "Connected to Amity Cloud, idle" (04); Amity Cloud account, connection tests and plans (07, 31, 34, 38); "cloud" models (11). | Section 4: a local model first; "Nothing leaves the machine unless the user enables a remote provider"; a remote provider is a stub. | **Decided by the owner, 2026-11-21: the screenshots are right.** Amity runs in the cloud; nobody downloads models. The brief's local-model text is wrong on this point (decision 0006 is amended). The screens keep their Amity Cloud wording. Open: the service's address, protocol and sign-in, which the owner has to supply. |
 | 2.2 | Amity models | "Amity", "Amity Code", "Amity Vision" with stated abilities (06, 11); "[MODEL NAME]" (07). | "Don't invent or fake Amity model capabilities. Use a placeholder open model and label it as one." | The model lists show what Amity Cloud reports. Until the service is connected the three designed cards appear in fixtures only, and no ability is claimed in the running system. |
 | 2.3 | Kernel | "Kernel: Amity kernel (Rust)" (38); "Write verbose kernel messages to /SYSTEM/LOGS" (36). | Linux kernel; no "original kernel" language anywhere. | About shows the running Linux kernel release. The debug-log row describes the kernel log level and the journal. Not used in fixtures either: these two texts are replaced in the captures, and the comparison notes it. |
-| 2.4 | Shell | "Default shell: amsh" (36). | Mainstream Linux base. | The dropdown lists the shells in `/etc/shells`. |
+| 2.4 | Shell | "Default shell: amsh" (36). | Mainstream Linux base. | The dropdown lists the shells in `/etc/shells`. "Default shell" is the shell that terminals start, a setting of the user; the shell of the account is not changed. |
 | 2.5 | Store | "Amity Store" with its own catalogue, "Amity skills", starter kits (11, 22). | Flatpak with Flathub by default, plus .deb for tools that need it. | The Store screen is a front end to Flatpak and the toolchain installers. "Amity skills" and kits have no definition in the brief: **owner decision** before the Store is made functional. |
 | 2.6 | "Amity Code" | A code editor application with a built-in Amity panel (03); the default application for source files (20, 21). | Repository layout has `apps/editor`; VS Code is a required third-party application with an extension. | **Owner decision** before Phase 6: whether Amity Code is VS Code with the AmityOS extension and theme, or a new editor. Phase 4 builds screen 03 as an Amity application window in the design's layout. |
 | 2.7 | Browser | An AmityOS browser with developer tools (18). | Chrome is the required browser; no browser engine is named. | **Owner decision** before the browser is made functional: which engine. Phase 4 builds the window, tabs, toolbar and console panel; the page area is a placeholder. |
 | 2.8 | Hardware features | HDR switch, 144 Hz (30). | Not mentioned. | Shown only when the compositor and display support them; `amity-comp` has no HDR support. |
+| 2.9 | Developer mode | A switch in the header of the Developer page (36), on. | Not described. | **Owner decision:** what it turns on or off. Until then it is stored (`developer.json`), on by default, and switching it off makes the Developer page read-only. |
 
 ## 3. Needed but not in the screenshots
 
@@ -93,6 +96,9 @@ model and is open to review.
 | 3.24 | Storage while the disk is being measured; the message after cleaning up | the card with an empty bar and a muted line of text; a muted line under the list |
 | 3.25 | Storage: what "Clean up" does on the Downloads row | It opens the folder. Downloads are the user's own files: nothing there is deleted by one press. The other rows hold build caches, application caches and the trash, which are deleted. |
 | 3.26 | About: the device name while it is edited; the licences page | a text field in place of the name; a card of monospaced text with a "Back" button |
+| 3.27 | Developer: a tool chain that is not installed; no SSH key | "Not installed" in place of the version; "No SSH key" and "~/.ssh has no public key" in place of the name and fingerprint, the copy button disabled |
+| 3.28 | Developer: what "Manage" opens | Not designed. Installing and updating tool chains is built with the first-run setup (06), which chooses them; until then the buttons are disabled. |
+| 3.29 | Developer: when changed environment variables apply | They are written where systemd reads them and apply from the next sign-in. No hint for this is designed; none is shown. |
 
 ## 4. Accessibility changes and technical limits
 

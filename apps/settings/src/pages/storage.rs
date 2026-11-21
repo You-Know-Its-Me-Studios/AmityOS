@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::on_worker;
 use amity_config::Settings as _;
 use amity_fs::{
     size_label,
@@ -318,23 +319,6 @@ impl Model {
             Err(error) => self.notice = Some(format!("{location} could not be opened: {error}")),
         }
     }
-}
-
-/// Runs `work` on a thread of its own and delivers what it returns.
-fn on_worker<T: Default + Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-    done: fn(T) -> Message,
-) -> Task<Message> {
-    Task::perform(
-        async move {
-            let (sender, receiver) = iced::futures::channel::oneshot::channel();
-            std::thread::spawn(move || {
-                let _ = sender.send(work());
-            });
-            receiver.await.unwrap_or_default()
-        },
-        done,
-    )
 }
 
 /// The colours of the usage bar's groups.
