@@ -5,6 +5,8 @@ static POSSIBLE_BACKENDS: &[&str] = &[
     "--tty-udev : Run amity-comp as a tty udev client (requires root if without logind).",
     #[cfg(feature = "x11")]
     "--x11 : Run amity-comp as an X11 client.",
+    #[cfg(feature = "headless")]
+    "--headless : Render off-screen at a fixed size (AMITY_COMP_HEADLESS_SIZE, AMITY_COMP_HEADLESS_SCALE).",
 ];
 
 #[cfg(feature = "profile-with-tracy-mem")]
@@ -48,6 +50,11 @@ fn main() {
         Some("--tty-udev") => {
             tracing::info!("Starting amity-comp on a tty using udev");
             amity_comp::udev::run_udev();
+        }
+        #[cfg(feature = "headless")]
+        Some("--headless") => {
+            tracing::info!("Starting amity-comp with the headless backend");
+            amity_comp::headless::run_headless();
         }
         #[cfg(feature = "x11")]
         Some("--x11") => {

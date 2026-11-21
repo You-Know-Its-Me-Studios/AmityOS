@@ -8,8 +8,11 @@
 //! curl --unix-socket "$XDG_RUNTIME_DIR/amity-comp-debug.sock" http://localhost/state
 //! ```
 //!
+//! `GET /capture?PATH` asks the headless backend to write the next settled frame to
+//! `PATH` as a binary PPM image; other backends answer 501.
+//!
 //! The variable is set only in the development image. The socket is readable
-//! by its owner only and offers no actions. A request is answered on the
+//! by its owner only and offers no actions on windows. A request is answered on the
 //! compositor's own thread, which it can hold up for a few tens of
 //! milliseconds: another reason this is not for release images. When the
 //! variable names a path, put it in a directory only the user can enter.
@@ -132,7 +135,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
 
     /// Answers one request. This blocks the compositor for the duration of a
     /// local read and write, which is acceptable for a development tool.
-    fn debug_respond(&self, mut stream: UnixStream) -> io::Result<()> {
+    fn debug_respond(&mut self, mut stream: UnixStream) -> io::Result<()> {
         stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(Duration::from_millis(50)))?;
         stream.set_write_timeout(Some(Duration::from_millis(50)))?;
@@ -142,6 +145,17 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
         let mut words = request.split_whitespace();
         let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
         let (status, body) = match (method, target) {
+            ("GET", target) if target.starts_with("/capture?") => {
+                let path = PathBuf::from(&target["/capture?".len()..]);
+                if !BackendData::CAN_CAPTURE {
+                    ("501 Not Implemented", "{\"error\":\"this backend cannot capture\"}".to_string())
+                } else if !path.is_absolute() {
+                    ("400 Bad Request", "{\"error\":\"the path must be absolute\"}".to_string())
+                } else {
+                    self.capture_request = Some(path);
+                    ("202 Accepted", "{\"queued\":true}".to_string())
+                }
+            }
             ("GET", "/state") => (
                 "200 OK",
                 serde_json::to_string(&self.debug_state()).unwrap_or_else(|_| "{}".into()),

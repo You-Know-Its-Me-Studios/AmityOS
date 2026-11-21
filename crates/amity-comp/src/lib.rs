@@ -18,6 +18,8 @@ pub mod debug;
 pub mod display_info;
 pub mod drawing;
 pub mod focus;
+#[cfg(feature = "headless")]
+pub mod headless;
 pub mod input_handler;
 pub mod layout;
 pub mod render;

@@ -199,6 +199,9 @@ pub struct AmityState<BackendData: Backend + 'static> {
 
     pub show_window_preview: bool,
 
+    /// Where the next settled frame is to be written (debug socket, headless backend).
+    pub capture_request: Option<std::path::PathBuf>,
+
     /// Window management policy state.
     pub wm: Wm,
     /// The shell process and its private channel.
@@ -763,6 +766,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             #[cfg(feature = "debug")]
             renderdoc: renderdoc::RenderDoc::new().ok(),
             show_window_preview: false,
+            capture_request: None,
             wm: Wm::default(),
             shell: ShellLink::default(),
             session_owner: false,
@@ -1250,6 +1254,8 @@ pub fn take_presentation_feedback(
 
 pub trait Backend {
     const HAS_RELATIVE_MOTION: bool = false;
+    /// True when the backend can write a frame to a file (`AmityState::capture_request`).
+    const CAN_CAPTURE: bool = false;
     const HAS_GESTURES: bool = false;
     fn seat_name(&self) -> String;
     fn reset_buffers(&mut self, output: &Output);

@@ -1,0 +1,83 @@
+#!/bin/bash
+# Capture one frame of the running interface with the headless compositor.
+# Runs inside the build root:
+#
+#   tooling/dev.sh run bash tooling/design_capture.sh OUT.ppm [-s WxH] [-x SCALE] [-w SECONDS]
+#                                                    [-e NAME=VALUE]... [-- CLIENT [ARGS...]]
+#
+# The compositor starts the shell as usual. Variables given with -e reach the
+# compositor and through it the shell (for example a screen to open on start).
+# CLIENT, if given, is started as a Wayland client once the shell is running.
+# The frame is written when nothing has been redrawn for a moment.
+#
+# Exit status: 0 captured, 1 failed, 3 not run (binaries missing).
+set -u
+main() {
+    local out=$1; shift
+    local size=2880x1800 scale=2 wait=2 profile=release
+    local -a extra=()
+    while [ $# -gt 0 ]; do
+        case $1 in
+            -s) size=$2; shift 2 ;;
+            -x) scale=$2; shift 2 ;;
+            -w) wait=$2; shift 2 ;;
+            -p) profile=$2; shift 2 ;;
+            -e) extra+=("$2"); shift 2 ;;
+            --) shift; break ;;
+            *) echo "unknown option $1" >&2; return 1 ;;
+        esac
+    done
+    local bin=/work/target/$profile
+    [ -x "$bin/amity-comp" ] && [ -x "$bin/amity-shell" ] || { echo "NOT RUN: build amity-comp and amity-shell ($profile) first"; return 3; }
+
+    local runtime; runtime=$(mktemp -d /tmp/amity-capture.XXXXXX)
+    chmod 700 "$runtime"
+    local log=$runtime/amity-comp.log status=0
+    rm -f "$out"
+
+    # Software rendering on purpose: the same pixels on every machine.
+    env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$runtime" \
+        LIBGL_ALWAYS_SOFTWARE=1 \
+        AMITY_COMP_HEADLESS_SIZE="$size" AMITY_COMP_HEADLESS_SCALE="$scale" \
+        AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
+        AMITY_WALLPAPER="${AMITY_WALLPAPER:-/mnt/f/AmityOS/assets/wallpapers/amity-default.png}" \
+        "${extra[@]}" \
+        "$bin/amity-comp" --headless >"$log" 2>&1 &
+    local compositor=$!
+
+    request() { curl -s --max-time 3 --unix-socket "$runtime/debug.sock" "http://localhost$1"; }
+    local ready=0
+    for _ in $(seq 1 60); do
+        if request /state | grep -q '"shell_running":true'; then ready=1; break; fi
+        kill -0 "$compositor" 2>/dev/null || break
+        sleep 0.25
+    done
+    if [ "$ready" != 1 ]; then
+        echo "FAIL: the compositor or the shell did not start"; tail -n 15 "$log"; status=1
+    else
+        local client=
+        if [ $# -gt 0 ]; then
+            local socket; socket=$(request /state | grep -oE '"wayland_display":"[^"]+"' | cut -d'"' -f4)
+            env -u DISPLAY XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" LIBGL_ALWAYS_SOFTWARE=1 \
+                "${extra[@]}" "$@" >"$runtime/client.log" 2>&1 &
+            client=$!
+        fi
+        sleep "$wait"
+        request "/capture?$out" >/dev/null
+        for _ in $(seq 1 80); do
+            [ -s "$out" ] && break
+            sleep 0.25
+        done
+        if [ -s "$out" ]; then
+            echo "CAPTURED: $out ($(head -c 20 "$out" | head -n 2 | tail -n 1))"
+        else
+            echo "FAIL: no capture was written"; tail -n 15 "$log"; status=1
+        fi
+        [ -n "$client" ] && { kill "$client" 2>/dev/null; grep -E "panicked|ERROR|Error" "$runtime/client.log" | head -5; }
+    fi
+    grep -E "panicked|ERROR" "$log" | head -5
+    kill "$compositor" 2>/dev/null; wait "$compositor" 2>/dev/null
+    [ "$status" = 0 ] && rm -rf "$runtime"
+    return "$status"
+}
+main "$@"

@@ -10,7 +10,7 @@ publish.workspace = true
 # The compositor core started from Smithay's "anvil" example compositor (MIT,
 # see LICENSE-SMITHAY.txt). Feature names are kept from it for now.
 [features]
-default = ["egl", "winit", "udev", "xwayland"]
+default = ["egl", "winit", "udev", "xwayland", "headless"]
 egl = ["smithay/use_system_lib", "smithay/backend_egl"]
 udev = [
     "smithay-drm-extras",
@@ -28,6 +28,8 @@ udev = [
     "xcursor",
 ]
 winit = ["smithay/backend_winit", "smithay/backend_drm"]
+# Off-screen rendering at a fixed size, for captures of the interface.
+headless = ["smithay/backend_egl", "smithay/renderer_gl"]
 xwayland = ["smithay/xwayland", "x11rb", "smithay/x11rb_event_source", "xcursor"]
 
 [dependencies]
