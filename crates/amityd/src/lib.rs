@@ -15,7 +15,7 @@
 //! of decision 0006. Until then callers use the provider directly, through
 //! [`provider`].
 
-use std::{fmt, time::Duration};
+use std::{fmt, path::PathBuf, time::Duration};
 
 /// Who answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +59,25 @@ pub struct Status {
     pub usage: Option<String>,
 }
 
+/// A request to Amity: the user's words, and what they are about.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Request {
+    pub text: String,
+    /// The kind of workspace the user chose for it, if any ("Web app").
+    pub workspace: Option<String>,
+    /// The folder it is about.
+    pub folder: Option<PathBuf>,
+}
+
+impl Request {
+    pub fn new(text: impl Into<String>) -> Request {
+        Request {
+            text: text.into(),
+            ..Request::default()
+        }
+    }
+}
+
 /// An answer to a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reply {
@@ -91,8 +110,8 @@ impl std::error::Error for Error {}
 pub trait Provider: Send + Sync {
     fn status(&self) -> Status;
 
-    /// Sends a request in the user's words and returns the answer.
-    fn ask(&self, request: &str) -> Result<Reply, Error>;
+    /// Sends a request and returns the answer.
+    fn ask(&self, request: &Request) -> Result<Reply, Error>;
 }
 
 /// The stand-in for Amity Cloud.
@@ -145,8 +164,9 @@ impl Provider for StandIn {
         }
     }
 
-    fn ask(&self, request: &str) -> Result<Reply, Error> {
-        let request = request.trim();
+    fn ask(&self, request: &Request) -> Result<Reply, Error> {
+        // The stand-in does nothing with what a request is about.
+        let request = request.text.trim();
         if request.is_empty() {
             return Err(Error::EmptyRequest);
         }
@@ -190,7 +210,7 @@ mod tests {
         );
 
         let reply = StandIn::new(Link::Connected)
-            .ask("  Scaffold a Godot 2D platformer  ")
+            .ask(&Request::new("  Scaffold a Godot 2D platformer  "))
             .unwrap();
         assert_eq!(reply.source, Source::StandIn);
         assert!(reply.text.contains("stand-in") && reply.text.contains("not available yet"));
@@ -200,7 +220,7 @@ mod tests {
     #[test]
     fn a_long_request_is_repeated_in_part() {
         let long = "word ".repeat(100);
-        let reply = StandIn::new(Link::Connected).ask(&long).unwrap();
+        let reply = StandIn::new(Link::Connected).ask(&Request::new(long)).unwrap();
         let repeated = reply.text.split('“').nth(1).unwrap();
         assert_eq!(
             repeated.chars().count(),
@@ -212,9 +232,10 @@ mod tests {
 
     #[test]
     fn requests_fail_as_they_would_without_the_service() {
-        assert_eq!(StandIn::new(Link::Connected).ask("   "), Err(Error::EmptyRequest));
-        assert_eq!(StandIn::new(Link::Offline).ask("hello"), Err(Error::Offline));
-        assert_eq!(StandIn::new(Link::SignedOut).ask("hello"), Err(Error::SignedOut));
+        let ask = |link, text: &str| StandIn::new(link).ask(&Request::new(text));
+        assert_eq!(ask(Link::Connected, "   "), Err(Error::EmptyRequest));
+        assert_eq!(ask(Link::Offline, "hello"), Err(Error::Offline));
+        assert_eq!(ask(Link::SignedOut, "hello"), Err(Error::SignedOut));
         assert_eq!(StandIn::new(Link::Offline).status().link, Link::Offline);
         assert_eq!(Error::Offline.to_string(), "Amity Cloud cannot be reached.");
     }

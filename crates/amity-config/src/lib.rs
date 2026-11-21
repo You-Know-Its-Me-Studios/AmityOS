@@ -216,6 +216,64 @@ impl Settings for Appearance {
     const NAME: &'static str = "appearance";
 }
 
+/// How far Amity may go with one kind of action.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Allowance {
+    Allowed,
+    #[default]
+    Ask,
+    Never,
+}
+
+impl Allowance {
+    pub const ALL: [Allowance; 3] = [Allowance::Allowed, Allowance::Ask, Allowance::Never];
+}
+
+impl std::fmt::Display for Allowance {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Allowance::Allowed => "Allowed",
+            Allowance::Ask => "Ask",
+            Allowance::Never => "Never",
+        })
+    }
+}
+
+/// Settings > Amity (design screenshot 07): what Amity may do without asking, and what
+/// it may remember and see. The defaults are the values the design shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Amity {
+    /// Reading and editing files inside the active workspace folder.
+    pub files: Allowance,
+    /// Running terminal commands.
+    pub commands: Allowance,
+    /// Installing packages.
+    pub packages: Allowance,
+    /// Opening, arranging and closing windows.
+    pub control_windows: bool,
+    pub remember_context: bool,
+    pub clipboard_and_screen: bool,
+}
+
+impl Default for Amity {
+    fn default() -> Self {
+        Amity {
+            files: Allowance::Allowed,
+            commands: Allowance::Ask,
+            packages: Allowance::Ask,
+            control_windows: true,
+            remember_context: true,
+            clipboard_and_screen: false,
+        }
+    }
+}
+
+impl Settings for Amity {
+    const NAME: &'static str = "amity";
+}
+
 /// Settings > Developer (design screenshot 36).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

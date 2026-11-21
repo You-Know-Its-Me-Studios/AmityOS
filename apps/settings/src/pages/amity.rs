@@ -15,29 +15,9 @@ use iced::{
     Alignment, Element, Length, Padding,
 };
 
+use amity_config::{Allowance, Settings as _};
+
 use super::CloudState;
-
-/// How far Amity may go with one kind of action.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Allowance {
-    Allowed,
-    Ask,
-    Never,
-}
-
-impl Allowance {
-    pub const ALL: [Allowance; 3] = [Allowance::Allowed, Allowance::Ask, Allowance::Never];
-}
-
-impl std::fmt::Display for Allowance {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Allowance::Allowed => "Allowed",
-            Allowance::Ask => "Ask",
-            Allowance::Never => "Never",
-        })
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct Model {
@@ -52,6 +32,10 @@ pub struct Model {
     pub control_windows: bool,
     pub remember_context: bool,
     pub clipboard_and_screen: bool,
+    /// Why the last change was not stored.
+    pub problem: Option<String>,
+    /// Whether changes are stored: not in a design fixture.
+    live: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -82,8 +66,11 @@ impl Model {
                 control_windows: true,
                 remember_context: true,
                 clipboard_and_screen: false,
+                problem: None,
+                live: false,
             };
         }
+        let stored = amity_config::Amity::load();
         // Amity Cloud does not exist yet: what answers is its stand-in, which has no
         // model, no accounts and no usage to report.
         let status = amityd::provider().status();
@@ -99,16 +86,31 @@ impl Model {
                 .map(|time| format!("{} ms", time.as_millis()))
                 .unwrap_or_else(|| "–".into()),
             usage: status.usage.unwrap_or_else(|| "–".into()),
-            files: Allowance::Ask,
-            commands: Allowance::Ask,
-            packages: Allowance::Ask,
-            control_windows: false,
-            remember_context: false,
-            clipboard_and_screen: false,
+            files: stored.files,
+            commands: stored.commands,
+            packages: stored.packages,
+            control_windows: stored.control_windows,
+            remember_context: stored.remember_context,
+            clipboard_and_screen: stored.clipboard_and_screen,
+            problem: None,
+            live: true,
+        }
+    }
+
+    /// The page's values as they are stored.
+    fn stored(&self) -> amity_config::Amity {
+        amity_config::Amity {
+            files: self.files,
+            commands: self.commands,
+            packages: self.packages,
+            control_windows: self.control_windows,
+            remember_context: self.remember_context,
+            clipboard_and_screen: self.clipboard_and_screen,
         }
     }
 
     pub fn update(&mut self, message: Message) {
+        let before = self.stored();
         match message {
             Message::ChangeModel => {}
             Message::Files(allowance) => self.files = allowance,
@@ -118,6 +120,54 @@ impl Model {
             Message::RememberContext => self.remember_context = !self.remember_context,
             Message::ClipboardAndScreen => self.clipboard_and_screen = !self.clipboard_and_screen,
         }
+        if self.live {
+            let stored = self.stored().save();
+            self.settle(before, stored);
+        }
+    }
+
+    /// After a change was written, or was not: the page shows what is stored. A change
+    /// that could not be stored is taken back and said, as these are permissions.
+    fn settle(&mut self, before: amity_config::Amity, stored: std::io::Result<()>) {
+        match stored {
+            Ok(()) => self.problem = None,
+            Err(error) => {
+                self.files = before.files;
+                self.commands = before.commands;
+                self.packages = before.packages;
+                self.control_windows = before.control_windows;
+                self.remember_context = before.remember_context;
+                self.clipboard_and_screen = before.clipboard_and_screen;
+                self.problem = Some(format!("The setting was not saved: {error}"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_that_was_not_stored_is_taken_back_and_said() {
+        // The fixture's values, with nothing written anywhere.
+        let mut page = Model::load(Some("07"));
+        let before = page.stored();
+        page.clipboard_and_screen = true;
+        page.files = Allowance::Never;
+        page.settle(before, Err(std::io::Error::other("read-only")));
+        assert!(!page.clipboard_and_screen);
+        assert_eq!(page.files, Allowance::Allowed);
+        assert_eq!(
+            page.problem.as_deref(),
+            Some("The setting was not saved: read-only")
+        );
+
+        // A later change that is stored clears what was said.
+        let before = page.stored();
+        page.clipboard_and_screen = true;
+        page.settle(before, Ok(()));
+        assert!(page.clipboard_and_screen && page.problem.is_none());
     }
 }
 
@@ -226,7 +276,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     ]))
     .width(Length::Fill);
 
-    column![
+    let mut page = column![
         container(crate::page_title("Amity")).height(36),
         space().height(24),
         account(model),
@@ -238,6 +288,12 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         container(section("Memory")).height(16),
         space().height(9.8),
         memory,
-    ]
-    .into()
+    ];
+    // These are permissions: a change that was not stored must not look as if it was.
+    if let Some(problem) = &model.problem {
+        page = page
+            .push(space().height(12))
+            .push(label(problem.clone(), typography::SMALL).color(theme::danger()));
+    }
+    page.into()
 }
