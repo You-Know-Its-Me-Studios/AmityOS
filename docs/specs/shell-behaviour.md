@@ -248,6 +248,45 @@ Quirk not to replicate: the original appended printable codes even when Ctrl or 
 - **Windows program** result. Starts the Wine runtime in the Space the scan came from, with the target `.exe` and the shortcut's arguments. Failure shows the notice "The Windows runtime could not be started."
 - **Launch pipeline.** Launches go into a FIFO queue and are submitted one at a time. If a launch cannot be submitted within 30 s, it is dropped with a notice. All errors are reported through notices (§9, and session-restore.md §9).
 
+### 3.6 The launcher of the redesign
+
+The redesign (design screenshot 02, `docs/design/inventory.md`) changes what the launcher is for: it opens as a request to Amity, and the search of §3.2 is one key away. Where this section and §3.1 to §3.5 differ, this section is what `amity-shell` does. Checked by `tooling/launcher_test.sh`.
+
+**Opening and closing.** Super+Space and the taskbar's Amity button toggle it. Escape, a press outside its panel, and starting something close it. It always opens asking Amity, with an empty field, and the keyboard goes to the field.
+
+**What its field is for** (one at a time):
+
+| Use | Entered by | Enter does |
+|---|---|---|
+| Ask Amity | opening the launcher; Tab from the search | Sends the request, with the chosen kind of workspace and the projects folder, to Amity. The answer is shown in the launcher. At most 2000 characters. |
+| Search apps and files | Tab | Opens the highlighted row: starts the application (§3.5, always a new instance), or opens the file with the application set for its type. |
+| Clone a repository | the action "Clone repository…" | Clones the address with Git into a new folder of `~/projects` (made when it is not there), named after the repository, and lists the new project. Only addresses Git fetches from are accepted (`https://`, `http://`, `ssh://`, `git://`, `user@host:path`), and none whose host could be read as an option. A folder that is already there is not cloned into. What Git says on failure is shown without the name and password an address may carry. |
+
+Changing the use empties the field and what was said last, and ends the wait for what was asked before. What comes back after that, or after the launcher was closed, is not shown; a clone that ends then is still on the disk and in the list of projects.
+
+**Keys.**
+
+| Key | Effect |
+|---|---|
+| Text keys | Go to the field. |
+| Enter | As in the table above. Nothing happens while a request or a clone is under way. |
+| Tab | Between asking Amity and the search (from cloning: to the search). |
+| Up / Down | Asking Amity: move the highlight through the recent projects. Search: move through the rows. Clamped, no wrap. |
+| Ctrl+` | Start the terminal in the highlighted project's folder, or in the projects folder when there is no project. |
+| Ctrl+R | Run the last build. Builds are not remembered yet: the action is shown disabled and the key does nothing. |
+| Escape | Close. |
+
+**While asking Amity** the launcher shows:
+
+- who answers ("Amity · cloud"; "Amity · stand-in" while Amity Cloud does not exist, decision 0006; "offline", "signed out"), the projects folder (`~/projects` when there is one, the home directory otherwise), the kinds of tool that are installed (terminal, file manager, browser, by the categories of the desktop entries), and whether Amity asks before it runs commands (Settings > Amity);
+- four kinds of workspace. A press chooses one, a second press takes the choice back. The choice goes with the request; starting a workspace by itself needs Spaces and is not built;
+- the three most recently used projects: folders with a project file in the visible folders of the home directory, up to three levels deep, by when something in them was last changed or read. A press opens the project's folder with the application set for folders. Looking for projects does not count as using them (their files are read without a mark of that), and its work is bounded: 4000 folders at most, nearest first, and only the eight projects that look the most recent at their top are looked through. With more projects than that, one that was last used only deep inside can be missing from the three;
+- the actions above.
+
+**Search.** The applications that match (§3.2, matching as there), followed by up to 4 files or folders whose name contains the text, whatever the case. Files are looked for in the visible folders of the home directory, nearest first, at most 6 levels deep, without hidden folders and build caches; at least 2 characters are needed. Nine rows are shown at a time; the list goes on page by page with the highlight (§3.4), and says which rows of how many are shown.
+
+Not carried over from §3.2: Windows programs (the Wine start menu) are not listed.
+
 ---
 
 ## 4. MRU window switcher

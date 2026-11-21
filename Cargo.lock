@@ -98,6 +98,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "rustix 1.1.6",
+ "serde_json",
 ]
 
 [[package]]
@@ -137,10 +138,12 @@ dependencies = [
  "amity-fs",
  "amity-ipc",
  "amity-ui",
+ "amityd",
  "chrono",
  "iced",
  "iced_layershell",
  "image",
+ "serde_json",
 ]
 
 [[package]]

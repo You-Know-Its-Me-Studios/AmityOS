@@ -12,6 +12,7 @@ amity-apps = { path = "../amity-apps" }
 amity-config = { path = "../amity-config" }
 amity-fs = { path = "../amity-fs" }
 amity-ipc = { path = "../amity-ipc" }
+amityd = { path = "../amityd" }
 amity-ui = { path = "../amity-ui", features = ["iced"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # GPU rendering through wgpu (owner decision, Phase 4). On machines without a
@@ -22,3 +23,4 @@ iced = { version = "0.14", default-features = false, features = ["wgpu", "waylan
 # every codec of the image crate, including an AV1 encoder.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 iced_layershell = { version = "0.19", default-features = false }
+serde_json = { workspace = true }

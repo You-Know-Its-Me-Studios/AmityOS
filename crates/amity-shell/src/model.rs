@@ -213,3 +213,147 @@ pub struct PowerDialog {
     /// Why the last choice could not be carried out.
     pub error: Option<String>,
 }
+
+/// The kinds of workspace the launcher offers to start (design screenshot 02).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceKind {
+    Web,
+    Game,
+    Mobile,
+    Design,
+}
+
+impl WorkspaceKind {
+    /// In the order of the launcher's cards.
+    pub const ALL: [WorkspaceKind; 4] = [
+        WorkspaceKind::Web,
+        WorkspaceKind::Game,
+        WorkspaceKind::Mobile,
+        WorkspaceKind::Design,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            WorkspaceKind::Web => "Web app",
+            WorkspaceKind::Game => "Game dev",
+            WorkspaceKind::Mobile => "Mobile app",
+            WorkspaceKind::Design => "Design",
+        }
+    }
+
+    pub fn detail(self) -> &'static str {
+        match self {
+            WorkspaceKind::Web => "Next.js · Tailwind · Postgres",
+            WorkspaceKind::Game => "Godot · Unity · asset pipeline",
+            WorkspaceKind::Mobile => "React Native · Swift · Kotlin",
+            WorkspaceKind::Design => "UI kits · brand · prototypes",
+        }
+    }
+}
+
+/// A project of the user, as the launcher lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Project {
+    pub name: String,
+    pub path: PathBuf,
+    /// Where it is, as shown: "~/projects/amity-web".
+    pub location: String,
+    pub kind: Option<WorkspaceKind>,
+    /// When it was last used, as shown: "2m", "Yesterday".
+    pub when: String,
+}
+
+/// What answers when Amity is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmityLink {
+    Cloud,
+    /// Amity Cloud does not exist yet: its stand-in answers.
+    StandIn,
+    Offline,
+    SignedOut,
+}
+
+/// What the launcher's field is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LauncherMode {
+    /// A request to Amity.
+    Amity,
+    /// Finding applications and files.
+    Search,
+    /// The address of a repository to clone.
+    Clone,
+}
+
+/// What came back from Amity or from an action, shown in the launcher.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    pub failed: bool,
+}
+
+/// One of the launcher's actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LauncherAction {
+    RunLastBuild,
+    OpenTerminal,
+    CloneRepository,
+}
+
+/// A file found by the launcher's search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundFile {
+    pub name: String,
+    pub path: PathBuf,
+    /// Its folder, as shown: "~/Documents".
+    pub location: String,
+}
+
+/// The launcher (design screenshot 02) while it is open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LauncherState {
+    pub mode: LauncherMode,
+    /// The kind of workspace chosen for the request, if any.
+    pub workspace: Option<WorkspaceKind>,
+    /// The most recently used projects.
+    pub projects: Vec<Project>,
+    /// The highlighted project: the one the actions are about.
+    pub project: usize,
+    pub link: AmityLink,
+    /// Where new projects go, as shown ("~/projects") and as a path.
+    pub folder: String,
+    pub folder_path: PathBuf,
+    /// The kinds of application Amity can use that are installed.
+    pub tools: Vec<&'static str>,
+    /// Whether Amity runs commands by itself (Settings > Amity).
+    pub commands: amity_config::Allowance,
+    pub notice: Option<Notice>,
+    /// A request or an action is under way.
+    pub busy: bool,
+    /// There is a last build to run again. Builds are not remembered yet, so only a
+    /// design fixture has one.
+    pub has_build: bool,
+    /// Files that match the search, and the number of the search they belong to.
+    pub files: Vec<FoundFile>,
+    pub search: u64,
+}
+
+impl Default for LauncherState {
+    fn default() -> Self {
+        LauncherState {
+            mode: LauncherMode::Amity,
+            workspace: None,
+            projects: Vec::new(),
+            project: 0,
+            link: AmityLink::StandIn,
+            folder: "~".to_owned(),
+            folder_path: PathBuf::new(),
+            tools: Vec::new(),
+            commands: amity_config::Allowance::Ask,
+            notice: None,
+            busy: false,
+            has_build: false,
+            files: Vec::new(),
+            search: 0,
+        }
+    }
+}

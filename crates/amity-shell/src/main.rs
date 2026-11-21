@@ -7,6 +7,7 @@
 
 mod app;
 mod channel;
+mod debug;
 mod fixture;
 mod logic;
 mod model;
@@ -34,7 +35,7 @@ pub fn main() -> Result<(), iced_layershell::Error> {
     daemon(
         move || Shell::boot(connected),
         Shell::namespace,
-        Shell::update,
+        Shell::update_and_report,
         Shell::view,
     )
     .subscription(Shell::subscription)

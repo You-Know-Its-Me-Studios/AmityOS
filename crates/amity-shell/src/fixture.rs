@@ -4,11 +4,14 @@
 //! instead of the system's state, so that a capture can be compared with the reference.
 //! Nothing here is shown in a normal session.
 
+use std::path::PathBuf;
+
 use amity_ui::icon::Art;
 
 use crate::model::{
-    Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, PowerChoice, PowerDialog, Press, Sections,
-    Status, Taskbar, Toast, ToastAction, ToastKind, UnsavedApp,
+    Agent, AgentKind, AmityLink, AppButton, DesktopItem, LauncherState, Mark, Picture, PowerChoice,
+    PowerDialog, Press, Project, Sections, Status, Taskbar, Toast, ToastAction, ToastKind, UnsavedApp,
+    WorkspaceKind,
 };
 
 pub const FIXTURE_ENV: &str = "AMITY_SHELL_FIXTURE";
@@ -23,6 +26,8 @@ pub struct Fixture {
     pub dimmed: bool,
     /// The power dialog, open.
     pub power: Option<PowerDialog>,
+    /// The launcher, open, and the text in its field.
+    pub launcher: Option<(LauncherState, String)>,
 }
 
 fn app(name: &str, art: Art, mark: Mark) -> AppButton {
@@ -109,6 +114,7 @@ fn desktop() -> Fixture {
         }],
         dimmed: false,
         power: None,
+        launcher: None,
     }
 }
 
@@ -121,6 +127,48 @@ fn behind_a_window(time: &str) -> Fixture {
         toasts: Vec::new(),
         dimmed: true,
         power: None,
+        launcher: None,
+    }
+}
+
+/// Screenshot 02: the launcher over the bare desktop, with a request typed.
+fn launcher() -> Fixture {
+    let project = |name: &str, location: &str, kind: WorkspaceKind, when: &str| Project {
+        name: name.to_owned(),
+        path: PathBuf::from(location.replacen('~', "/home/amity", 1)),
+        location: location.to_owned(),
+        kind: Some(kind),
+        when: when.to_owned(),
+    };
+    let state = LauncherState {
+        workspace: Some(WorkspaceKind::Web),
+        projects: vec![
+            project("amity-web", "~/projects/amity-web", WorkspaceKind::Web, "2m"),
+            project("skyline-platformer", "~/games/skyline", WorkspaceKind::Game, "1h"),
+            project(
+                "tidy-mobile",
+                "~/projects/tidy-mobile",
+                WorkspaceKind::Mobile,
+                "Yesterday",
+            ),
+        ],
+        link: AmityLink::Cloud,
+        folder: "~/projects".to_owned(),
+        folder_path: PathBuf::from("/home/amity/projects"),
+        tools: vec!["Terminal", "Files", "Browser"],
+        has_build: true,
+        ..LauncherState::default()
+    };
+    Fixture {
+        taskbar: taskbar(Sections::REDUCED, "22:58"),
+        desktop: Vec::new(),
+        toasts: Vec::new(),
+        dimmed: false,
+        power: None,
+        launcher: Some((
+            state,
+            "Scaffold a Godot 2D platformer with a save system".to_owned(),
+        )),
     }
 }
 
@@ -147,6 +195,7 @@ fn power_dialog() -> Fixture {
             amity_tasks: 1,
             error: None,
         }),
+        launcher: None,
     }
 }
 
@@ -154,6 +203,7 @@ fn power_dialog() -> Fixture {
 pub fn load(name: &str) -> Option<Fixture> {
     Some(match name {
         "01" => desktop(),
+        "02" => launcher(),
         "14" => power_dialog(),
         "07" => behind_a_window("23:20"),
         "08" => behind_a_window("23:24"),

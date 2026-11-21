@@ -1,0 +1,98 @@
+//! Development-only: what the shell shows, written to a file for tests.
+//!
+//! When `AMITY_SHELL_STATE_FILE` names a file, the shell writes a JSON description of
+//! what it shows there after every change, replacing the file in one step. Tests on the
+//! headless compositor read it to see what a key or a press did (`tooling/shell_test.sh`).
+//! The variable is not set in a session.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use crate::{
+    app::{SearchRow, Shell},
+    model::{AmityLink, LauncherMode, PowerChoice, WorkspaceKind},
+};
+
+pub const STATE_FILE_ENV: &str = "AMITY_SHELL_STATE_FILE";
+
+/// The file to write to, when the environment names one.
+pub fn state_file() -> Option<PathBuf> {
+    std::env::var_os(STATE_FILE_ENV)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+fn launcher(shell: &Shell) -> Value {
+    let state = &shell.prompt;
+    let rows: Vec<String> = shell
+        .search_rows()
+        .iter()
+        .map(|row| match row {
+            SearchRow::App(entry) => entry.name.clone(),
+            SearchRow::File(file) => file.name.clone(),
+        })
+        .collect();
+    json!({
+        "mode": match state.mode {
+            LauncherMode::Amity => "amity",
+            LauncherMode::Search => "search",
+            LauncherMode::Clone => "clone",
+        },
+        "query": shell.query,
+        "workspace": state.workspace.map(|kind| match kind {
+            WorkspaceKind::Web => "web",
+            WorkspaceKind::Game => "game",
+            WorkspaceKind::Mobile => "mobile",
+            WorkspaceKind::Design => "design",
+        }),
+        "projects": state.projects.iter().map(|project| project.name.clone()).collect::<Vec<_>>(),
+        "project": state.project,
+        "link": match state.link {
+            AmityLink::Cloud => "cloud",
+            AmityLink::StandIn => "stand_in",
+            AmityLink::Offline => "offline",
+            AmityLink::SignedOut => "signed_out",
+        },
+        "folder": state.folder,
+        "tools": state.tools,
+        "notice": state.notice.as_ref().map(|notice| json!({ "text": notice.text, "failed": notice.failed })),
+        "error": shell.launch_error,
+        "busy": state.busy,
+        "rows": rows,
+        "selected": shell.selected,
+    })
+}
+
+/// What the shell shows.
+pub fn state(shell: &Shell) -> Value {
+    json!({
+        "launcher": shell.launcher_open().then(|| launcher(shell)),
+        "power": shell.power_dialog().map(|dialog| json!({
+            "choice": match dialog.choice {
+                PowerChoice::ShutDown => "shut_down",
+                PowerChoice::Restart => "restart",
+                PowerChoice::Sleep => "sleep",
+                PowerChoice::SignOut => "sign_out",
+            },
+            "user": dialog.user,
+            "unsaved": dialog.unsaved.len(),
+            "error": dialog.error,
+        })),
+        "taskbar": {
+            "apps": shell.taskbar().apps.iter().map(|app| app.name.clone()).collect::<Vec<_>>(),
+            "prompt": shell.taskbar().sections.prompt,
+            "time": shell.taskbar().time,
+        },
+        "toasts": shell.toast_count(),
+    })
+}
+
+/// Writes the state, replacing the file in one step. A test tool: failures are not
+/// reported.
+pub fn write(path: &Path, shell: &Shell) {
+    let partial = path.with_extension("partial");
+    if std::fs::write(&partial, state(shell).to_string()).is_ok() {
+        let _ = std::fs::rename(&partial, path);
+    }
+}

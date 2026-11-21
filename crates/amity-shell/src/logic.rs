@@ -32,7 +32,7 @@ pub fn move_selection(selected: usize, count: usize, down: bool) -> usize {
     }
 }
 
-/// First result shown when `selected` is highlighted: results scroll a page
+/// First row shown when `selected` is highlighted: the launcher's search goes on a page
 /// at a time (§3.4).
 pub fn page_start(selected: usize, rows: usize) -> usize {
     if rows == 0 {
@@ -146,11 +146,265 @@ pub fn real_name(passwd: &str, user: &str) -> String {
         .to_owned()
 }
 
+/// How long ago something was, as the launcher says it: "now", "2m", "1h", "Yesterday",
+/// "3d", "2w", "1y".
+pub fn time_ago(seconds: u64) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    match seconds {
+        s if s < MINUTE => "now".to_owned(),
+        s if s < HOUR => format!("{}m", s / MINUTE),
+        s if s < DAY => format!("{}h", s / HOUR),
+        s if s < 2 * DAY => "Yesterday".to_owned(),
+        s if s < 7 * DAY => format!("{}d", s / DAY),
+        s if s < 365 * DAY => format!("{}w", s / (7 * DAY)),
+        s => format!("{}y", s / (365 * DAY)),
+    }
+}
+
+/// The address of a Git repository in `text`, when it is one that can be handed to Git:
+/// a URL of a scheme Git fetches from, or `user@host:path`. Nothing that Git would read
+/// as an option, and nothing with spaces in it.
+pub fn repository_address(text: &str) -> Option<&str> {
+    let text = text.trim();
+    if text.starts_with('-') || text.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    // What names the computer: "user@host:port" of a URL, or "user@host" before the
+    // colon of the short form.
+    let url = ["https://", "http://", "ssh://", "git://"]
+        .iter()
+        .find_map(|scheme| text.strip_prefix(scheme));
+    let authority = match url {
+        Some(rest) => rest.split('/').next().unwrap_or(""),
+        None if text.contains("://") => return None,
+        None => {
+            let (host, path) = text.split_once(':')?;
+            if !host.contains('@') || host.contains('/') || path.is_empty() {
+                return None;
+            }
+            host
+        }
+    };
+    // The program that connects is handed the host: one that begins with "-" would be
+    // read as an option there.
+    let host = authority.rsplit('@').next().unwrap_or("");
+    (!host.is_empty() && !host.starts_with('-') && !authority.starts_with('-')).then_some(text)
+}
+
+/// The name of the folder a clone of `address` gets: what the address ends in, without
+/// ".git". `None` when that is not a name a folder can safely have.
+pub fn clone_folder_name(address: &str) -> Option<&str> {
+    let last = address.trim_end_matches('/').rsplit(['/', ':']).next()?;
+    let name = last.strip_suffix(".git").unwrap_or(last);
+    (!name.is_empty() && !name.starts_with(['-', '.'])).then_some(name)
+}
+
+/// `text` without the names and passwords that addresses in it carry
+/// ("https://name:password@host/"): for showing what Git said.
+pub fn without_credentials(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        clean.push_str(before);
+        // Up to the end of what names the computer.
+        let end = after
+            .find(|c: char| c == '/' || c == '\'' || c == '"' || c.is_whitespace())
+            .unwrap_or(after.len());
+        let authority = &after[..end];
+        clean.push_str(authority.rsplit('@').next().unwrap_or(authority));
+        rest = &after[end..];
+    }
+    clean.push_str(rest);
+    clean
+}
+
+/// The kinds of application Amity can use that are installed, by the categories of
+/// their desktop entries.
+pub fn tools(catalogue: &[DesktopEntry]) -> Vec<&'static str> {
+    [
+        ("Terminal", "TerminalEmulator"),
+        ("Files", "FileManager"),
+        ("Browser", "WebBrowser"),
+    ]
+    .into_iter()
+    .filter(|(_, category)| terminal_like(catalogue, category).is_some())
+    .map(|(name, _)| name)
+    .collect()
+}
+
+/// The first installed application of a category.
+fn terminal_like<'a>(catalogue: &'a [DesktopEntry], category: &str) -> Option<&'a DesktopEntry> {
+    catalogue
+        .iter()
+        .find(|entry| entry.categories.iter().any(|found| found == category))
+}
+
+/// The terminal among the installed applications.
+pub fn terminal(catalogue: &[DesktopEntry]) -> Option<&DesktopEntry> {
+    terminal_like(catalogue, "TerminalEmulator")
+}
+
+/// What the launcher says about Amity running commands (Settings > Amity).
+pub fn commands_chip(allowance: amity_config::Allowance) -> &'static str {
+    match allowance {
+        amity_config::Allowance::Ask => "Ask before running commands",
+        amity_config::Allowance::Allowed => "Runs commands without asking",
+        amity_config::Allowance::Never => "Never runs commands",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn times_are_said_the_short_way() {
+        let said: Vec<String> = [
+            0,
+            59,
+            120,
+            3_599,
+            3_600,
+            86_399,
+            86_400,
+            2 * 86_400,
+            6 * 86_400,
+            20 * 86_400,
+            400 * 86_400,
+        ]
+        .into_iter()
+        .map(time_ago)
+        .collect();
+        assert_eq!(
+            said,
+            [
+                "now",
+                "now",
+                "2m",
+                "59m",
+                "1h",
+                "23h",
+                "Yesterday",
+                "2d",
+                "6d",
+                "2w",
+                "1y"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_addresses_git_fetches_from_are_cloned() {
+        for address in [
+            "https://example.org/team/project.git",
+            " git@example.org:team/project.git ",
+            "ssh://git@example.org/team/project",
+            "git://example.org/project",
+        ] {
+            assert_eq!(repository_address(address), Some(address.trim()), "{address}");
+        }
+        for not_one in [
+            "",
+            "https://",
+            "project",
+            "--upload-pack=touch /tmp/x",
+            "-u https://example.org/x",
+            "https://example.org/a b",
+            "file:///etc",
+            "ext::sh -c touch% /tmp/x",
+            "C:/Users/x",
+            "host:path",
+            "a/b@c:d",
+            // A host that the connecting program would read as an option.
+            "ssh://-oProxyCommand=touch/x",
+            "ssh://git@-oProxyCommand=touch/x",
+            "git@-oProxyCommand=touch:x",
+            "-oProxyCommand=touch@host:x",
+        ] {
+            assert_eq!(repository_address(not_one), None, "{not_one}");
+        }
+        // A name and password in the address are Git's to use.
+        let with_password = "https://name:secret@example.org/team/project.git";
+        assert_eq!(repository_address(with_password), Some(with_password));
+        assert_eq!(
+            repository_address("ssh://[::1]:22/x.git"),
+            Some("ssh://[::1]:22/x.git")
+        );
+    }
+
+    #[test]
+    fn a_clone_goes_to_a_folder_named_after_the_repository() {
+        for (address, name) in [
+            ("https://example.org/team/project.git", "project"),
+            ("https://example.org/team/project/", "project"),
+            ("git@example.org:team/project.git", "project"),
+            ("git@example.org:project.git", "project"),
+            ("ssh://example.org:22/tools", "tools"),
+        ] {
+            assert_eq!(clone_folder_name(address), Some(name), "{address}");
+        }
+        for address in [
+            "https://example.org/.git",
+            "https://example.org/team/..",
+            "https://example.org/team/.hidden.git",
+            "https://example.org/team/-rf",
+        ] {
+            assert_eq!(clone_folder_name(address), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn what_git_said_is_shown_without_passwords() {
+        assert_eq!(
+            without_credentials(
+                "fatal: unable to access 'https://name:secret@example.org/x.git/': Could not resolve host"
+            ),
+            "fatal: unable to access 'https://example.org/x.git/': Could not resolve host"
+        );
+        assert_eq!(
+            without_credentials("https://a:b@one.example/x and ssh://git@two.example:22/y"),
+            "https://one.example/x and ssh://two.example:22/y"
+        );
+        assert_eq!(
+            without_credentials("destination path 'demo' already exists"),
+            "destination path 'demo' already exists"
+        );
+    }
+
+    // §3.4: the search goes on page by page
+    #[test]
+    fn launcher_results_scroll_by_page() {
+        assert_eq!(page_start(0, 9), 0);
+        assert_eq!(page_start(8, 9), 0);
+        assert_eq!(page_start(9, 9), 9);
+        assert_eq!(page_start(20, 9), 18);
+        assert_eq!(page_start(3, 0), 0);
+    }
+
+    #[test]
+    fn the_launcher_names_the_installed_kinds_of_tools() {
+        let with = |id: &str, categories: &[&str]| DesktopEntry {
+            categories: categories.iter().map(|c| (*c).to_owned()).collect(),
+            ..entry(id, id, None)
+        };
+        let catalogue = [
+            with("foot", &["System", "TerminalEmulator"]),
+            with("firefox", &["Network", "WebBrowser"]),
+            with("gimp", &["Graphics"]),
+        ];
+        assert_eq!(tools(&catalogue), ["Terminal", "Browser"]);
+        assert_eq!(terminal(&catalogue).map(|entry| entry.id.as_str()), Some("foot"));
+        assert!(tools(&[]).is_empty() && terminal(&[]).is_none());
+        assert_eq!(
+            commands_chip(amity_config::Allowance::Ask),
+            "Ask before running commands"
+        );
+    }
 
     fn window(id: u64, minimized: bool) -> WindowInfo {
         WindowInfo {
@@ -223,16 +477,6 @@ mod tests {
         assert_eq!(move_selection(2, 3, false), 1);
         assert_eq!(move_selection(5, 0, true), 0);
         assert_eq!(move_selection(9, 3, false), 2);
-    }
-
-    // §3.4: page-wise scrolling
-    #[test]
-    fn launcher_results_scroll_by_page() {
-        assert_eq!(page_start(0, 8), 0);
-        assert_eq!(page_start(7, 8), 0);
-        assert_eq!(page_start(8, 8), 8);
-        assert_eq!(page_start(17, 8), 16);
-        assert_eq!(page_start(3, 0), 0);
     }
 
     #[test]

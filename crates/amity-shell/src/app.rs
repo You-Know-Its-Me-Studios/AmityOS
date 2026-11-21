@@ -24,21 +24,158 @@ use iced_layershell::{
 use crate::{
     channel,
     fixture::{self, Fixture},
-    logic::{application_name, initials, move_selection, power_command, real_name, task_action, task_order},
+    logic::{
+        application_name, clone_folder_name, initials, move_selection, page_start, power_command, real_name,
+        repository_address, task_action, task_order, terminal, time_ago, tools, without_credentials,
+    },
     model::{
-        Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, PowerChoice, PowerDialog, Press, Sections,
-        Status, Taskbar, Toast,
+        Agent, AgentKind, AmityLink, AppButton, DesktopItem, FoundFile, LauncherAction, LauncherMode,
+        LauncherState, Mark, Notice, Picture, PowerChoice, PowerDialog, Press, Project, Sections, Status,
+        Taskbar, Toast, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        overlay, power, taskbar, toast,
+        launcher, overlay, power, taskbar, toast,
     },
 };
 
-/// Launcher results shown at once (shell-behaviour.md §3.4).
-pub const LAUNCHER_ROWS: usize = 8;
-/// Longest launcher query, in characters (§3.3).
+/// Rows the launcher's search shows at once; the list goes on page by page (§3.4).
+pub const SEARCH_ROWS: usize = 9;
+/// Files a search lists, after the applications.
+pub const FILE_ROWS: usize = 4;
+/// How many recent projects the launcher lists.
+pub const PROJECT_ROWS: usize = 3;
+/// Longest search text, in characters (§3.3), and longest request to Amity.
 pub const QUERY_LIMIT: usize = 80;
+pub const REQUEST_LIMIT: usize = 2000;
+
+/// A row of the launcher's search: an application or a file.
+pub enum SearchRow<'a> {
+    App(&'a DesktopEntry),
+    File(&'a FoundFile),
+}
+
+/// The picture of an installed application: its icon, or its initials.
+fn entry_picture(entry: &DesktopEntry) -> Picture {
+    entry
+        .icon
+        .as_deref()
+        .and_then(amity_apps::find_icon)
+        .map(Picture::File)
+        .unwrap_or_else(|| Picture::Initials(initials(&entry.name)))
+}
+
+/// The home directory, when the session names one that can be one.
+fn home_directory() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute() && home.parent().is_some())
+}
+
+/// Runs `work` on a thread of its own and delivers what it returns; a worker that dies
+/// delivers the default.
+fn on_worker<T: Default + Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl Fn(T) -> Message + Send + 'static,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            let (sender, receiver) = iced::futures::channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(work());
+            });
+            receiver.await.unwrap_or_default()
+        },
+        done,
+    )
+}
+
+/// The user's projects as the launcher lists them, the most recently used first.
+fn recent_projects(home: &std::path::Path) -> Vec<Project> {
+    let now = std::time::SystemTime::now();
+    amity_fs::projects::find(home, PROJECT_ROWS)
+        .into_iter()
+        .map(|project| Project {
+            location: amity_fs::usage::tilde(&project.path, home),
+            kind: project.kind.map(|kind| match kind {
+                amity_fs::projects::ProjectKind::Web => WorkspaceKind::Web,
+                amity_fs::projects::ProjectKind::Game => WorkspaceKind::Game,
+                amity_fs::projects::ProjectKind::Mobile => WorkspaceKind::Mobile,
+            }),
+            // Nothing is said about a project that could not be read.
+            when: project.last_used.map_or_else(String::new, |used| {
+                time_ago(now.duration_since(used).map_or(0, |ago| ago.as_secs()))
+            }),
+            name: project.name,
+            path: project.path,
+        })
+        .collect()
+}
+
+/// Where cloned repositories go: `projects` in the home directory.
+fn projects_folder(home: &std::path::Path) -> PathBuf {
+    home.join("projects")
+}
+
+/// Clones a repository into a new folder `name` of `folder` and says what happened.
+/// `address` and `name` are what [`repository_address`] and [`clone_folder_name`] let
+/// through.
+fn clone_repository(address: String, folder: PathBuf, name: String, home: PathBuf) -> Notice {
+    let failed = |text: String| Notice { text, failed: true };
+    let shown = |path: &std::path::Path| amity_fs::usage::tilde(path, &home);
+    if let Err(error) = std::fs::create_dir_all(&folder) {
+        return failed(format!("{} could not be made: {error}", shown(&folder)));
+    }
+    let destination = folder.join(&name);
+    if destination.symlink_metadata().is_ok() {
+        return failed(format!("{} is already there.", shown(&destination)));
+    }
+    let output = std::process::Command::new("git")
+        // Only the kinds of address that are let through, whatever the user's Git
+        // settings rewrite an address to or a server redirects to.
+        .args(["-c", "protocol.allow=never"])
+        .args([
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "protocol.http.allow=always",
+        ])
+        .args([
+            "-c",
+            "protocol.ssh.allow=always",
+            "-c",
+            "protocol.git.allow=always",
+        ])
+        // A server that stops answering ends the clone instead of holding it for ever.
+        .args(["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30"])
+        // "--" ends Git's options: the address is never read as one.
+        .args(["clone", "--"])
+        .arg(&address)
+        .arg(&destination)
+        .current_dir(&folder)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output();
+    match output {
+        Ok(output) if output.status.success() => Notice {
+            text: format!("Cloned {name} into {}.", shown(&folder)),
+            failed: false,
+        },
+        Ok(output) => {
+            let said = String::from_utf8_lossy(&output.stderr);
+            let last = said.lines().rev().find(|line| !line.trim().is_empty());
+            failed(match last {
+                // Git repeats the address, which may hold a password.
+                Some(line) => format!(
+                    "The repository was not cloned. {}",
+                    without_credentials(line.trim())
+                ),
+                None => "The repository was not cloned.".to_owned(),
+            })
+        }
+        Err(error) => failed(format!("Git could not be started: {error}")),
+    }
+}
 /// Widget id of the launcher's search field.
 pub const QUERY_ID: &str = "launcher-query";
 
@@ -74,8 +211,20 @@ pub enum Message {
     PowerSave(usize),
     /// The command of the power dialog ended; the text says what went wrong, if anything.
     PowerDone(String),
+    /// A card of the launcher's "Start a workspace" was pressed.
+    WorkspacePressed(WorkspaceKind),
+    /// A recent project of the launcher was pressed, by its position.
+    ProjectPressed(usize),
+    LauncherAction(LauncherAction),
+    /// The projects of the home directory were looked up.
+    ProjectsFound(Vec<Project>),
+    /// Amity answered, or a clone ended (`true`): the number of that piece of the
+    /// launcher's work, and what there is to say.
+    LauncherSaid(u64, bool, Notice),
+    /// The files of search number N were found.
+    FilesFound(u64, Vec<FoundFile>),
     Query(String),
-    /// Enter in the search field.
+    /// Enter in the launcher's field.
     Submit,
     /// A launcher result was chosen, by its position in the result list.
     Activate(usize),
@@ -113,6 +262,12 @@ pub struct Shell {
     pub selected: usize,
     /// Why the last launch failed, shown in the launcher.
     pub launch_error: Option<String>,
+    /// What the launcher shows besides the search results.
+    pub prompt: LauncherState,
+    /// The number of the launcher's latest piece of work: a request to Amity or a clone.
+    /// It moves on whenever the launcher opens, closes or turns to another use, so that
+    /// what comes back from earlier work is known as that and is not shown.
+    launcher_work: u64,
     app_launcher: Launcher,
 
     pub now: DateTime<Local>,
@@ -134,6 +289,8 @@ pub struct Shell {
     bar: Taskbar,
     desktop: Vec<DesktopItem>,
     toasts: Vec<Toast>,
+    /// Where what the shell shows is written for tests (development only).
+    state_file: Option<PathBuf>,
 }
 
 /// What a wallpaper setting shows. A missing image file falls back to the ground colour.
@@ -220,7 +377,7 @@ fn minute_ticks() -> impl Stream<Item = Message> {
 
 fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Option<Message> {
     match event {
-        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => match key {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
             // Enter is handled by the search field when it has focus.
             Key::Named(Named::Enter) if status == event::Status::Captured => None,
             Key::Named(
@@ -229,8 +386,17 @@ fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Op
                 | Named::ArrowUp
                 | Named::ArrowLeft
                 | Named::ArrowRight
+                | Named::Tab
                 | Named::Enter,
             ) => Some(Message::Key(id, key)),
+            // The launcher's shortcuts.
+            Key::Character(ref character) if modifiers.control() && !modifiers.alt() => {
+                match character.as_str() {
+                    "r" | "R" => Some(Message::LauncherAction(LauncherAction::RunLastBuild)),
+                    "`" => Some(Message::LauncherAction(LauncherAction::OpenTerminal)),
+                    _ => None,
+                }
+            }
             _ => None,
         },
         _ => None,
@@ -332,6 +498,8 @@ impl Shell {
             results: Vec::new(),
             selected: 0,
             launch_error: None,
+            prompt: LauncherState::default(),
+            launcher_work: 0,
             app_launcher: Launcher::detect(),
             now,
             backdrop: backdrop_for(&appearance.wallpaper),
@@ -344,6 +512,7 @@ impl Shell {
             desktop: Vec::new(),
             toasts: Vec::new(),
             fixture,
+            state_file: crate::debug::state_file(),
         };
         if let Some(fixture) = &shell.fixture {
             shell.bar = fixture.taskbar.clone();
@@ -385,7 +554,17 @@ impl Shell {
         } else {
             Task::none()
         };
-        (shell, Task::batch([open_taskbar, toasts, power]))
+        // A design fixture can show the launcher open.
+        let shows_launcher = shell
+            .fixture
+            .as_ref()
+            .is_some_and(|fixture| fixture.launcher.is_some());
+        let launcher = if shows_launcher {
+            shell.open_launcher()
+        } else {
+            Task::none()
+        };
+        (shell, Task::batch([open_taskbar, toasts, power, launcher]))
     }
 
     pub fn namespace() -> String {
@@ -425,7 +604,7 @@ impl Shell {
                 None => space().into(),
             }
         } else if Some(id) == self.launcher {
-            overlay::launcher(self)
+            launcher::view(self)
         } else if Some(id) == self.switcher_surface {
             overlay::switcher(self)
         } else if Some(id) == self.toast_surface {
@@ -451,9 +630,62 @@ impl Shell {
         }
     }
 
-    /// The application a result row stands for.
-    pub fn result(&self, row: usize) -> Option<&DesktopEntry> {
-        self.results.get(row).and_then(|&index| self.catalogue.get(index))
+    /// What the launcher's search lists: the matching applications, best first, then the
+    /// files that were found.
+    pub fn search_rows(&self) -> Vec<SearchRow<'_>> {
+        let applications = self
+            .results
+            .iter()
+            .filter_map(|&index| self.catalogue.get(index))
+            .map(SearchRow::App);
+        let files = self.prompt.files.iter().take(FILE_ROWS).map(SearchRow::File);
+        applications.chain(files).collect()
+    }
+
+    /// The rows of the search that are on the screen: the page with the highlighted row,
+    /// each with its place in the whole list, and how many rows there are in all.
+    pub fn search_page(&self) -> (Vec<(usize, SearchRow<'_>)>, usize) {
+        let rows = self.search_rows();
+        let total = rows.len();
+        let first = page_start(self.selected.min(total.saturating_sub(1)), SEARCH_ROWS);
+        let page = rows
+            .into_iter()
+            .enumerate()
+            .skip(first)
+            .take(SEARCH_ROWS)
+            .collect();
+        (page, total)
+    }
+
+    /// The picture of an installed application.
+    pub fn picture_of(&self, entry: &DesktopEntry) -> Picture {
+        entry_picture(entry)
+    }
+
+    pub fn launcher_open(&self) -> bool {
+        self.launcher.is_some()
+    }
+
+    pub fn power_dialog(&self) -> Option<&PowerDialog> {
+        self.power.as_ref().filter(|_| self.power_surface.is_some())
+    }
+
+    pub fn taskbar(&self) -> &Taskbar {
+        &self.bar
+    }
+
+    pub fn toast_count(&self) -> usize {
+        self.toasts.len()
+    }
+
+    /// [`Shell::update`], after which what the shell shows is written for tests when
+    /// the environment asks for that.
+    pub fn update_and_report(&mut self, message: Message) -> Task<Message> {
+        let task = self.update(message);
+        if let Some(path) = &self.state_file {
+            crate::debug::write(path, self);
+        }
+        task
     }
 
     /// Rebuilds the taskbar from the session's state. A fixture keeps its own.
@@ -635,18 +867,91 @@ impl Shell {
         self.selected = 0;
     }
 
+    /// The launcher as it opens: asking Amity, with what is known at once. The projects
+    /// are looked up after it is shown.
+    fn fresh_launcher(&self) -> LauncherState {
+        let status = amityd::provider().status();
+        let link = match (status.link, status.source) {
+            (amityd::Link::Offline, _) => AmityLink::Offline,
+            (amityd::Link::SignedOut, _) => AmityLink::SignedOut,
+            (amityd::Link::Connected, amityd::Source::StandIn) => AmityLink::StandIn,
+            (amityd::Link::Connected, amityd::Source::Cloud) => AmityLink::Cloud,
+        };
+        let (folder, folder_path) = Self::working_folder();
+        LauncherState {
+            link,
+            folder,
+            folder_path,
+            tools: tools(&self.catalogue),
+            commands: <amity_config::Amity as amity_config::Settings>::load().commands,
+            // The searches are numbered on from the last opening: what an earlier search
+            // still brings back never has the number of a new one.
+            search: self.prompt.search + 1,
+            ..LauncherState::default()
+        }
+    }
+
+    /// The folder requests to Amity are about, as it is shown and as a path: the
+    /// projects folder where there is one, the home directory otherwise. Cloning makes
+    /// the projects folder.
+    fn working_folder() -> (String, PathBuf) {
+        match home_directory() {
+            Some(home) if projects_folder(&home).is_dir() => {
+                ("~/projects".to_owned(), projects_folder(&home))
+            }
+            Some(home) => ("~".to_owned(), home),
+            None => ("no home directory".to_owned(), PathBuf::new()),
+        }
+    }
+
+    /// Looks the user's projects up, off the interface's thread.
+    fn find_projects(&self) -> Task<Message> {
+        match home_directory() {
+            Some(home) => on_worker(move || recent_projects(&home), Message::ProjectsFound),
+            None => Task::none(),
+        }
+    }
+
     fn open_launcher(&mut self) -> Task<Message> {
         if self.launcher.is_some() {
             return Task::none();
         }
         // Rescan on every open, so newly installed applications appear.
         self.catalogue = amity_apps::installed_applications();
-        self.query.clear();
         self.launch_error = None;
+        self.launcher_work += 1;
+        // A design fixture shows the launcher as its reference has it.
+        let shown = self.fixture.as_ref().and_then(|fixture| fixture.launcher.clone());
+        let find_projects = match shown {
+            Some((state, query)) => {
+                self.prompt = state;
+                self.query = query;
+                Task::none()
+            }
+            None => {
+                self.query.clear();
+                self.prompt = self.fresh_launcher();
+                self.find_projects()
+            }
+        };
         self.refresh_results();
         let id = window::Id::unique();
         self.launcher = Some(id);
-        Task::done(Message::NewLayerShell {
+        // The whole surface is a scrim: the desktop behind it is blurred beyond
+        // recognition.
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-launcher".to_owned(),
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: 0,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Scrim,
+            }],
+        });
+        let open = Task::done(Message::NewLayerShell {
             settings: NewLayerShellSettings {
                 size: Some((0, 0)),
                 layer: Layer::Overlay,
@@ -659,7 +964,181 @@ impl Shell {
                 namespace: Some("amity-launcher".to_owned()),
             },
             id,
-        })
+        });
+        Task::batch([open, find_projects])
+    }
+
+    /// Turns the launcher's field to another use, emptied.
+    fn set_launcher_mode(&mut self, mode: LauncherMode) -> Task<Message> {
+        self.prompt.mode = mode;
+        // What the field was used for before is over: nothing is waited for, and what
+        // still comes back from it is not shown.
+        self.prompt.busy = false;
+        self.launcher_work += 1;
+        self.prompt.notice = None;
+        self.prompt.files.clear();
+        self.prompt.search += 1;
+        self.launch_error = None;
+        self.query.clear();
+        self.refresh_results();
+        iced::widget::operation::focus(QUERY_ID)
+    }
+
+    /// Looks for files that match the search text, off the interface's thread. Every
+    /// search has a number, so that a slow one that was overtaken is dropped.
+    fn find_files(&mut self) -> Task<Message> {
+        self.prompt.search += 1;
+        self.prompt.files.clear();
+        let (number, query) = (self.prompt.search, self.query.clone());
+        let Some(home) = home_directory().filter(|_| self.fixture.is_none()) else {
+            return Task::none();
+        };
+        if query.trim().chars().count() < amity_fs::search::SHORTEST {
+            return Task::none();
+        }
+        on_worker(
+            move || {
+                amity_fs::search::find_files(&home, &query, FILE_ROWS)
+                    .into_iter()
+                    .filter_map(|path| {
+                        Some(FoundFile {
+                            name: path.file_name()?.to_str()?.to_owned(),
+                            location: amity_fs::usage::tilde(path.parent()?, &home),
+                            path,
+                        })
+                    })
+                    .collect()
+            },
+            move |files| Message::FilesFound(number, files),
+        )
+    }
+
+    /// Enter in the launcher's field, or its button.
+    fn submit_launcher(&mut self) -> Task<Message> {
+        // A design fixture is looked at, not acted on; a launcher that is closing takes
+        // no second Enter.
+        if self.fixture.is_some() || self.launcher.is_none() || self.prompt.busy {
+            return Task::none();
+        }
+        let refuse = |shell: &mut Shell, text: &str| -> Task<Message> {
+            shell.prompt.notice = Some(Notice {
+                text: text.to_owned(),
+                failed: true,
+            });
+            Task::none()
+        };
+        match self.prompt.mode {
+            LauncherMode::Search => self.activate(self.selected),
+            LauncherMode::Amity => {
+                let text = self.query.trim().to_owned();
+                if text.is_empty() {
+                    return Task::none();
+                }
+                let request = amityd::Request {
+                    text,
+                    workspace: self.prompt.workspace.map(|kind| kind.title().to_owned()),
+                    folder: Some(self.prompt.folder_path.clone()).filter(|path| path.is_absolute()),
+                };
+                self.prompt.busy = true;
+                self.prompt.notice = None;
+                self.launcher_work += 1;
+                let work = self.launcher_work;
+                on_worker(
+                    move || match amityd::provider().ask(&request) {
+                        Ok(reply) => Notice {
+                            text: reply.text,
+                            failed: false,
+                        },
+                        Err(error) => Notice {
+                            text: error.to_string(),
+                            failed: true,
+                        },
+                    },
+                    move |said| Message::LauncherSaid(work, false, said),
+                )
+            }
+            LauncherMode::Clone => {
+                let Some(address) = repository_address(&self.query).map(str::to_owned) else {
+                    return refuse(
+                        self,
+                        "That is not the address of a repository. It looks like \
+                         https://example.org/team/project.git or git@example.org:team/project.git.",
+                    );
+                };
+                let Some(name) = clone_folder_name(&address).map(str::to_owned) else {
+                    return refuse(
+                        self,
+                        "That address does not end in the name of a repository, so there is no name \
+                         for its folder.",
+                    );
+                };
+                let Some(home) = home_directory() else {
+                    return refuse(self, "There is no home directory to clone into.");
+                };
+                self.prompt.busy = true;
+                self.prompt.notice = None;
+                self.launcher_work += 1;
+                let work = self.launcher_work;
+                on_worker(
+                    move || clone_repository(address, projects_folder(&home), name, home),
+                    move |said| Message::LauncherSaid(work, true, said),
+                )
+            }
+        }
+    }
+
+    /// One of the launcher's actions, on the highlighted project.
+    fn launcher_action(&mut self, action: LauncherAction) -> Task<Message> {
+        if self.launcher.is_none() || self.fixture.is_some() || self.prompt.mode == LauncherMode::Search {
+            return Task::none();
+        }
+        match action {
+            // Builds are not remembered yet: there is no last one to run.
+            LauncherAction::RunLastBuild => Task::none(),
+            LauncherAction::CloneRepository => self.set_launcher_mode(LauncherMode::Clone),
+            LauncherAction::OpenTerminal => {
+                let Some(mut entry) = terminal(&self.catalogue).cloned() else {
+                    return Task::none();
+                };
+                // It starts in the highlighted project, or where projects are kept.
+                let folder = self
+                    .prompt
+                    .projects
+                    .get(self.prompt.project)
+                    .map_or_else(|| self.prompt.folder_path.clone(), |project| project.path.clone());
+                entry.path = Some(folder).filter(|path| path.is_dir());
+                self.launch(&entry, &[])
+            }
+        }
+    }
+
+    /// Starts an application and closes the launcher, or says why it did not start.
+    fn launch(&mut self, entry: &DesktopEntry, targets: &[String]) -> Task<Message> {
+        match self.app_launcher.launch(entry, targets) {
+            Ok(_) => self.close_launcher(),
+            Err(err) => {
+                eprintln!("amity-shell: launching {} failed: {err}", entry.id);
+                self.launch_error = Some(format!("{} could not be started: {err}", entry.name));
+                Task::none()
+            }
+        }
+    }
+
+    /// Opens a file or folder with the application that is set for it.
+    fn open_path(&mut self, path: &std::path::Path) -> Task<Message> {
+        match std::process::Command::new("xdg-open").arg(path).spawn() {
+            // Waited for, so that the finished process does not stay behind.
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                self.close_launcher()
+            }
+            Err(error) => {
+                self.launch_error = Some(format!("{} could not be opened: {error}", path.display()));
+                Task::none()
+            }
+        }
     }
 
     /// Opens the power dialog, with "Shut down" chosen unless a dialog is already set.
@@ -767,7 +1246,13 @@ impl Shell {
 
     fn close_launcher(&mut self) -> Task<Message> {
         match self.launcher.take() {
-            Some(id) => Task::done(Message::RemoveWindow(id)),
+            Some(id) => {
+                // Nothing that is still under way is shown when the launcher is next
+                // open.
+                self.launcher_work += 1;
+                self.prompt.busy = false;
+                Task::done(Message::RemoveWindow(id))
+            }
             None => Task::none(),
         }
     }
@@ -802,17 +1287,24 @@ impl Shell {
         }
     }
 
+    /// Opens a row of the launcher's search: starts the application, or opens the file.
     fn activate(&mut self, row: usize) -> Task<Message> {
-        let Some(entry) = self.result(row).cloned() else {
+        // A launcher that is closing opens nothing a second time.
+        if self.fixture.is_some() || self.launcher.is_none() {
             return Task::none();
+        }
+        enum Found {
+            App(DesktopEntry),
+            File(PathBuf),
+        }
+        let found = match self.search_rows().get(row) {
+            Some(SearchRow::App(entry)) => Found::App((*entry).clone()),
+            Some(SearchRow::File(file)) => Found::File(file.path.clone()),
+            None => return Task::none(),
         };
-        match self.app_launcher.launch(&entry, &[]) {
-            Ok(_) => self.close_launcher(),
-            Err(err) => {
-                eprintln!("amity-shell: launching {} failed: {err}", entry.id);
-                self.launch_error = Some(format!("{} could not be started: {err}", entry.name));
-                Task::none()
-            }
+        match found {
+            Found::App(entry) => self.launch(&entry, &[]),
+            Found::File(path) => self.open_path(&path),
         }
     }
 
@@ -880,7 +1372,9 @@ impl Shell {
                 self.place_taskbar(true)
             }
             Message::SurfaceOpened(id) => {
-                if Some(id) == self.launcher {
+                // The launcher's field has the keyboard from the start. Not in a design
+                // fixture: its reference has no caret in the field.
+                if Some(id) == self.launcher && self.fixture.is_none() {
                     iced::widget::operation::focus(QUERY_ID)
                 } else {
                     Task::none()
@@ -929,13 +1423,91 @@ impl Shell {
             }
             Message::CloseLauncher => self.close_launcher(),
             Message::Query(query) => {
-                self.query = query.chars().take(QUERY_LIMIT).collect();
+                // A design fixture keeps the text of its reference.
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                let limit = match self.prompt.mode {
+                    LauncherMode::Search => QUERY_LIMIT,
+                    LauncherMode::Amity | LauncherMode::Clone => REQUEST_LIMIT,
+                };
+                self.query = query.chars().take(limit).collect();
                 self.launch_error = None;
-                self.refresh_results();
+                if self.prompt.mode == LauncherMode::Search {
+                    self.refresh_results();
+                    return self.find_files();
+                }
                 Task::none()
             }
-            Message::Submit => self.activate(self.selected),
+            Message::Submit => self.submit_launcher(),
             Message::Activate(row) => self.activate(row),
+            Message::WorkspacePressed(kind) => {
+                // Pressing the chosen kind again takes the choice back.
+                self.prompt.workspace = (self.prompt.workspace != Some(kind)).then_some(kind);
+                Task::none()
+            }
+            Message::ProjectPressed(index) => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                let Some(path) = self
+                    .prompt
+                    .projects
+                    .get(index)
+                    .map(|project| project.path.clone())
+                else {
+                    return Task::none();
+                };
+                self.prompt.project = index;
+                self.open_path(&path)
+            }
+            Message::LauncherAction(action) => self.launcher_action(action),
+            Message::ProjectsFound(projects) => {
+                self.prompt.projects = projects;
+                self.prompt.project = 0;
+                Task::none()
+            }
+            Message::LauncherSaid(work, clone, said) => {
+                // An empty text is a worker that died.
+                let said = if said.text.is_empty() {
+                    Notice {
+                        text: "That did not finish.".to_owned(),
+                        failed: true,
+                    }
+                } else {
+                    said
+                };
+                let cloned = clone && !said.failed;
+                // A new project belongs in the list of an open launcher, whether or not
+                // this launcher still waits for the clone.
+                let projects = if cloned && self.launcher.is_some() && self.fixture.is_none() {
+                    let (folder, folder_path) = Self::working_folder();
+                    self.prompt.folder = folder;
+                    self.prompt.folder_path = folder_path;
+                    self.find_projects()
+                } else {
+                    Task::none()
+                };
+                // What comes back from an earlier opening of the launcher, or from before
+                // its field was turned to another use, is not shown.
+                if work != self.launcher_work || self.launcher.is_none() {
+                    return projects;
+                }
+                self.prompt.busy = false;
+                self.prompt.notice = Some(said);
+                if cloned {
+                    self.prompt.mode = LauncherMode::Amity;
+                    self.query.clear();
+                }
+                projects
+            }
+            Message::FilesFound(number, files) => {
+                if number == self.prompt.search && self.prompt.mode == LauncherMode::Search {
+                    self.prompt.files = files;
+                    self.selected = self.selected.min(self.search_rows().len().saturating_sub(1));
+                }
+                Task::none()
+            }
             Message::PowerChoose(choice) => {
                 if let Some(dialog) = &mut self.power {
                     dialog.choice = choice;
@@ -982,17 +1554,32 @@ impl Shell {
                 if Some(id) != self.launcher {
                     return Task::none();
                 }
+                let searching = self.prompt.mode == LauncherMode::Search;
+                // Up and Down move through what is listed: the search's rows, or the
+                // recent projects.
+                let listed = if searching {
+                    self.search_rows().len()
+                } else {
+                    self.prompt.projects.len()
+                };
+                let moved = |position: usize, down: bool| move_selection(position, listed, down);
                 match key {
                     Key::Named(Named::Escape) => self.close_launcher(),
-                    Key::Named(Named::ArrowDown) => {
-                        self.selected = move_selection(self.selected, self.results.len(), true);
+                    Key::Named(Named::Tab) => self.set_launcher_mode(if searching {
+                        LauncherMode::Amity
+                    } else {
+                        LauncherMode::Search
+                    }),
+                    Key::Named(Named::ArrowDown | Named::ArrowUp) => {
+                        let down = key == Key::Named(Named::ArrowDown);
+                        if searching {
+                            self.selected = moved(self.selected, down);
+                        } else {
+                            self.prompt.project = moved(self.prompt.project, down);
+                        }
                         Task::none()
                     }
-                    Key::Named(Named::ArrowUp) => {
-                        self.selected = move_selection(self.selected, self.results.len(), false);
-                        Task::none()
-                    }
-                    Key::Named(Named::Enter) => self.activate(self.selected),
+                    Key::Named(Named::Enter) => self.submit_launcher(),
                     _ => Task::none(),
                 }
             }
@@ -1082,6 +1669,153 @@ mod tests {
         assert!(!should_hide_taskbar(true, &windows, Some(2)));
         assert!(!should_hide_taskbar(true, &windows, None));
         assert!(!should_hide_taskbar(false, &windows, Some(1)));
+    }
+
+    /// A shell as in a session, with no compositor behind it and no design fixture.
+    /// Nothing it starts is run: the tasks its updates return are dropped.
+    fn session() -> Shell {
+        let (mut shell, _) = Shell::boot(false);
+        shell.fixture = None;
+        shell
+    }
+
+    fn said(text: &str) -> Notice {
+        Notice {
+            text: text.to_owned(),
+            failed: false,
+        }
+    }
+
+    #[test]
+    fn what_comes_back_late_is_not_shown() {
+        let mut shell = session();
+        let _ = shell.update(Message::ToggleLauncher);
+        assert!(shell.launcher_open());
+        shell.query = "Scaffold a game".to_owned();
+        let _ = shell.update(Message::Submit);
+        assert!(shell.prompt.busy);
+        let asked = shell.launcher_work;
+
+        // Tab turns the field to the search: nothing is waited for any more, and the
+        // answer to the request is not shown there.
+        let launcher = shell.launcher.unwrap();
+        let _ = shell.update(Message::Key(launcher, Key::Named(Named::Tab)));
+        assert!(!shell.prompt.busy && shell.prompt.mode == LauncherMode::Search);
+        let _ = shell.update(Message::LauncherSaid(asked, false, said("late")));
+        assert!(shell.prompt.notice.is_none());
+
+        // Closed and opened again: what the earlier launcher asked is not this one's.
+        let _ = shell.update(Message::Key(launcher, Key::Named(Named::Tab)));
+        shell.query = "Another".to_owned();
+        let _ = shell.update(Message::Submit);
+        let asked = shell.launcher_work;
+        let _ = shell.update(Message::CloseLauncher);
+        let _ = shell.update(Message::ToggleLauncher);
+        assert!(shell.launcher_open() && !shell.prompt.busy);
+        let _ = shell.update(Message::LauncherSaid(asked, false, said("late")));
+        assert!(shell.prompt.notice.is_none() && !shell.prompt.busy);
+
+        // The answer to what this launcher asked is shown.
+        shell.query = "This one".to_owned();
+        let _ = shell.update(Message::Submit);
+        let _ = shell.update(Message::LauncherSaid(shell.launcher_work, false, said("answer")));
+        assert_eq!(shell.prompt.notice, Some(said("answer")));
+        assert!(!shell.prompt.busy);
+
+        // Enter once more while the launcher is closing starts nothing.
+        let _ = shell.update(Message::CloseLauncher);
+        shell.query = "Again".to_owned();
+        let _ = shell.update(Message::Submit);
+        assert!(!shell.prompt.busy);
+    }
+
+    #[test]
+    fn a_clone_is_refused_or_said_where_it_was_asked() {
+        assert!(
+            home_directory().is_some(),
+            "this test needs a home directory in the environment"
+        );
+        let mut shell = session();
+        let _ = shell.update(Message::ToggleLauncher);
+        let _ = shell.update(Message::LauncherAction(LauncherAction::CloneRepository));
+        assert_eq!(shell.prompt.mode, LauncherMode::Clone);
+
+        // What is not an address, and an address that gives the folder no name, are
+        // refused, and nothing is started.
+        for (typed, part_of_the_answer) in [
+            ("not an address", "not the address"),
+            ("https://example.org/.git", "no name"),
+        ] {
+            shell.query = typed.to_owned();
+            let _ = shell.update(Message::Submit);
+            let notice = shell.prompt.notice.clone().expect("a refusal");
+            assert!(
+                notice.failed && notice.text.contains(part_of_the_answer),
+                "{typed}"
+            );
+            assert!(!shell.prompt.busy);
+        }
+
+        shell.query = "https://example.org/team/demo.git".to_owned();
+        let _ = shell.update(Message::Submit);
+        assert!(shell.prompt.busy);
+        // A worker that died says nothing. That is a failure: the field stays as it is
+        // for another try.
+        let _ = shell.update(Message::LauncherSaid(
+            shell.launcher_work,
+            true,
+            Notice::default(),
+        ));
+        assert_eq!(shell.prompt.mode, LauncherMode::Clone);
+        assert!(shell.prompt.notice.as_ref().is_some_and(|notice| notice.failed));
+        assert_eq!(shell.query, "https://example.org/team/demo.git");
+
+        // A clone that worked: back to asking Amity, with an empty field.
+        let _ = shell.update(Message::Submit);
+        let done = said("Cloned demo into ~/projects.");
+        let _ = shell.update(Message::LauncherSaid(shell.launcher_work, true, done.clone()));
+        assert_eq!(shell.prompt.mode, LauncherMode::Amity);
+        assert!(shell.query.is_empty() && !shell.prompt.busy);
+        assert_eq!(shell.prompt.notice, Some(done));
+    }
+
+    #[test]
+    fn the_search_goes_on_page_by_page() {
+        let mut shell = session();
+        let entry = |number: usize| DesktopEntry {
+            id: format!("app-{number:02}"),
+            name: format!("App {number:02}"),
+            generic_name: None,
+            comment: None,
+            exec: "x".into(),
+            icon: None,
+            terminal: false,
+            path: None,
+            startup_wm_class: None,
+            categories: vec![],
+            keywords: vec![],
+            source: PathBuf::new(),
+        };
+        shell.catalogue = (0..20).map(entry).collect();
+        shell.results = (0..20).collect();
+        shell.selected = 0;
+        let places = |shell: &Shell| -> Vec<usize> {
+            shell
+                .search_page()
+                .0
+                .into_iter()
+                .map(|(place, _)| place)
+                .collect()
+        };
+        assert_eq!(places(&shell), (0..9).collect::<Vec<_>>());
+        shell.selected = 9;
+        assert_eq!(places(&shell), (9..18).collect::<Vec<_>>());
+        shell.selected = 19;
+        assert_eq!(places(&shell), [18, 19]);
+        assert_eq!(shell.search_page().1, 20);
+        // A highlight past the end, as after a list got shorter, shows the last page.
+        shell.selected = 40;
+        assert_eq!(places(&shell), [18, 19]);
     }
 
     #[test]

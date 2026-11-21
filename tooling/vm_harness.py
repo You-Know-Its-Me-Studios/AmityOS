@@ -577,6 +577,9 @@ def phase3(recorder: Recorder, host_url: str | None) -> None:
     qmp.click(area[0] + 50, bar_y, size)
     state = recorder.wait_state('the taskbar button opens the launcher',
                                 lambda s: s['keyboard_focus'] == 'layer:amity-launcher', 10)
+    # The launcher opens asking Amity; Tab turns it to the search of applications and files.
+    qmp.chord('tab')
+    time.sleep(1)
     qmp.type_text('foot')
     recorder.screenshot('16-launcher')
     qmp.chord('ret')
@@ -685,11 +688,13 @@ def phase3(recorder: Recorder, host_url: str | None) -> None:
 
 
 def open_from_launcher(recorder: Recorder, query: str, app_id: str, timeout: float) -> dict:
-    """Start an application the way a user does: Super+Space, type, Enter."""
+    """Start an application the way a user does: Super+Space, Tab (search), type, Enter."""
     qmp = recorder.qmp
     before = {w['id'] for w in recorder.state()['windows']}
     qmp.chord('meta_l', 'spc')
     recorder.wait_state(f'launcher opens for "{query}"', lambda s: s['keyboard_focus'] == 'layer:amity-launcher', 10)
+    qmp.chord('tab')
+    time.sleep(1)
     qmp.type_text(query)
     time.sleep(1)
     qmp.chord('ret')
