@@ -79,6 +79,19 @@ pub fn state(shell: &Shell) -> Value {
             "unsaved": dialog.unsaved.len(),
             "error": dialog.error,
         })),
+        "sheet": shell.sheet_state().map(|sheet| json!({
+            "query": sheet.query,
+            "rows": sheet
+                .shown
+                .iter()
+                .flat_map(|group| group.rows.iter().map(|row| row.label.clone()))
+                .collect::<Vec<_>>(),
+            "keys": sheet
+                .shown
+                .iter()
+                .flat_map(|group| group.rows.iter().map(|row| row.caps.join(" ")))
+                .collect::<Vec<_>>(),
+        })),
         "offline": shell.offline_dialog().map(|dialog| json!({
             "detail": dialog.detail,
             "waiting": dialog.waiting,

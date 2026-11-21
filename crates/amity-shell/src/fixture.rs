@@ -10,8 +10,8 @@ use amity_ui::icon::Art;
 
 use crate::model::{
     Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, LauncherState, Mark, OfflineDialog, Picture,
-    PowerChoice, PowerDialog, Press, Project, Sections, Status, Taskbar, Toast, ToastAction, ToastKind,
-    UnsavedApp, WorkspaceKind,
+    PowerChoice, PowerDialog, Press, Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction,
+    ToastKind, UnsavedApp, WorkspaceKind,
 };
 
 pub const FIXTURE_ENV: &str = "AMITY_SHELL_FIXTURE";
@@ -30,6 +30,8 @@ pub struct Fixture {
     pub launcher: Option<(LauncherState, String)>,
     /// The dialog that says Amity cannot be reached, open.
     pub offline: Option<OfflineDialog>,
+    /// The shortcut sheet, open.
+    pub sheet: Option<SheetState>,
 }
 
 fn app(name: &str, art: Art, mark: Mark) -> AppButton {
@@ -119,6 +121,7 @@ fn desktop() -> Fixture {
         power: None,
         launcher: None,
         offline: None,
+        sheet: None,
     }
 }
 
@@ -133,6 +136,7 @@ fn behind_a_window(time: &str) -> Fixture {
         power: None,
         launcher: None,
         offline: None,
+        sheet: None,
     }
 }
 
@@ -175,6 +179,7 @@ fn launcher() -> Fixture {
             "Scaffold a Godot 2D platformer with a save system".to_owned(),
         )),
         offline: None,
+        sheet: None,
     }
 }
 
@@ -207,6 +212,29 @@ fn amity_offline() -> Fixture {
             listed: false,
             trying: false,
         }),
+        sheet: None,
+    }
+}
+
+/// Screenshot 27: the shortcut sheet over the bare desktop, with every shortcut as the
+/// design has it and nothing searched. The reference shows all of them alike, so none is
+/// faint here.
+fn shortcut_sheet() -> Fixture {
+    let mut sheet = SheetState::of(&amity_config::shortcuts::Shortcuts::default());
+    for group in sheet.groups.iter_mut().chain(sheet.shown.iter_mut()) {
+        for row in &mut group.rows {
+            row.available = true;
+        }
+    }
+    Fixture {
+        taskbar: taskbar(Sections::REDUCED, "23:52"),
+        desktop: Vec::new(),
+        toasts: Vec::new(),
+        dim: Dim::None,
+        power: None,
+        launcher: None,
+        offline: None,
+        sheet: Some(sheet),
     }
 }
 
@@ -235,6 +263,7 @@ fn power_dialog() -> Fixture {
         }),
         launcher: None,
         offline: None,
+        sheet: None,
     }
 }
 
@@ -245,6 +274,7 @@ pub fn load(name: &str) -> Option<Fixture> {
         "02" => launcher(),
         "14" => power_dialog(),
         "15" => amity_offline(),
+        "27" => shortcut_sheet(),
         "07" => behind_a_window("23:20"),
         "08" => behind_a_window("23:24"),
         "11" => behind_a_window("23:31"),

@@ -130,6 +130,35 @@ pub struct Taskbar {
     pub offline: bool,
 }
 
+/// The shortcut sheet (design screenshot 27) while it is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SheetState {
+    /// What is typed in its search field.
+    pub query: String,
+    /// The cards with all their rows, as the settings have the keys.
+    pub groups: Vec<amity_config::shortcuts::SheetGroup>,
+    /// The cards and rows that match the search: what is shown.
+    pub shown: Vec<amity_config::shortcuts::SheetGroup>,
+}
+
+impl SheetState {
+    /// The sheet for the keys as they are stored, with nothing searched.
+    pub fn of(shortcuts: &amity_config::shortcuts::Shortcuts) -> SheetState {
+        let groups = amity_config::shortcuts::sheet(shortcuts);
+        SheetState {
+            query: String::new(),
+            shown: groups.clone(),
+            groups,
+        }
+    }
+
+    /// Searches the sheet: `query` is what the field holds now.
+    pub fn search(&mut self, query: String) {
+        self.shown = amity_config::shortcuts::search(self.groups.clone(), &query);
+        self.query = query;
+    }
+}
+
 /// The dialog that says Amity cannot be reached (design screenshot 15), while it is
 /// open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

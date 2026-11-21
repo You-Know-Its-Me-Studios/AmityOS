@@ -293,6 +293,66 @@ PY
         shows 'not taskbar["offline"] and toasts == ["Amity answered"]'
     check "nothing waits any more" [ ! -e "$runtime/state/amity-queue.json" ]
 
+    # --- the shortcut sheet (design screenshot 27) and the shortcuts' own keys
+    key super+slash
+    check "Super+/ opens the shortcut sheet, with the keyboard in its search field" \
+        shows 'sheet and len(sheet["rows"]) == 30 and comp["keyboard_focus"] == "layer:amity-shortcuts"'
+    check "it lists the keys as they are" \
+        shows 'sheet["keys"][sheet["rows"].index("Ask Amity")] == "Super Space" and sheet["keys"][sheet["rows"].index("Snap left / right")] == "Super ← →"'
+    sleep 0.5
+    type_text screen
+    check "typing searches the shortcuts" shows 'sheet["query"] == "screen" and sheet["rows"] == ["Lock screen", "Screenshot"]'
+    key super+slash
+    check "the same keys close the sheet again" \
+        shows 'sheet is None and comp["keyboard_focus"] != "layer:amity-shortcuts"'
+    key super+slash
+    shows 'sheet is not None' >/dev/null
+    key super+space
+    check "opening the launcher takes the sheet's place" shows 'sheet is None and launcher is not None'
+    key super+slash
+    check "and the sheet takes the launcher's" shows 'launcher is None and sheet is not None'
+    key Escape
+    check "Escape closes the sheet" shows 'sheet is None'
+    rm -f "$marks/settings" "$marks/terminal"
+    key super+i
+    sleep 1
+    check "Super+I starts Settings ($(mark settings))" [ -e "$marks/settings" ]
+    key ctrl+alt+t
+    sleep 1
+    check "Ctrl+Alt+T starts a terminal in the home directory ($(mark terminal))" [ "$(mark terminal)" = "$home" ]
+
+    # --- shortcuts as the user changed them (Settings > Keyboard & shortcuts writes this file)
+    cat >"$runtime/config/shortcuts.json" <<EOF
+{
+  "keys": { "ask_amity": "super+g", "shortcut_sheet": "ctrl+shift+slash" },
+  "custom": [ { "name": "Reporter", "command": "$tools/fake-reporter", "keys": "super+shift+r" } ]
+}
+EOF
+    sleep 1.5
+    rm -f "$marks/reporter"
+    key super+shift+r
+    sleep 1
+    check "a shortcut the user added runs its command" [ "$(mark reporter)" = started ]
+    key super+g
+    check "Ask Amity has the keys the user gave it" \
+        shows 'launcher is not None and comp["keyboard_focus"] == "layer:amity-launcher"'
+    key super+g
+    shows 'launcher is None' >/dev/null
+    key super+space
+    sleep 1
+    check "and no longer the keys it had" shows 'launcher is None'
+    key ctrl+shift+slash
+    check "the sheet opens on its new keys and shows the changed ones" \
+        shows 'sheet and sheet["keys"][sheet["rows"].index("Ask Amity")] == "Super G" and sheet["keys"][sheet["rows"].index("Shortcut sheet")] == "Ctrl Shift /"'
+    key Escape
+    shows 'sheet is None' >/dev/null
+    rm -f "$runtime/config/shortcuts.json"
+    sleep 1.5
+    key super+space
+    check "without the file the shortcuts have their own keys again" shows 'launcher is not None'
+    key Escape
+    shows 'launcher is None' >/dev/null
+
     # --- the power dialog
     key ctrl+alt+Delete
     check "Ctrl+Alt+Delete opens the power dialog on \"Shut down\", with the keyboard" \

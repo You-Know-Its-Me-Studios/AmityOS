@@ -31,12 +31,12 @@ use crate::{
     },
     model::{
         AmityLink, AppButton, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode, LauncherState, Mark,
-        Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project, Sections, Status, Taskbar,
-        Toast, ToastAction, ToastKind, WorkspaceKind,
+        Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project, Sections, SheetState,
+        Status, Taskbar, Toast, ToastAction, ToastKind, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        launcher, offline, overlay, power, taskbar, toast,
+        launcher, offline, overlay, power, sheet, taskbar, toast,
     },
 };
 
@@ -258,6 +258,10 @@ pub enum Message {
     OfflineNetwork,
     /// The desktop was laid out: the size of the screen.
     ScreenSized(iced::Size),
+    /// The shortcut sheet's close button.
+    CloseSheet,
+    /// What is typed in the shortcut sheet's search field.
+    SheetQuery(String),
     /// The files of search number N were found.
     FilesFound(u64, Vec<FoundFile>),
     Query(String),
@@ -326,6 +330,9 @@ pub struct Shell {
     offline: Option<OfflineDialog>,
     offline_surface: Option<window::Id>,
     offline_glass: Option<(i32, i32, i32, i32)>,
+    /// The shortcut sheet while it is open.
+    sheet: Option<SheetState>,
+    sheet_surface: Option<window::Id>,
     /// What Amity answered to requests that had waited, by the notification that
     /// offers each answer.
     answers: Vec<(u32, String)>,
@@ -580,6 +587,8 @@ impl Shell {
             offline: None,
             offline_surface: None,
             offline_glass: None,
+            sheet: None,
+            sheet_surface: None,
             answers: Vec::new(),
             next_toast: 1,
             screen: None,
@@ -599,6 +608,7 @@ impl Shell {
             shell.toasts = fixture.toasts.clone();
             shell.power = fixture.power.clone();
             shell.offline = fixture.offline.clone();
+            shell.sheet = fixture.sheet.clone();
         }
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
@@ -638,9 +648,15 @@ impl Shell {
         } else {
             Task::none()
         };
+        // And the shortcut sheet.
+        let sheet = if shell.sheet.is_some() {
+            shell.open_sheet()
+        } else {
+            Task::none()
+        };
         (
             shell,
-            Task::batch([open_taskbar, toasts, power, launcher, offline]),
+            Task::batch([open_taskbar, toasts, power, launcher, offline, sheet]),
         )
     }
 
@@ -729,7 +745,7 @@ impl Shell {
     /// launcher and of the power dialog: one of the shell's dialogs at a time has the
     /// keyboard.
     fn open_offline(&mut self) -> Task<Message> {
-        let close_launcher = self.close_launcher();
+        let close_launcher = Task::batch([self.close_launcher(), self.close_sheet()]);
         let close_power = self.close_power();
         if self.offline_surface.is_some() {
             self.refresh_offline();
@@ -774,6 +790,114 @@ impl Shell {
                 Task::done(Message::RemoveWindow(id))
             }
             None => Task::none(),
+        }
+    }
+
+    /// Opens the shortcut sheet, with the keys as the settings have them now.
+    fn open_sheet(&mut self) -> Task<Message> {
+        if self.sheet_surface.is_some() {
+            return Task::none();
+        }
+        // One of the shell's dialogs at a time has the keyboard.
+        let close = Task::batch([self.close_launcher(), self.close_power(), self.close_offline()]);
+        // A design fixture brings the sheet of its reference.
+        if self.sheet.is_none() {
+            self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::load()));
+        }
+        let id = window::Id::unique();
+        self.sheet_surface = Some(id);
+        // The whole surface is a scrim: the desktop behind it is blurred beyond
+        // recognition.
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-shortcuts".to_owned(),
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: 0,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Scrim,
+            }],
+        });
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-shortcuts".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    fn close_sheet(&mut self) -> Task<Message> {
+        self.sheet = None;
+        match self.sheet_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// Says in a notification that something could not be started.
+    fn say_not_started(&mut self, what: &str, problem: String) -> Task<Message> {
+        eprintln!("amity-shell: {what} could not be started: {problem}");
+        self.notify(
+            ToastKind::Failure,
+            &format!("{what} could not be started"),
+            ellipsize(&problem, 40),
+            &[("Dismiss", "dismiss")],
+        );
+        self.sync_toast_surface()
+    }
+
+    /// Starts a terminal in the home directory (the shortcut "Open Terminal").
+    fn start_terminal(&mut self) -> Task<Message> {
+        let Some(mut entry) = terminal(&self.catalogue).cloned() else {
+            return self.say_not_started("A terminal", "none is installed".to_owned());
+        };
+        entry.path = home_directory().filter(|home| home.is_dir());
+        match self.app_launcher.launch(&entry, &[]) {
+            Ok(_) => Task::none(),
+            Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
+        }
+    }
+
+    /// Runs the command of one of the user's own shortcuts, by its place in the
+    /// settings as they are now.
+    fn run_shortcut(&mut self, index: usize) -> Task<Message> {
+        let shortcuts = amity_config::shortcuts::Shortcuts::load();
+        let Some(shortcut) = shortcuts.custom.get(index) else {
+            return Task::none();
+        };
+        let name = if shortcut.name.trim().is_empty() {
+            "The shortcut's command".to_owned()
+        } else {
+            shortcut.name.clone()
+        };
+        let entry = DesktopEntry {
+            id: format!("amity-shortcut-{index}"),
+            name: name.clone(),
+            generic_name: None,
+            comment: None,
+            exec: shortcut.command.clone(),
+            icon: None,
+            terminal: false,
+            path: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            keywords: Vec::new(),
+            source: PathBuf::new(),
+        };
+        match self.app_launcher.launch(&entry, &[]) {
+            Ok(_) => Task::none(),
+            Err(error) => self.say_not_started(&name, error.to_string()),
         }
     }
 
@@ -859,14 +983,17 @@ impl Shell {
         id
     }
 
-    /// Starts Settings on one of its pages.
-    fn open_settings(&self, page: &str) -> Result<(), String> {
+    /// Starts Settings, on one of its pages or where it opens by itself.
+    fn open_settings(&self, page: Option<&str>) -> Result<(), String> {
         let entry = DesktopEntry {
             id: "amity-settings".to_owned(),
             name: "Settings".to_owned(),
             generic_name: None,
             comment: None,
-            exec: format!("amity-settings --page {page}"),
+            exec: match page {
+                Some(page) => format!("amity-settings --page {page}"),
+                None => "amity-settings".to_owned(),
+            },
             icon: None,
             terminal: false,
             path: None,
@@ -948,6 +1075,11 @@ impl Shell {
                 Some(dialog) => responsive(move |size| offline::view(dialog, size)).into(),
                 None => space().into(),
             }
+        } else if Some(id) == self.sheet_surface {
+            match &self.sheet {
+                Some(state) => sheet::view(state),
+                None => space().into(),
+            }
         } else if Some(id) == self.switcher_surface {
             overlay::switcher(self)
         } else if Some(id) == self.toast_surface {
@@ -1021,6 +1153,11 @@ impl Shell {
     /// The dialog that says Amity cannot be reached, while it is on the screen.
     pub fn offline_dialog(&self) -> Option<&OfflineDialog> {
         self.offline.as_ref().filter(|_| self.offline_surface.is_some())
+    }
+
+    /// The shortcut sheet, while it is on the screen.
+    pub fn sheet_state(&self) -> Option<&SheetState> {
+        self.sheet.as_ref().filter(|_| self.sheet_surface.is_some())
     }
 
     /// The titles of the notifications that are shown, the newest first.
@@ -1268,7 +1405,7 @@ impl Shell {
             return Task::none();
         }
         // One of the shell's dialogs at a time has the keyboard.
-        let close_offline = self.close_offline();
+        let close_offline = Task::batch([self.close_offline(), self.close_sheet()]);
         // Rescan on every open, so newly installed applications appear.
         self.catalogue = amity_apps::installed_applications();
         self.launch_error = None;
@@ -1494,7 +1631,7 @@ impl Shell {
             return Task::none();
         }
         // One dialog at a time has the keyboard.
-        let close_launcher = Task::batch([self.close_launcher(), self.close_offline()]);
+        let close_launcher = Task::batch([self.close_launcher(), self.close_offline(), self.close_sheet()]);
         if self.power.is_none() {
             let user = std::env::var("USER").unwrap_or_default();
             let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
@@ -1677,9 +1814,23 @@ impl Shell {
                 CompositorMessage::Dismiss => {
                     let launcher = self.close_launcher();
                     let power = self.close_power();
-                    Task::batch([launcher, power, self.update(Message::CloseOffline)])
+                    let sheet = self.update(Message::CloseSheet);
+                    Task::batch([launcher, power, sheet, self.update(Message::CloseOffline)])
                 }
                 CompositorMessage::Power => self.open_power(),
+                CompositorMessage::ShortcutSheet => {
+                    if self.sheet_surface.is_some() {
+                        self.update(Message::CloseSheet)
+                    } else {
+                        self.open_sheet()
+                    }
+                }
+                CompositorMessage::OpenSettings => match self.open_settings(None) {
+                    Ok(()) => Task::none(),
+                    Err(problem) => self.say_not_started("Settings", problem),
+                },
+                CompositorMessage::OpenTerminal => self.start_terminal(),
+                CompositorMessage::RunShortcut { index } => self.run_shortcut(index as usize),
                 CompositorMessage::Unknown => Task::none(),
             },
             Message::Channel(channel::Event::Closed) => {
@@ -1726,6 +1877,9 @@ impl Shell {
                 // fixture: its reference has no caret in the field.
                 if Some(id) == self.launcher && self.fixture.is_none() {
                     iced::widget::operation::focus(QUERY_ID)
+                } else if Some(id) == self.sheet_surface && self.fixture.is_none() {
+                    // The same for the shortcut sheet's search.
+                    iced::widget::operation::focus(sheet::SEARCH_ID)
                 } else {
                     Task::none()
                 }
@@ -1748,6 +1902,10 @@ impl Shell {
                 }
                 if Some(id) == self.switcher_surface {
                     self.switcher_surface = None;
+                }
+                if Some(id) == self.sheet_surface {
+                    self.sheet_surface = None;
+                    self.sheet = None;
                 }
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
@@ -2006,7 +2164,7 @@ impl Shell {
                 if self.fixture.is_some() {
                     return Task::none();
                 }
-                match self.open_settings("network") {
+                match self.open_settings(Some("network")) {
                     Ok(()) => self.close_offline(),
                     Err(problem) => {
                         if let Some(dialog) = &mut self.offline {
@@ -2015,6 +2173,22 @@ impl Shell {
                         Task::none()
                     }
                 }
+            }
+            Message::CloseSheet => {
+                // A design fixture keeps the sheet of its reference.
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                self.close_sheet()
+            }
+            Message::SheetQuery(query) => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                if let Some(sheet) = &mut self.sheet {
+                    sheet.search(query.chars().take(QUERY_LIMIT).collect());
+                }
+                Task::none()
             }
             Message::ScreenSized(size) => {
                 if self.screen != Some(size) {
@@ -2072,6 +2246,10 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
+            Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
+                Key::Named(Named::Escape) => self.update(Message::CloseSheet),
+                _ => Task::none(),
+            },
             Message::Key(id, key) if Some(id) == self.offline_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseOffline),
                 Key::Named(Named::Enter) => self.update(Message::OfflineRetry),
