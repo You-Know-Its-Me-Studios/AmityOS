@@ -123,6 +123,7 @@ dependencies = [
  "amity-config",
  "amity-fs",
  "amity-ui",
+ "amityd",
  "iced",
  "rustix 1.1.6",
 ]

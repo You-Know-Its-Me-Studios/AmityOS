@@ -18,6 +18,56 @@ use iced::{
     Element, Padding, Task,
 };
 
+/// What the pages say about the link to Amity Cloud.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloudState {
+    Connected,
+    /// Amity Cloud does not exist yet: its stand-in answers (`amityd::StandIn`).
+    StandIn,
+    Offline,
+    SignedOut,
+}
+
+impl CloudState {
+    pub fn of(status: &amityd::Status) -> CloudState {
+        match (status.link, status.source) {
+            (amityd::Link::Offline, _) => CloudState::Offline,
+            (amityd::Link::SignedOut, _) => CloudState::SignedOut,
+            (amityd::Link::Connected, amityd::Source::StandIn) => CloudState::StandIn,
+            (amityd::Link::Connected, amityd::Source::Cloud) => CloudState::Connected,
+        }
+    }
+
+    /// The word beside the state's dot.
+    pub fn label(self) -> &'static str {
+        match self {
+            CloudState::Connected => "Connected",
+            CloudState::StandIn => "Stand-in",
+            CloudState::Offline => "Offline",
+            CloudState::SignedOut => "Signed out",
+        }
+    }
+
+    /// The colours of the dot and of the word.
+    pub fn colors(self) -> (iced::Color, iced::Color) {
+        match self {
+            CloudState::Connected => (theme::success(), theme::success_text()),
+            CloudState::StandIn => (theme::warning(), theme::warning()),
+            CloudState::Offline | CloudState::SignedOut => (theme::danger(), theme::danger()),
+        }
+    }
+
+    /// What is said in place of the account while Amity Cloud is not connected.
+    pub fn explanation(self) -> &'static str {
+        match self {
+            CloudState::Connected => "",
+            CloudState::StandIn => "Amity Cloud is not available yet. A stand-in answers in its place.",
+            CloudState::Offline => "Amity Cloud cannot be reached.",
+            CloudState::SignedOut => "Nobody is signed in.",
+        }
+    }
+}
+
 /// Runs `work` on a thread of its own and delivers what it returns. A worker that dies
 /// delivers the default.
 pub fn on_worker<T, Message>(
@@ -174,5 +224,18 @@ mod tests {
         assert_eq!(Page::of_reference("07"), Some(Page::Amity));
         assert_eq!(Page::of_reference("38"), Some(Page::About));
         assert_eq!(Page::of_reference("01"), None);
+    }
+
+    #[test]
+    fn the_state_of_amity_cloud_is_named_for_what_answers() {
+        use amityd::{Link, Provider, StandIn};
+        // The stand-in is never taken for the service.
+        let state = |link| CloudState::of(&StandIn::new(link).status());
+        assert_eq!(state(Link::Connected), CloudState::StandIn);
+        assert_eq!(state(Link::Offline), CloudState::Offline);
+        assert_eq!(state(Link::SignedOut), CloudState::SignedOut);
+        assert_eq!(CloudState::StandIn.label(), "Stand-in");
+        assert!(CloudState::StandIn.explanation().contains("not available yet"));
+        assert_eq!(CloudState::Connected.explanation(), "");
     }
 }

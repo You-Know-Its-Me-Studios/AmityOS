@@ -15,6 +15,8 @@ use iced::{
     Alignment, Element, Length, Padding,
 };
 
+use super::CloudState;
+
 /// How far Amity may go with one kind of action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Allowance {
@@ -39,7 +41,7 @@ impl std::fmt::Display for Allowance {
 
 #[derive(Clone, Debug)]
 pub struct Model {
-    pub connected: bool,
+    pub cloud: CloudState,
     pub model_name: String,
     pub user: String,
     pub response_time: String,
@@ -69,7 +71,7 @@ impl Model {
     pub fn load(fixture: Option<&str>) -> Model {
         if fixture == Some("07") {
             return Model {
-                connected: true,
+                cloud: CloudState::Connected,
                 model_name: "[MODEL NAME]".into(),
                 user: "Amity User".into(),
                 response_time: "120 ms".into(),
@@ -82,12 +84,21 @@ impl Model {
                 clipboard_and_screen: false,
             };
         }
+        // Amity Cloud does not exist yet: what answers is its stand-in, which has no
+        // model, no accounts and no usage to report.
+        let status = amityd::provider().status();
         Model {
-            connected: false,
-            model_name: "none".into(),
-            user: "not signed in".into(),
-            response_time: "–".into(),
-            usage: "–".into(),
+            cloud: CloudState::of(&status),
+            model_name: status.model.unwrap_or_else(|| "none".into()),
+            user: status
+                .account
+                .map(|account| account.user)
+                .unwrap_or_else(|| "not signed in".into()),
+            response_time: status
+                .response_time
+                .map(|time| format!("{} ms", time.as_millis()))
+                .unwrap_or_else(|| "–".into()),
+            usage: status.usage.unwrap_or_else(|| "–".into()),
             files: Allowance::Ask,
             commands: Allowance::Ask,
             packages: Allowance::Ask,
@@ -120,11 +131,8 @@ fn figure<'a>(caption: &str, value: &str) -> Element<'a, Message> {
 }
 
 fn account<'a>(model: &Model) -> Element<'a, Message> {
-    let (state_color, state_text, state) = if model.connected {
-        (theme::success(), theme::success_text(), "Connected")
-    } else {
-        (theme::danger(), theme::danger(), "Not connected")
-    };
+    let (state_color, state_text) = model.cloud.colors();
+    let state = model.cloud.label();
     let heading = row![
         label("Amity Cloud", typography::SUBHEADING)
             .color(theme::text())
@@ -136,10 +144,13 @@ fn account<'a>(model: &Model) -> Element<'a, Message> {
     ]
     .align_y(Alignment::Center);
     let detail = label(
-        format!(
-            "Default model: {} · signed in as {}",
-            model.model_name, model.user
-        ),
+        match model.cloud {
+            CloudState::Connected => format!(
+                "Default model: {} · signed in as {}",
+                model.model_name, model.user
+            ),
+            other => other.explanation().to_owned(),
+        },
         typography::CODE.size(13.0, 17.0),
     )
     .color(theme::muted())

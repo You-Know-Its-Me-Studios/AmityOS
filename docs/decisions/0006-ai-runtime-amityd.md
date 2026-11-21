@@ -19,8 +19,28 @@ downloaded to the user's computer.
 - VRAM scheduling no longer applies, as no model is loaded locally.
 - When Amity Cloud cannot be reached, the system shows the offline state of screenshot
   15 and queues requests.
-- Open: the address, protocol and sign-in of Amity Cloud. The owner has to supply them;
-  nothing about the service is invented here.
+- The address, protocol and sign-in of Amity Cloud are not defined. Nothing about the
+  service is invented here.
+
+### Amity Cloud is stubbed, 2026-11-21
+
+The owner ruled the same day: "Stub Amity cloud cause it's not a real thing yet".
+
+- `crates/amityd` has what AmityOS asks of Amity Cloud (the `Provider` trait: the state
+  of the link, and a request with its answer) and a stand-in that answers in the
+  service's place (`StandIn`). `amityd::provider()` returns the stand-in: it is the only
+  provider there is.
+- The stand-in says what it is. Its status names it as the source and reports no
+  account, no model, no response time and no usage; its answer to any request is one
+  sentence that says Amity Cloud is not available yet and repeats the request. It
+  claims and simulates no ability of Amity.
+- For building and checking the screens that show those states, the environment
+  variable `AMITY_CLOUD_STAND_IN` makes it act `offline` or `signed-out`.
+- The interface is AmityOS's own, not the service's protocol. When Amity Cloud exists,
+  a second provider speaks to it behind the same interface, and the interface grows
+  with what the screens need (streamed answers, tasks, tools).
+- The daemon, its D-Bus and socket APIs and the permission model below are still to be
+  built; until then callers link the provider directly.
 
 ## Decision
 

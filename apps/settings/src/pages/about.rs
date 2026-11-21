@@ -30,6 +30,7 @@ pub struct Model {
     channel: String,
     /// The Amity Cloud account: (user, plan), when signed in.
     account: Option<(String, String)>,
+    cloud: super::CloudState,
     /// The name being typed while the device name is edited.
     editing: Option<String>,
     error: Option<String>,
@@ -67,6 +68,7 @@ impl Model {
                 },
                 channel: "Stable".into(),
                 account: Some(("Amity User".into(), "[PLAN]".into())),
+                cloud: super::CloudState::Connected,
                 editing: None,
                 error: None,
                 copied: false,
@@ -74,10 +76,13 @@ impl Model {
                 live: false,
             };
         }
+        let cloud = amityd::provider().status();
         Model {
             facts: system::facts(),
             channel: "Stable".into(),
-            account: None,
+            // Amity Cloud does not exist yet: this is what its stand-in reports.
+            cloud: super::CloudState::of(&cloud),
+            account: cloud.account.map(|account| (account.user, account.plan)),
             editing: None,
             error: None,
             copied: false,
@@ -256,21 +261,14 @@ fn device_name<'a>(model: &'a Model) -> Element<'a, Message> {
 }
 
 fn account<'a>(model: &'a Model) -> Element<'a, Message> {
-    let (state_color, state_text, state, detail, initial) = match &model.account {
-        Some((user, plan)) => (
-            theme::success(),
-            theme::success_text(),
-            "Connected",
+    let (state_color, state_text) = model.cloud.colors();
+    let state = model.cloud.label();
+    let (detail, initial) = match (&model.account, model.cloud) {
+        (Some((user, plan)), super::CloudState::Connected) => (
             format!("Signed in as {user} · Plan: {plan}"),
             user.chars().next().unwrap_or('A'),
         ),
-        None => (
-            theme::danger(),
-            theme::danger(),
-            "Not connected",
-            "Not signed in".to_owned(),
-            '?',
-        ),
+        (_, cloud) => (cloud.explanation().to_owned(), 'A'),
     };
     let heading = row![
         label("Amity Cloud account", typography::LABEL_STRONG.size(15.0, 20.0))
@@ -291,7 +289,9 @@ fn account<'a>(model: &'a Model) -> Element<'a, Message> {
                 label(detail, typography::SMALL.size(13.0, 19.5)).color(theme::muted()),
             ],
             space().width(Length::Fill),
-            super::outlined("Manage account", 36.0).on_press(Message::ManageAccount),
+            // There is an account to manage only when somebody is signed in.
+            super::outlined("Manage account", 36.0)
+                .on_press_maybe(model.account.is_some().then_some(Message::ManageAccount)),
         ]
         .align_y(Alignment::Center),
     )
