@@ -38,23 +38,32 @@ fn usage_on_device(path: &Path, metadata: &fs::Metadata, device: u64) -> u64 {
 
 /// A size as drives are sold: decimal units, at most one decimal ("412 GB", "2.5 TB").
 pub fn size_label(bytes: u64) -> String {
-    const UNITS: [(&str, f64); 4] = [("TB", 1e12), ("GB", 1e9), ("MB", 1e6), ("KB", 1e3)];
-    for (unit, size) in UNITS {
-        let value = bytes as f64 / size;
-        if value >= 1.0 {
-            return if value >= 9.95 || (value - value.round()).abs() < 0.05 {
-                format!("{} {unit}", value.round() as u64)
-            } else {
-                format!("{value:.1} {unit}")
-            };
-        }
+    const UNITS: [(&str, f64); 5] = [("B", 1.0), ("KB", 1e3), ("MB", 1e6), ("GB", 1e9), ("TB", 1e12)];
+    // The largest unit there is at least one of, or the next when rounding would say
+    // "1000".
+    let mut unit = UNITS
+        .iter()
+        .rposition(|(_, size)| bytes as f64 >= *size)
+        .unwrap_or(0);
+    if unit + 1 < UNITS.len() && (bytes as f64 / UNITS[unit].1).round() >= 1000.0 {
+        unit += 1;
     }
-    format!("{bytes} B")
+    let (name, size) = UNITS[unit];
+    let tenths = (bytes as f64 / size * 10.0).round() / 10.0;
+    if unit == 0 || tenths >= 10.0 || tenths.fract() == 0.0 {
+        format!("{} {name}", tenths.round() as u64)
+    } else {
+        format!("{tenths:.1} {name}")
+    }
 }
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::{fs, path::PathBuf};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::{Duration, SystemTime},
+    };
 
     /// A fresh directory for one test.
     pub fn scratch(name: &str) -> PathBuf {
@@ -62,6 +71,19 @@ pub(crate) mod testing {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// Sets the times of everything below `root`, and of `root` itself, `days` back: as
+    /// if nothing there had been changed or read since.
+    pub fn age(root: &Path, days: u64) {
+        let then = SystemTime::now() - Duration::from_secs(days * 86_400);
+        if root.is_dir() {
+            for entry in fs::read_dir(root).unwrap().flatten() {
+                age(&entry.path(), days);
+            }
+        }
+        let times = fs::FileTimes::new().set_accessed(then).set_modified(then);
+        fs::File::open(root).unwrap().set_times(times).unwrap();
     }
 
     /// Writes a file of `bytes` bytes, creating its directory.
@@ -83,6 +105,13 @@ mod tests {
         assert_eq!(size_label(46_300_000_000), "46 GB");
         assert_eq!(size_label(8_200_000_000), "8.2 GB");
         assert_eq!(size_label(999_000_000), "999 MB");
+        // Rounding never says "1000" of a unit.
+        assert_eq!(size_label(999_600_000), "1 GB");
+        assert_eq!(size_label(999_960), "1 MB");
+        assert_eq!(size_label(1_950_000_000), "2 GB");
+        assert_eq!(size_label(9_940_000_000), "9.9 GB");
+        assert_eq!(size_label(9_960_000_000), "10 GB");
+        assert_eq!(size_label(999), "999 B");
         assert_eq!(size_label(1_500), "1.5 KB");
         assert_eq!(size_label(12), "12 B");
         assert_eq!(size_label(0), "0 B");

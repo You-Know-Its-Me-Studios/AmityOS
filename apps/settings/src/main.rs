@@ -71,22 +71,33 @@ struct Settings {
 
 impl Settings {
     fn new(page: Page, fixture: Option<&str>) -> (Self, Task<Message>) {
-        let (storage, measuring) = pages::storage::Model::load(fixture);
-        let settings = Settings {
+        let mut settings = Settings {
             page,
             search: String::new(),
             amity: pages::amity::Model::load(fixture),
             appearance: pages::appearance::Model::load(fixture),
             about: pages::about::Model::load(fixture),
-            storage,
+            storage: pages::storage::Model::load(fixture),
         };
-        (settings, measuring.map(Message::Storage))
+        let entered = settings.entered(page);
+        (settings, entered)
+    }
+
+    /// What a page does when it comes into view.
+    fn entered(&mut self, page: Page) -> Task<Message> {
+        match page {
+            Page::Storage => self.storage.shown().map(Message::Storage),
+            _ => Task::none(),
+        }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Window(action) => return window::perform(action),
-            Message::Go(page) => self.page = page,
+            Message::Go(page) => {
+                self.page = page;
+                return self.entered(page);
+            }
             Message::Search(text) => self.search = text,
             Message::Amity(message) => self.amity.update(message),
             Message::Appearance(message) => self.appearance.update(message),

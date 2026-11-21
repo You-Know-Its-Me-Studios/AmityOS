@@ -6,8 +6,10 @@
 //! copied (the specification's per-volume trash directories are not implemented).
 
 use std::{
+    ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 
@@ -15,13 +17,18 @@ use chrono::{Local, NaiveDateTime};
 
 const DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
+/// The data directory of a session: `$XDG_DATA_HOME` when it is an absolute path (the
+/// specification has anything else ignored), `~/.local/share` otherwise.
+fn data_home(configured: Option<OsString>, home: &Path) -> PathBuf {
+    configured
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"))
+}
+
 /// The home trash directory of a home directory.
 pub fn home_trash(home: &Path) -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"))
-        .join("Trash")
+    data_home(std::env::var_os("XDG_DATA_HOME"), home).join("Trash")
 }
 
 /// One item in the trash.
@@ -31,14 +38,14 @@ pub struct Item {
     pub name: String,
     /// Where it was before it was thrown away.
     pub original: PathBuf,
-    /// When it was deleted, in local time; `None` when its info file does not say.
+    /// When it was deleted, in local time; `None` when its record does not say.
     pub deleted: Option<NaiveDateTime>,
 }
 
 /// Escapes a path for a trashinfo file: everything but unreserved characters and `/`.
 fn encode(path: &Path) -> String {
     let mut out = String::new();
-    for byte in path.as_os_str().as_encoded_bytes() {
+    for byte in path.as_os_str().as_bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
                 out.push(*byte as char)
@@ -51,14 +58,15 @@ fn encode(path: &Path) -> String {
 
 fn decode(text: &str) -> PathBuf {
     let bytes = text.as_bytes();
+    let hex = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
         // "%XX" with two hexadecimal digits is one byte; anything else stands for itself.
-        let escaped = (bytes[index] == b'%' && index + 2 < bytes.len())
-            .then(|| std::str::from_utf8(&bytes[index + 1..index + 3]).ok())
-            .flatten()
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        let escaped = match &bytes[index..] {
+            [b'%', high, low, ..] => hex(*high).zip(hex(*low)).map(|(high, low)| high * 16 + low),
+            _ => None,
+        };
         match escaped {
             Some(byte) => {
                 out.push(byte);
@@ -70,10 +78,11 @@ fn decode(text: &str) -> PathBuf {
             }
         }
     }
-    PathBuf::from(String::from_utf8_lossy(&out).into_owned())
+    // File names are bytes, not necessarily text.
+    PathBuf::from(OsString::from_vec(out))
 }
 
-/// Reads a trashinfo file's `Path` and `DeletionDate`.
+/// Reads a record's `Path` and `DeletionDate`.
 fn parse_info(text: &str) -> (Option<PathBuf>, Option<NaiveDateTime>) {
     let (mut path, mut deleted) = (None, None);
     for line in text.lines() {
@@ -86,7 +95,15 @@ fn parse_info(text: &str) -> (Option<PathBuf>, Option<NaiveDateTime>) {
     (path, deleted)
 }
 
-/// The items in a trash directory, in no particular order.
+/// Where the record of the item called `name` is.
+fn record_of(trash: &Path, name: &OsStr) -> PathBuf {
+    let mut file = name.to_os_string();
+    file.push(".trashinfo");
+    trash.join("info").join(file)
+}
+
+/// The items in a trash directory, in no particular order. Items whose names are not
+/// text are left out (they stay in the trash until it is emptied).
 pub fn items(trash: &Path) -> Vec<Item> {
     let Ok(entries) = fs::read_dir(trash.join("files")) else {
         return Vec::new();
@@ -95,8 +112,7 @@ pub fn items(trash: &Path) -> Vec<Item> {
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_str()?.to_owned();
-            let info =
-                fs::read_to_string(trash.join("info").join(format!("{name}.trashinfo"))).unwrap_or_default();
+            let info = fs::read_to_string(record_of(trash, OsStr::new(&name))).unwrap_or_default();
             let (original, deleted) = parse_info(&info);
             Some(Item {
                 original: original.unwrap_or_else(|| PathBuf::from(&name)),
@@ -107,14 +123,16 @@ pub fn items(trash: &Path) -> Vec<Item> {
         .collect()
 }
 
-fn remove(trash: &Path, name: &str) -> io::Result<()> {
+/// Deletes one item and, once it is gone, its record.
+fn remove(trash: &Path, name: &OsStr) -> io::Result<()> {
     let file = trash.join("files").join(name);
-    if file.is_dir() && !file.is_symlink() {
+    // A link is deleted as a link, whatever it points to.
+    if fs::symlink_metadata(&file)?.is_dir() {
         fs::remove_dir_all(&file)?;
     } else {
         fs::remove_file(&file)?;
     }
-    let _ = fs::remove_file(trash.join("info").join(format!("{name}.trashinfo")));
+    let _ = fs::remove_file(record_of(trash, name));
     Ok(())
 }
 
@@ -127,23 +145,61 @@ pub fn purge_older_than(trash: &Path, days: i64, now: NaiveDateTime) -> usize {
             item.deleted
                 .is_some_and(|deleted| (now - deleted).num_days() >= days)
         })
-        .filter(|item| remove(trash, &item.name).is_ok())
+        .filter(|item| remove(trash, OsStr::new(&item.name)).is_ok())
         .count()
 }
 
-/// Deletes everything in the trash for good. Returns how many items were deleted.
-pub fn empty(trash: &Path) -> usize {
-    let deleted = items(trash)
-        .into_iter()
-        .filter(|item| remove(trash, &item.name).is_ok())
-        .count();
-    // Info files whose item is gone are of no use.
-    if let Ok(entries) = fs::read_dir(trash.join("info")) {
-        for entry in entries.flatten() {
+/// Deletes the records whose item is gone. The record of an item that is still there is
+/// what lets it be restored, and is kept.
+fn remove_orphan_records(trash: &Path) {
+    let Ok(entries) = fs::read_dir(trash.join("info")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let record = entry.file_name();
+        let Some(name) = record.as_bytes().strip_suffix(b".trashinfo") else {
+            continue;
+        };
+        let item = trash.join("files").join(OsStr::from_bytes(name));
+        if matches!(fs::symlink_metadata(&item), Err(error) if error.kind() == io::ErrorKind::NotFound) {
             let _ = fs::remove_file(entry.path());
         }
     }
-    deleted
+}
+
+/// Deletes everything in the trash for good. Returns how many items were deleted and
+/// how many could not be.
+pub fn empty(trash: &Path) -> (usize, usize) {
+    let (mut deleted, mut failed) = (0, 0);
+    if let Ok(entries) = fs::read_dir(trash.join("files")) {
+        for entry in entries.flatten() {
+            match remove(trash, &entry.file_name()) {
+                Ok(()) => deleted += 1,
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    remove_orphan_records(trash);
+    (deleted, failed)
+}
+
+/// Renames without replacing what may be at the new name.
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::{
+        fs::{renameat_with, RenameFlags, CWD},
+        io::Errno,
+    };
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        // A file system that cannot do this in one step: look first, then rename.
+        Err(Errno::INVAL | Errno::NOSYS) => {
+            if fs::symlink_metadata(to).is_ok() {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            fs::rename(from, to)
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Moves a file or directory to the trash and returns its name there.
@@ -172,30 +228,35 @@ pub fn move_to_trash(path: &Path, trash: &Path) -> io::Result<String> {
         encode(&path),
         Local::now().naive_local().format(DATE_FORMAT)
     );
-    // The info file is created first and exclusively: its name reserves the item's name.
+    // The record is created first and exclusively: its name reserves the item's name.
     for attempt in 0..10_000 {
         let name = if attempt == 0 {
             original.clone()
         } else {
             format!("{original}.{attempt}")
         };
-        let info_path = info.join(format!("{name}.trashinfo"));
+        let record_path = record_of(trash, OsStr::new(&name));
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&info_path)
+            .open(&record_path)
         {
             Ok(mut file) => {
                 let moved = file
                     .write_all(record.as_bytes())
-                    .and_then(|()| fs::rename(&path, files.join(&name)));
-                if let Err(error) = moved {
-                    let _ = fs::remove_file(&info_path);
-                    return Err(error);
+                    .and_then(|()| rename_new(&path, &files.join(&name)));
+                match moved {
+                    Ok(()) => return Ok(name),
+                    Err(error) => {
+                        let _ = fs::remove_file(&record_path);
+                        // An item without a record has this name: it is not replaced.
+                        if error.kind() != io::ErrorKind::AlreadyExists {
+                            return Err(error);
+                        }
+                    }
                 }
-                return Ok(name);
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     }
@@ -217,17 +278,17 @@ pub fn restore(trash: &Path, name: &str) -> io::Result<PathBuf> {
             "the original place is not recorded",
         ));
     }
-    if fs::symlink_metadata(&item.original).is_ok() {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "something is at the original place",
-        ));
-    }
     if let Some(parent) = item.original.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::rename(trash.join("files").join(name), &item.original)?;
-    let _ = fs::remove_file(trash.join("info").join(format!("{name}.trashinfo")));
+    rename_new(&trash.join("files").join(name), &item.original).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            io::Error::new(io::ErrorKind::AlreadyExists, "something is at the original place")
+        } else {
+            error
+        }
+    })?;
+    let _ = fs::remove_file(record_of(trash, OsStr::new(name)));
     Ok(item.original)
 }
 
@@ -237,14 +298,31 @@ mod tests {
     use crate::testing::{file, scratch};
 
     #[test]
-    fn paths_survive_the_info_file() {
+    fn paths_survive_the_record() {
         let path = Path::new("/home/u/My Files/100% done & more/ünïcode.txt");
         let encoded = encode(path);
         assert!(encoded.is_ascii() && !encoded.contains(' '));
         assert_eq!(decode(&encoded), path);
         assert_eq!(decode("/plain/path"), Path::new("/plain/path"));
-        // A stray percent sign is kept as it is.
-        assert_eq!(decode("/odd%/name%4"), Path::new("/odd%/name%4"));
+        // A name that is not text comes back byte for byte.
+        let bytes = Path::new(OsStr::from_bytes(b"/home/u/caf\xe9.txt"));
+        assert_eq!(decode(&encode(bytes)), bytes);
+        // Percent signs that do not introduce two hexadecimal digits are kept.
+        for literal in ["/odd%/name%4", "/sign%+4", "/x%zz", "/end%"] {
+            assert_eq!(decode(literal), Path::new(literal));
+        }
+    }
+
+    #[test]
+    fn the_data_directory_must_be_absolute() {
+        let home = Path::new("/home/u");
+        assert_eq!(data_home(None, home), home.join(".local/share"));
+        assert_eq!(data_home(Some("/data".into()), home), Path::new("/data"));
+        assert_eq!(
+            data_home(Some("relative/data".into()), home),
+            home.join(".local/share")
+        );
+        assert_eq!(data_home(Some("".into()), home), home.join(".local/share"));
     }
 
     #[test]
@@ -268,9 +346,34 @@ mod tests {
 
         assert!(restore(&trash, "note.txt").unwrap().ends_with("docs/note.txt"));
         assert_eq!(fs::read(root.join("docs/note.txt")).unwrap().len(), 10);
-        // Something is at the original place now: the second restore of that name fails.
+        // Something is at the second item's place now: it is not put over it.
+        file(root.join("other/note.txt"), 99);
+        assert!(restore(&trash, "note.txt.1").is_err());
+        assert_eq!(fs::read(root.join("other/note.txt")).unwrap().len(), 99);
+        assert_eq!(fs::read(trash.join("files/note.txt.1")).unwrap().len(), 20);
         assert!(restore(&trash, "note.txt").is_err());
         assert!(move_to_trash(&root.join("missing"), &trash).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_item_without_a_record_is_not_replaced() {
+        let root = scratch("orphan");
+        let trash = root.join("Trash");
+        fs::create_dir_all(trash.join("files")).unwrap();
+        fs::write(trash.join("files/note.txt"), "an item whose record was lost").unwrap();
+        file(root.join("docs/note.txt"), 10);
+
+        assert_eq!(
+            move_to_trash(&root.join("docs/note.txt"), &trash).unwrap(),
+            "note.txt.1"
+        );
+        assert_eq!(
+            fs::read(trash.join("files/note.txt")).unwrap(),
+            b"an item whose record was lost"
+        );
+        assert!(!trash.join("info/note.txt.trashinfo").exists());
+        assert!(trash.join("info/note.txt.1.trashinfo").exists());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -291,13 +394,36 @@ mod tests {
             )
             .unwrap();
         }
+        // A link in the trash is deleted as a link: what it points to stays.
+        file(root.join("kept/precious.txt"), 5);
+        std::os::unix::fs::symlink(root.join("kept"), trash.join("files/link")).unwrap();
+
         let now = NaiveDateTime::parse_from_str("2026-11-21T12:00:00", DATE_FORMAT).unwrap();
         assert_eq!(purge_older_than(&trash, 30, now), 1);
         let mut left: Vec<String> = items(&trash).into_iter().map(|item| item.name).collect();
         left.sort();
-        assert_eq!(left, ["new", "undated"]);
-        assert_eq!(empty(&trash), 2);
+        assert_eq!(left, ["link", "new", "undated"]);
+        assert_eq!(empty(&trash), (3, 0));
         assert!(items(&trash).is_empty());
+        assert_eq!(fs::read_dir(trash.join("info")).unwrap().count(), 0);
+        assert!(root.join("kept/precious.txt").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_record_is_deleted_only_when_its_item_is_gone() {
+        let root = scratch("records");
+        let trash = root.join("Trash");
+        file(trash.join("files/still-here"), 5);
+        file(trash.join("info/still-here.trashinfo"), 5);
+        file(trash.join("info/gone.trashinfo"), 5);
+        file(trash.join("info/not-a-record"), 5);
+
+        remove_orphan_records(&trash);
+
+        assert!(trash.join("info/still-here.trashinfo").exists());
+        assert!(!trash.join("info/gone.trashinfo").exists());
+        assert!(trash.join("info/not-a-record").exists());
         fs::remove_dir_all(root).unwrap();
     }
 }

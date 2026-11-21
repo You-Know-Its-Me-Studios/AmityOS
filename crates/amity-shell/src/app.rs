@@ -441,25 +441,26 @@ impl Shell {
             return;
         }
         self.trash_checked = Some(std::time::Instant::now());
-        let settings = <amity_config::Storage as amity_config::Settings>::load();
-        if !settings.empty_trash_automatically {
-            return;
+        let stored = <amity_config::Storage as amity_config::Settings>::read();
+        if let Err(error) = &stored {
+            eprintln!("amity-shell: the storage settings cannot be read, the trash is left alone: {error}");
         }
-        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        let Some(days) = amity_config::Storage::purge_days(stored) else {
+            return;
+        };
+        // Without a home directory there is no trash to look in.
+        let Some(home) = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|home| home.is_absolute() && home.parent().is_some())
+        else {
             return;
         };
         let _ = std::thread::Builder::new().name("trash".into()).spawn(move || {
             let trash = amity_fs::trash::home_trash(&home);
-            let deleted = amity_fs::trash::purge_older_than(
-                &trash,
-                i64::from(settings.trash_days),
-                Local::now().naive_local(),
-            );
+            let deleted =
+                amity_fs::trash::purge_older_than(&trash, i64::from(days), Local::now().naive_local());
             if deleted > 0 {
-                eprintln!(
-                    "amity-shell: deleted {deleted} items that were in the trash for {} days",
-                    settings.trash_days
-                );
+                eprintln!("amity-shell: deleted {deleted} items that were in the trash for {days} days");
             }
         });
     }

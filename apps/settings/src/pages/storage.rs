@@ -1,6 +1,6 @@
 //! Settings > Storage (design screenshot 35): what uses the disk, and cleaning up.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use amity_config::Settings as _;
 use amity_fs::{
@@ -24,7 +24,7 @@ use iced::{
 
 #[derive(Clone, Debug)]
 pub struct Model {
-    /// `None` while the disk is being measured.
+    /// `None` until the disk was measured, and again after cleaning up.
     scan: Option<Scan>,
     /// Size and free space, known at once.
     capacity: (u64, u64),
@@ -34,6 +34,10 @@ pub struct Model {
     reviewing: bool,
     /// What the last clean-up did, or why it failed.
     notice: Option<String>,
+    /// The disk is being measured.
+    measuring: bool,
+    /// Something is being deleted: nothing else can be started.
+    cleaning: bool,
     /// Whether anything reaches the system: not in a design fixture.
     live: bool,
 }
@@ -44,7 +48,58 @@ pub enum Message {
     Review,
     FreeIdleCaches,
     CleanUp(usize),
+    Cleaned(String),
     EmptyTrashAutomatically,
+}
+
+/// What a button asks to be deleted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Job {
+    /// Build caches, if their projects are still unused when the work starts.
+    IdleBuildCaches(Vec<PathBuf>),
+    BuildCaches(Vec<PathBuf>),
+    AppCaches(PathBuf),
+    Trash(PathBuf),
+}
+
+impl Job {
+    /// Deletes, and says what happened. This can take long: it runs on a worker thread.
+    fn run(self, home: &Path) -> String {
+        let now = std::time::SystemTime::now();
+        let freed = |(freed, kept): (u64, usize)| {
+            if kept == 0 {
+                format!("Freed {}.", size_label(freed))
+            } else {
+                format!("Freed {}; {kept} folders were kept.", size_label(freed))
+            }
+        };
+        match self {
+            Job::IdleBuildCaches(paths) => {
+                let (bytes, failures) = usage::delete_build_caches(&paths, home, Some(usage::IDLE_DAYS), now);
+                freed((bytes, failures.len()))
+            }
+            Job::BuildCaches(paths) => {
+                let (bytes, failures) = usage::delete_build_caches(&paths, home, None, now);
+                freed((bytes, failures.len()))
+            }
+            Job::AppCaches(path) => match usage::empty_directory(&path) {
+                Ok((bytes, 0)) => format!("Freed {}.", size_label(bytes)),
+                Ok((bytes, kept)) => {
+                    format!("Freed {}; {kept} items could not be deleted.", size_label(bytes))
+                }
+                Err(error) => format!("The application caches could not be cleaned: {error}"),
+            },
+            Job::Trash(path) => {
+                let (count, kept) = amity_fs::trash::empty(&path);
+                let items = if count == 1 { "item" } else { "items" };
+                if kept == 0 {
+                    format!("Deleted {count} {items} from the Trash.")
+                } else {
+                    format!("Deleted {count} {items} from the Trash; {kept} could not be deleted.")
+                }
+            }
+        }
+    }
 }
 
 const GB: u64 = 1_000_000_000;
@@ -94,99 +149,147 @@ fn fixture() -> Scan {
     }
 }
 
-fn home() -> PathBuf {
+/// The home directory, when the session names one that can be one: an absolute path
+/// that is not the root of the file system.
+fn home() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+        .filter(|home| home.is_absolute() && home.parent().is_some())
 }
 
 impl Model {
-    pub fn load(fixture_name: Option<&str>) -> (Model, Task<Message>) {
+    pub fn load(fixture_name: Option<&str>) -> Model {
         if fixture_name == Some("35") {
             let scan = fixture();
-            let model = Model {
+            return Model {
                 capacity: (scan.breakdown.total, scan.breakdown.free),
                 scan: Some(scan),
                 home: PathBuf::from("/home/amity"),
                 settings: amity_config::Storage::default(),
                 reviewing: false,
                 notice: None,
+                measuring: false,
+                cleaning: false,
                 live: false,
             };
-            return (model, Task::none());
         }
-        let home = home();
-        let model = Model {
+        let Some(home) = home() else {
+            // Nothing is measured and nothing can be deleted.
+            return Model {
+                scan: None,
+                capacity: (0, 0),
+                home: PathBuf::new(),
+                settings: amity_config::Storage::default(),
+                reviewing: false,
+                notice: Some("The home directory is not known, so the disk cannot be measured.".to_owned()),
+                measuring: false,
+                cleaning: false,
+                live: false,
+            };
+        };
+        Model {
             scan: None,
             capacity: usage::capacity(&home),
-            home: home.clone(),
+            home,
             settings: amity_config::Storage::load(),
             reviewing: false,
             notice: None,
+            measuring: false,
+            cleaning: false,
             live: true,
-        };
-        (model, measure(home))
+        }
+    }
+
+    /// The page came into view. The disk is measured when it is first looked at, not
+    /// whenever Settings starts.
+    pub fn shown(&mut self) -> Task<Message> {
+        if self.live && self.scan.is_none() {
+            self.measure()
+        } else {
+            Task::none()
+        }
+    }
+
+    fn measure(&mut self) -> Task<Message> {
+        if self.measuring {
+            return Task::none();
+        }
+        self.measuring = true;
+        let home = self.home.clone();
+        on_worker(
+            move || usage::scan(&home, std::time::SystemTime::now()),
+            Message::Scanned,
+        )
+    }
+
+    /// What a message asks to be deleted, if anything.
+    fn job(&self, message: &Message) -> Option<Job> {
+        let scan = self.scan.as_ref()?;
+        match message {
+            Message::FreeIdleCaches => {
+                let paths: Vec<PathBuf> = scan
+                    .idle_caches()
+                    .iter()
+                    .map(|cache| cache.path.clone())
+                    .collect();
+                (!paths.is_empty()).then_some(Job::IdleBuildCaches(paths))
+            }
+            Message::CleanUp(index) => match &scan.folders.get(*index)?.kind {
+                FolderKind::BuildCaches(paths) => Some(Job::BuildCaches(paths.clone())),
+                FolderKind::AppCaches(path) => Some(Job::AppCaches(path.clone())),
+                FolderKind::Trash(path) => Some(Job::Trash(path.clone())),
+                // The user's own files are shown, never deleted from here.
+                FolderKind::Downloads(_) => None,
+            },
+            _ => None,
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Scanned(scan) => {
-                self.capacity = (scan.breakdown.total, scan.breakdown.free);
-                self.scan = Some(scan);
+                self.measuring = false;
+                // A worker that died delivers nothing measured.
+                if scan.breakdown.total == 0 {
+                    self.notice = Some("The disk could not be measured.".to_owned());
+                } else {
+                    self.capacity = (scan.breakdown.total, scan.breakdown.free);
+                    self.scan = Some(scan);
+                }
             }
             Message::Review => self.reviewing = !self.reviewing,
-            Message::FreeIdleCaches => {
-                let paths: Vec<PathBuf> = self
-                    .scan
-                    .as_ref()
-                    .map(|scan| {
-                        scan.idle_caches()
-                            .iter()
-                            .map(|cache| cache.path.clone())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                return self.delete(paths);
+            Message::FreeIdleCaches | Message::CleanUp(_) => {
+                if !self.live || self.cleaning {
+                    return Task::none();
+                }
+                if let Some(job) = self.job(&message) {
+                    self.cleaning = true;
+                    self.reviewing = false;
+                    self.notice = Some("Cleaning up…".to_owned());
+                    let home = self.home.clone();
+                    return on_worker(move || job.run(&home), Message::Cleaned);
+                }
+                if let Message::CleanUp(index) = message {
+                    self.open_downloads(index);
+                }
             }
-            Message::CleanUp(index) => {
-                let Some(folder) = self
-                    .scan
-                    .as_ref()
-                    .and_then(|scan| scan.folders.get(index))
-                    .cloned()
-                else {
-                    return Task::none();
-                };
-                if !self.live {
-                    return Task::none();
-                }
-                match folder.kind {
-                    FolderKind::BuildCaches(paths) => return self.delete(paths),
-                    FolderKind::AppCaches(path) => {
-                        self.notice = Some(match usage::empty_directory(&path) {
-                            Ok(freed) => format!("Freed {}.", size_label(freed)),
-                            Err(error) => format!("{} could not be cleaned: {error}", folder.location),
-                        });
-                    }
-                    FolderKind::Trash(path) => {
-                        let count = amity_fs::trash::empty(&path);
-                        self.notice = Some(format!("Deleted {count} items from the Trash."));
-                    }
-                    // The user's own files are shown, never deleted from here.
-                    FolderKind::Downloads(path) => {
-                        if let Err(error) = std::process::Command::new("xdg-open").arg(&path).spawn() {
-                            self.notice = Some(format!("{} could not be opened: {error}", folder.location));
-                        }
-                        return Task::none();
-                    }
-                }
+            Message::Cleaned(notice) => {
+                self.cleaning = false;
+                self.notice = Some(if notice.is_empty() {
+                    "Cleaning up did not finish.".to_owned()
+                } else {
+                    notice
+                });
+                // What is on the disk has changed.
                 self.scan = None;
-                return measure(self.home.clone());
+                return self.measure();
             }
             Message::EmptyTrashAutomatically => {
                 self.settings.empty_trash_automatically = !self.settings.empty_trash_automatically;
                 if self.live {
                     if let Err(error) = self.settings.save() {
+                        // The switch shows what is stored, which is what the shell acts on.
+                        self.settings.empty_trash_automatically = !self.settings.empty_trash_automatically;
                         self.notice = Some(format!("The setting was not saved: {error}"));
                     }
                 }
@@ -195,38 +298,42 @@ impl Model {
         Task::none()
     }
 
-    /// Deletes build caches and measures again.
-    fn delete(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
-        if !self.live || paths.is_empty() {
-            return Task::none();
+    /// Shows the downloads folder of row `index` in the file manager.
+    fn open_downloads(&mut self, index: usize) {
+        let Some(Folder {
+            kind: FolderKind::Downloads(path),
+            location,
+            ..
+        }) = self.scan.as_ref().and_then(|scan| scan.folders.get(index))
+        else {
+            return;
+        };
+        match std::process::Command::new("xdg-open").arg(path).spawn() {
+            // Waited for, so that the finished process does not stay behind.
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(error) => self.notice = Some(format!("{location} could not be opened: {error}")),
         }
-        let (freed, failures) = usage::delete_build_caches(&paths, &self.home);
-        self.notice = Some(if failures.is_empty() {
-            format!("Freed {}.", size_label(freed))
-        } else {
-            format!(
-                "Freed {}; {} folders could not be deleted.",
-                size_label(freed),
-                failures.len()
-            )
-        });
-        self.reviewing = false;
-        self.scan = None;
-        measure(self.home.clone())
     }
 }
 
-/// Measures the disk on a worker thread.
-fn measure(home: PathBuf) -> Task<Message> {
+/// Runs `work` on a thread of its own and delivers what it returns.
+fn on_worker<T: Default + Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+    done: fn(T) -> Message,
+) -> Task<Message> {
     Task::perform(
         async move {
             let (sender, receiver) = iced::futures::channel::oneshot::channel();
             std::thread::spawn(move || {
-                let _ = sender.send(usage::scan(&home, std::time::SystemTime::now()));
+                let _ = sender.send(work());
             });
             receiver.await.unwrap_or_default()
         },
-        Message::Scanned,
+        done,
     )
 }
 
@@ -382,7 +489,11 @@ fn disk<'a>(model: &Model) -> Element<'a, Message> {
             }),
             space().height(12.25),
             label(
-                "Measuring what uses the disk…",
+                if model.measuring {
+                    "Measuring what uses the disk…"
+                } else {
+                    "What uses the disk was not measured."
+                },
                 typography::SMALL.size(13.0, 19.5)
             )
             .color(theme::muted()),
@@ -449,7 +560,7 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
             super::outlined("Review", 36.0).on_press(Message::Review),
             space().width(14),
             button(format!("Free {size}"), ButtonKind::Primary, ButtonSize::Default)
-                .on_press(Message::FreeIdleCaches),
+                .on_press_maybe((!model.cleaning).then_some(Message::FreeIdleCaches)),
         ]
         .align_y(Alignment::Center),
     )
@@ -468,8 +579,9 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
     })
 }
 
-fn folder_row<'a>(folder: &'a Folder, index: usize) -> Element<'a, Message> {
-    let clean_up = super::outlined("Clean up", 32.0).on_press(Message::CleanUp(index));
+fn folder_row<'a>(folder: &'a Folder, index: usize, cleaning: bool) -> Element<'a, Message> {
+    let clean_up =
+        super::outlined("Clean up", 32.0).on_press_maybe((!cleaning).then_some(Message::CleanUp(index)));
     let colors = group_colors();
     let (symbol, size, color) = match folder.kind {
         FolderKind::BuildCaches(_) => (Icon::Folder, 18.0, colors[3]),
@@ -529,7 +641,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
             .iter()
             .enumerate()
             .take(3)
-            .map(|(index, folder)| folder_row(folder, index))
+            .map(|(index, folder)| folder_row(folder, index, model.cleaning))
             .collect();
         if !largest.is_empty() {
             page = page
@@ -603,54 +715,84 @@ mod tests {
         fs::write(path, vec![7u8; bytes]).unwrap();
     }
 
+    /// Sets the times of everything below `root`, and of `root`, 45 days back.
+    fn age(root: &Path) {
+        let then = SystemTime::now() - Duration::from_secs(45 * 86_400);
+        if root.is_dir() {
+            for entry in fs::read_dir(root).unwrap().flatten() {
+                age(&entry.path());
+            }
+        }
+        let times = fs::FileTimes::new().set_accessed(then).set_modified(then);
+        fs::File::open(root).unwrap().set_times(times).unwrap();
+    }
+
     /// The page as it is after measuring `home`, with changes reaching the disk.
-    fn measured(home: &PathBuf) -> Model {
-        let scan = usage::scan(home, SystemTime::now());
+    fn measured(home: &Path) -> Model {
+        let scan = usage::scan_with(home, &home.join(".local/share/Trash"), SystemTime::now());
         Model {
             capacity: (scan.breakdown.total, scan.breakdown.free),
             scan: Some(scan),
-            home: home.clone(),
+            home: home.to_path_buf(),
             settings: amity_config::Storage::default(),
             reviewing: false,
             notice: None,
+            measuring: false,
+            cleaning: false,
             live: true,
         }
     }
 
+    /// A home directory with two web projects, one of them left alone for 45 days.
+    fn home_with_projects(name: &str) -> PathBuf {
+        let home = scratch(name);
+        for project in ["old", "new"] {
+            let project = home.join("projects").join(project);
+            file(project.join("package.json"), 10);
+            file(project.join("package-lock.json"), 10);
+            file(project.join("src/index.js"), 10);
+            file(project.join("node_modules/a/index.js"), 200_000);
+        }
+        age(&home.join("projects/old"));
+        home
+    }
+
     #[test]
     fn freeing_deletes_only_the_caches_of_idle_projects() {
-        let home = scratch("free");
-        for project in ["old", "new"] {
-            file(home.join("projects").join(project).join("package.json"), 10);
-            file(
-                home.join("projects")
-                    .join(project)
-                    .join("node_modules/a/index.js"),
-                200_000,
-            );
-        }
-        let then = SystemTime::now() - Duration::from_secs(45 * 86_400);
-        fs::File::open(home.join("projects/old/package.json"))
-            .unwrap()
-            .set_modified(then)
-            .unwrap();
+        let home = home_with_projects("free");
+        let model = measured(&home);
 
-        let mut model = measured(&home);
-        let _ = model.update(Message::FreeIdleCaches);
+        let job = model.job(&Message::FreeIdleCaches).unwrap();
+        assert_eq!(
+            job,
+            Job::IdleBuildCaches(vec![home.join("projects/old/node_modules")])
+        );
+        let notice = job.run(&home);
 
+        assert!(notice.starts_with("Freed ") && notice.ends_with('.'), "{notice}");
         assert!(!home.join("projects/old/node_modules").exists());
         assert!(home.join("projects/old/package.json").exists());
         assert!(home.join("projects/new/node_modules/a/index.js").exists());
-        assert!(model
-            .notice
-            .as_deref()
-            .is_some_and(|notice| notice.starts_with("Freed ")));
-        assert!(model.scan.is_none(), "the disk is measured again");
         fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
-    fn cleaning_up_the_trash_empties_it() {
+    fn a_project_used_after_measuring_keeps_its_cache() {
+        let home = home_with_projects("stale");
+        let model = measured(&home);
+        let job = model.job(&Message::FreeIdleCaches).unwrap();
+        // The window stays open; the user goes back to the old project.
+        fs::write(home.join("projects/old/src/index.js"), "edited").unwrap();
+
+        let notice = job.run(&home);
+
+        assert!(notice.contains("1 folders were kept"), "{notice}");
+        assert!(home.join("projects/old/node_modules/a/index.js").exists());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn cleaning_up_empties_the_trash_and_never_deletes_downloads() {
         let home = scratch("trash");
         let trash = home.join(".local/share/Trash");
         file(trash.join("files/old.txt"), 50_000);
@@ -662,24 +804,43 @@ mod tests {
         .unwrap();
         file(home.join("Downloads/setup.bin"), 80_000);
 
-        let mut model = measured(&home);
-        let folders = model.scan.clone().unwrap().folders;
-        // With XDG_DATA_HOME set, the trash is not in this home: leave it alone.
-        let Some(row) = folders
-            .iter()
-            .position(|folder| matches!(&folder.kind, FolderKind::Trash(path) if path.starts_with(&home)))
-        else {
-            fs::remove_dir_all(home).unwrap();
-            return;
-        };
-        let _ = model.update(Message::CleanUp(row));
+        let model = measured(&home);
+        let folders = &model.scan.as_ref().unwrap().folders;
+        let row =
+            |wanted: fn(&FolderKind) -> bool| folders.iter().position(|folder| wanted(&folder.kind)).unwrap();
+        let downloads = row(|kind| matches!(kind, FolderKind::Downloads(_)));
+        let trash_row = row(|kind| matches!(kind, FolderKind::Trash(_)));
 
+        assert_eq!(model.job(&Message::CleanUp(downloads)), None);
+        let notice = model.job(&Message::CleanUp(trash_row)).unwrap().run(&home);
+
+        assert_eq!(notice, "Deleted 1 item from the Trash.");
         assert!(!trash.join("files/old.txt").exists());
         assert!(home.join("Downloads/setup.bin").exists());
-        assert!(model
-            .notice
-            .as_deref()
-            .is_some_and(|notice| notice.contains("1 items")));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_started_in_a_design_fixture_or_while_cleaning() {
+        let mut fixture = Model::load(Some("35"));
+        assert!(!fixture.live);
+        let _ = fixture.update(Message::FreeIdleCaches);
+        let _ = fixture.update(Message::CleanUp(0));
+        assert!(!fixture.cleaning && fixture.notice.is_none() && fixture.scan.is_some());
+
+        let home = home_with_projects("busy");
+        let mut model = measured(&home);
+        model.cleaning = true;
+        let _ = model.update(Message::FreeIdleCaches);
+        assert!(model.notice.is_none(), "a second clean-up was started");
+
+        // A press starts one; its result ends it and has the disk measured again.
+        model.cleaning = false;
+        let _ = model.update(Message::FreeIdleCaches);
+        assert!(model.cleaning && model.notice.as_deref() == Some("Cleaning up…"));
+        let _ = model.update(Message::Cleaned("Freed 200 KB.".to_owned()));
+        assert!(!model.cleaning && model.scan.is_none() && model.measuring);
+        assert_eq!(model.notice.as_deref(), Some("Freed 200 KB."));
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -694,14 +855,5 @@ mod tests {
         assert_eq!(group_ends([0, 0, 0, 0], 0, 816.0), [0.0; 4]);
         // More counted than the disk holds (a measurement taken while files change).
         assert_eq!(group_ends([3 * GB, 3 * GB, 0, 0], 4 * GB, 816.0)[1], 816.0);
-    }
-
-    #[test]
-    fn a_design_fixture_changes_nothing() {
-        let (mut model, _) = Model::load(Some("35"));
-        assert!(!model.live);
-        let _ = model.update(Message::FreeIdleCaches);
-        let _ = model.update(Message::CleanUp(0));
-        assert!(model.scan.is_some() && model.notice.is_none());
     }
 }

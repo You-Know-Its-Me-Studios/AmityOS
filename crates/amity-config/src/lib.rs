@@ -47,6 +47,13 @@ pub trait Settings: Serialize + DeserializeOwned + Default {
         load_from(&Self::path())
     }
 
+    /// The stored settings as they are: `None` when there are none, an error when they
+    /// are there but cannot be read. For readers that must not take a broken file for
+    /// the defaults.
+    fn read() -> io::Result<Option<Self>> {
+        read_from(&Self::path())
+    }
+
     /// Stores the settings, replacing the file in one step.
     fn save(&self) -> io::Result<()> {
         save_to(&Self::path(), self)
@@ -71,6 +78,16 @@ pub fn load_from<T: DeserializeOwned + Default>(path: &Path) -> T {
             T::default()
         }),
         Err(_) => T::default(),
+    }
+}
+
+pub fn read_from<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -221,6 +238,19 @@ impl Settings for Storage {
     const NAME: &'static str = "storage";
 }
 
+impl Storage {
+    /// After how many days in the trash an item is deleted for good, if at all, given
+    /// what [`Settings::read`] returned. Without stored settings the defaults apply.
+    /// Settings that are there but cannot be read delete nothing: they may have said
+    /// "off". At least a day always passes.
+    pub fn purge_days(stored: io::Result<Option<Storage>>) -> Option<u32> {
+        let settings = stored.ok()?.unwrap_or_default();
+        settings
+            .empty_trash_automatically
+            .then(|| settings.trash_days.max(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +312,34 @@ mod tests {
         assert_eq!(appearance.glass_opacity(), 74);
         appearance.glass_transparency = 200;
         assert_eq!(appearance.glass_opacity(), 20);
+    }
+
+    #[test]
+    fn the_trash_is_purged_only_on_readable_settings() {
+        let on = |days| Storage {
+            empty_trash_automatically: true,
+            trash_days: days,
+        };
+        // No stored settings: the defaults.
+        assert_eq!(Storage::purge_days(Ok(None)), Some(30));
+        assert_eq!(Storage::purge_days(Ok(Some(on(7)))), Some(7));
+        assert_eq!(Storage::purge_days(Ok(Some(on(0)))), Some(1));
+        let off = Storage {
+            empty_trash_automatically: false,
+            ..Storage::default()
+        };
+        assert_eq!(Storage::purge_days(Ok(Some(off))), None);
+        // A file that is there but broken may have said "off".
+        let dir = std::env::temp_dir().join(format!("amity-config-broken-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("storage.json"), "{ \"empty_trash_automatically\": fal").unwrap();
+        let broken = read_from::<Storage>(&dir.join("storage.json"));
+        assert!(broken.is_err());
+        assert_eq!(Storage::purge_days(broken), None);
+        assert!(matches!(
+            read_from::<Storage>(&dir.join("missing.json")),
+            Ok(None)
+        ));
+        fs::remove_dir_all(dir).unwrap();
     }
 }
