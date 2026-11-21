@@ -1,0 +1,267 @@
+//! The power dialog (design screenshot 14): shut down, restart, sleep or sign out, with
+//! what would be lost named first.
+//!
+//! The dialog covers the screen with a scrim; the compositor blurs the desktop behind it.
+
+use amity_ui::{
+    controls::{button, button_appearance, button_with, ButtonKind, ButtonSize},
+    icon::{emblem, icon, Icon},
+    pressable::{pressable, Appearance},
+    surfaces::{avatar, panel, shadow},
+    text::label,
+    theme,
+    tokens::{self, text as ink, typography},
+};
+use iced::{
+    alignment::Vertical,
+    widget::{column, container, row, space},
+    Alignment, Background, Color, Element, Length, Padding,
+};
+
+use crate::{
+    app::Message,
+    logic::confirm_label,
+    model::{PowerChoice, PowerDialog},
+    surface::taskbar::picture,
+};
+
+/// The veil over the blurred desktop: its colour and opacity are fitted on the
+/// reference's backdrop.
+const SCRIM: Color = Color::from_rgb(4.0 / 255.0, 4.0 / 255.0, 18.0 / 255.0);
+const SCRIM_OPACITY: f32 = 0.614;
+/// The dialog's own fill is all but opaque.
+const PANEL_OPACITY: f32 = 0.96;
+const WIDTH: f32 = 640.0;
+/// The dialog's two buttons are rounder than large buttons elsewhere.
+const LARGE_RADIUS: f32 = 11.0;
+const AMBER: Color = Color::from_rgb(252.0 / 255.0, 211.0 / 255.0, 77.0 / 255.0);
+
+/// The dialog's fill without what shows through it: what borders are mixed with.
+fn ground() -> Color {
+    theme::surface()
+}
+
+fn tile<'a>(choice: PowerChoice, selected: bool) -> Element<'a, Message> {
+    // The round symbols are drawn larger than the others, as in the reference; all of
+    // them stand around the same middle.
+    let (symbol, size) = match choice {
+        PowerChoice::ShutDown => (Icon::Power, 24.0),
+        PowerChoice::Restart => (Icon::Restart, 28.8),
+        PowerChoice::Sleep => (Icon::Moon, 28.8),
+        PowerChoice::SignOut => (Icon::SignOut, 24.0),
+    };
+    let grown = (size - 24.0) / 2.0;
+    let weight = if selected { 600 } else { 500 };
+    let symbol_color = if selected {
+        theme::text()
+    } else {
+        Color::from_rgb8(0xE4, 0xE1, 0xF7)
+    };
+    pressable(
+        column![
+            space().height(29.5 - grown),
+            icon(symbol, size, symbol_color),
+            space().height(13.5 - grown),
+            label(choice.label(), typography::LABEL.size(14.0, 20.0).weight(weight)).color(theme::text()),
+        ]
+        .align_x(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(112)
+    .align_x(iced::alignment::Horizontal::Center)
+    .align_y(Vertical::Top)
+    .on_press(Message::PowerChoose(choice))
+    .style(move |status| {
+        if selected {
+            let fill = theme::over(theme::tinted(tokens::accent::VIOLET, 16), ground());
+            Appearance::filled(fill, 16.0).border(theme::accent_color(), 2.0)
+        } else {
+            let tint = if status.hovered || status.pressed { 9 } else { 5 };
+            let fill = theme::over(theme::tinted(ink::TEXT, tint), ground());
+            Appearance::filled(fill, 16.0).border(theme::over(theme::control_border(), ground()), 1.0)
+        }
+    })
+    .into()
+}
+
+/// What would be lost: applications with unsaved work, and tasks Amity is running.
+fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
+    if dialog.unsaved.is_empty() && dialog.amity_tasks == 0 {
+        return None;
+    }
+    let amber_line = theme::over(theme::tinted(tokens::state::WARNING, 28), ground());
+    let mut content = column![];
+    if !dialog.unsaved.is_empty() {
+        let count = dialog.unsaved.len();
+        let title = if count == 1 {
+            "1 app has unsaved work".to_owned()
+        } else {
+            format!("{count} apps have unsaved work")
+        };
+        content = content.push(
+            row![
+                space().width(1),
+                icon(Icon::AlertTriangle, 18.0, AMBER),
+                space().width(8.5),
+                label(title, typography::LABEL.size(14.0, 20.0).weight(600)).color(AMBER),
+            ]
+            .align_y(Alignment::Center)
+            .height(20),
+        );
+        content = content.push(space().height(8));
+        for (index, app) in dialog.unsaved.iter().enumerate() {
+            let save = button_with(
+                label("Save", typography::BUTTON.weight(400).size(12.0, 18.0)),
+                ButtonKind::Secondary,
+                ButtonSize::Inline,
+            )
+            .height(30)
+            .padding(Padding::from([0.0, 11.3]))
+            .on_press(Message::PowerSave(index));
+            content = content.push(
+                row![
+                    space().width(1),
+                    picture(&app.picture, 16.0),
+                    space().width(11),
+                    label(app.app.clone(), typography::LABEL.size(14.0, 20.0)).color(theme::text()),
+                    space().width(10),
+                    label(app.file.clone(), typography::CODE.size(13.0, 20.0)).color(theme::body()),
+                    space().width(Length::Fill),
+                    save,
+                ]
+                .align_y(Alignment::Center)
+                .height(38),
+            );
+        }
+    }
+    if dialog.amity_tasks > 0 {
+        if !dialog.unsaved.is_empty() {
+            content =
+                content
+                    .push(space().height(6))
+                    .push(container(space()).width(Length::Fill).height(1).style(move |_| {
+                        container::Style {
+                            background: Some(Background::Color(amber_line)),
+                            ..container::Style::default()
+                        }
+                    }));
+            content = content.push(space().height(12.5));
+        }
+        let tasks = if dialog.amity_tasks == 1 {
+            "1 running task".to_owned()
+        } else {
+            format!("{} running tasks", dialog.amity_tasks)
+        };
+        content = content.push(
+            row![
+                space().width(2),
+                emblem(16.0),
+                space().width(11.5),
+                label(
+                    format!("Amity has {tasks}. It will pause and continue when you sign back in."),
+                    typography::BODY.size(14.0, 20.0)
+                )
+                .color(Color::from_rgb8(0xE4, 0xE1, 0xF7)),
+            ]
+            .align_y(Alignment::Center)
+            .height(20),
+        );
+    }
+    let fill = theme::over(theme::tinted(tokens::state::WARNING, 8), ground());
+    let edge = theme::over(theme::tinted(tokens::state::WARNING, 45), ground());
+    Some(
+        container(content)
+            .width(Length::Fill)
+            .padding(Padding {
+                top: 16.0,
+                right: 17.0,
+                bottom: 15.5,
+                left: 16.0,
+            })
+            .style(move |_| panel(fill, edge, tokens::radius::CARD))
+            .into(),
+    )
+}
+
+pub fn view(dialog: &PowerDialog) -> Element<'_, Message> {
+    let initial = dialog.user.chars().next().unwrap_or('A');
+    let header = row![
+        avatar(initial, 48.0),
+        space().width(14),
+        column![
+            label(dialog.user.clone(), typography::HEADING.size(18.0, 24.0)).color(theme::text()),
+            label(
+                format!("Signed in since {}", dialog.since),
+                typography::SMALL.size(13.0, 18.0)
+            )
+            .color(theme::muted()),
+        ],
+    ]
+    .align_y(Alignment::Center);
+
+    let mut tiles = row![].spacing(12);
+    for choice in PowerChoice::ALL {
+        tiles = tiles.push(tile(choice, choice == dialog.choice));
+    }
+
+    let confirm = button(
+        confirm_label(dialog.choice, dialog.unsaved.len()),
+        ButtonKind::Primary,
+        ButtonSize::Large,
+    )
+    .height(44)
+    .style(|status| button_appearance(ButtonKind::Primary, LARGE_RADIUS, status))
+    .on_press(Message::PowerConfirm);
+    let buttons = row![
+        space().width(Length::Fill),
+        button("Cancel", ButtonKind::Secondary, ButtonSize::Large)
+            .style(|status| button_appearance(ButtonKind::Secondary, LARGE_RADIUS, status))
+            .on_press(Message::PowerCancel),
+        space().width(10),
+        confirm,
+    ]
+    .align_y(Alignment::Center);
+
+    let mut content = column![header, space().height(22), tiles, space().height(22)];
+    if let Some(warning) = warning(dialog) {
+        content = content.push(warning).push(space().height(22));
+    }
+    if let Some(error) = &dialog.error {
+        content = content
+            .push(label(error.clone(), typography::SMALL).color(theme::danger()))
+            .push(space().height(12));
+    }
+    content = content.push(buttons);
+
+    let fill = Color {
+        a: PANEL_OPACITY,
+        ..ground()
+    };
+    let edge = theme::over(theme::tinted(ink::TEXT, 10), ground());
+    let panel = container(content)
+        .width(WIDTH)
+        .padding(29)
+        .style(move |_| container::Style {
+            shadow: shadow(tokens::shadow::OVERLAY),
+            ..panel(fill, edge, 24.0)
+        });
+
+    // The dialog stands above the middle of the screen, as in the reference.
+    let placed = column![
+        space().height(Length::FillPortion(150)),
+        row![space().width(Length::Fill), panel, space().width(Length::Fill)],
+        space().height(Length::FillPortion(247)),
+    ];
+    let scrim = Color {
+        a: SCRIM_OPACITY,
+        ..SCRIM
+    };
+    container(placed)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(scrim)),
+            ..container::Style::default()
+        })
+        .into()
+}

@@ -80,6 +80,10 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 self.switcher_cancel();
                 self.shell_send(&CompositorMessage::ToggleLauncher);
             }
+            KeyAction::PowerDialog => {
+                self.switcher_cancel();
+                self.shell_send(&CompositorMessage::Power);
+            }
             KeyAction::Switcher { reverse } => {
                 if self.wm.switcher().is_none() {
                     // Opening the switcher closes the launcher and menus.
@@ -1141,6 +1145,8 @@ pub enum KeyAction {
     VtSwitch(i32),
     /// Open or close the launcher.
     ToggleLauncher,
+    /// Show the power dialog: shut down, restart, sleep, sign out.
+    PowerDialog,
     /// Open the window switcher, or move its selection.
     Switcher { reverse: bool },
     /// Close the window switcher without switching.
@@ -1207,6 +1213,11 @@ pub fn process_keyboard_shortcut(
         return Some(KeyAction::Quit);
     }
 
+    // The power key, and Ctrl+Alt+Delete.
+    if keysym == Keysym::XF86_PowerOff || (ctrl && alt && !logo && !shift && keysym == Keysym::Delete) {
+        return Some(KeyAction::PowerDialog);
+    }
+
     let tab = keysym == Keysym::Tab || keysym == Keysym::ISO_Left_Tab;
     if alt && !ctrl && !logo && tab {
         // Alt+Tab, Alt+Shift+Tab
@@ -1268,6 +1279,15 @@ mod tests {
             Some(KeyAction::Switcher { reverse: true })
         );
         assert_eq!(shortcut(logo, Keysym::space), Some(KeyAction::ToggleLauncher));
+        assert_eq!(
+            shortcut(mods(true, true, false, false), Keysym::Delete),
+            Some(KeyAction::PowerDialog)
+        );
+        assert_eq!(
+            shortcut(mods(false, false, false, false), Keysym::XF86_PowerOff),
+            Some(KeyAction::PowerDialog)
+        );
+        assert_eq!(shortcut(ctrl, Keysym::Delete), None);
         assert_eq!(shortcut(logo, Keysym::Up), Some(KeyAction::ToggleMaximize));
         assert_eq!(shortcut(logo, Keysym::Down), Some(KeyAction::Restore));
         assert_eq!(shortcut(logo, Keysym::Left), Some(KeyAction::Snap(Tiling::Left)));

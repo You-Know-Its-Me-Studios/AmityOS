@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use amity_apps::{DesktopEntry, Launcher};
 use amity_config::{Appearance, Settings as _, TaskbarPosition, Wallpaper};
-use amity_ipc::{CompositorMessage, GlassRegion, GlassShadow, ShellMessage, SwitcherState, WindowInfo};
+use amity_ipc::{
+    CompositorMessage, GlassBlur, GlassRegion, GlassShadow, ShellMessage, SwitcherState, WindowInfo,
+};
 use amity_ui::theme;
 use chrono::{DateTime, Local};
 use iced::{
@@ -22,13 +24,14 @@ use iced_layershell::{
 use crate::{
     channel,
     fixture::{self, Fixture},
-    logic::{application_name, initials, move_selection, task_action, task_order},
+    logic::{application_name, initials, move_selection, power_command, real_name, task_action, task_order},
     model::{
-        Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, Press, Sections, Status, Taskbar, Toast,
+        Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, PowerChoice, PowerDialog, Press, Sections,
+        Status, Taskbar, Toast,
     },
     surface::{
         background::{self, Backdrop},
-        overlay, taskbar, toast,
+        overlay, power, taskbar, toast,
     },
 };
 
@@ -63,6 +66,14 @@ pub enum Message {
     AppPressed(usize),
     ToggleLauncher,
     CloseLauncher,
+    /// A tile of the power dialog was chosen.
+    PowerChoose(PowerChoice),
+    PowerConfirm,
+    PowerCancel,
+    /// "Save" of the unsaved application in row N of the power dialog.
+    PowerSave(usize),
+    /// The command of the power dialog ended; the text says what went wrong, if anything.
+    PowerDone(String),
     Query(String),
     /// Enter in the search field.
     Submit,
@@ -87,6 +98,11 @@ pub struct Shell {
     taskbar: window::Id,
     launcher: Option<window::Id>,
     switcher_surface: Option<window::Id>,
+    power_surface: Option<window::Id>,
+    /// The power dialog while it is open.
+    power: Option<PowerDialog>,
+    /// When the shell, and with it the session, started.
+    started: DateTime<Local>,
     toast_surface: Option<window::Id>,
 
     /// Installed applications, reloaded each time the launcher opens.
@@ -207,9 +223,14 @@ fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Op
         iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => match key {
             // Enter is handled by the search field when it has focus.
             Key::Named(Named::Enter) if status == event::Status::Captured => None,
-            Key::Named(Named::Escape | Named::ArrowDown | Named::ArrowUp | Named::Enter) => {
-                Some(Message::Key(id, key))
-            }
+            Key::Named(
+                Named::Escape
+                | Named::ArrowDown
+                | Named::ArrowUp
+                | Named::ArrowLeft
+                | Named::ArrowRight
+                | Named::Enter,
+            ) => Some(Message::Key(id, key)),
             _ => None,
         },
         _ => None,
@@ -301,6 +322,9 @@ impl Shell {
             taskbar,
             launcher: None,
             switcher_surface: None,
+            power_surface: None,
+            power: None,
+            started: now,
             toast_surface: None,
             bar: session_taskbar(&[], None, &catalogue, now, &appearance),
             catalogue,
@@ -325,6 +349,7 @@ impl Shell {
             shell.bar = fixture.taskbar.clone();
             shell.desktop = fixture.desktop.clone();
             shell.toasts = fixture.toasts.clone();
+            shell.power = fixture.power.clone();
         }
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
@@ -351,10 +376,16 @@ impl Shell {
                 height: 0,
                 radius: amity_ui::tokens::radius::TASKBAR as u16,
                 shadow: GlassShadow::Toast,
+                blur: GlassBlur::Panel,
             }],
         });
         let toasts = shell.sync_toast_surface();
-        (shell, Task::batch([open_taskbar, toasts]))
+        let power = if shell.power.is_some() {
+            shell.open_power()
+        } else {
+            Task::none()
+        };
+        (shell, Task::batch([open_taskbar, toasts, power]))
     }
 
     pub fn namespace() -> String {
@@ -388,6 +419,11 @@ impl Shell {
             mouse_area(space().width(iced::Length::Fill).height(iced::Length::Fill))
                 .on_enter(Message::RevealTaskbar)
                 .into()
+        } else if Some(id) == self.power_surface {
+            match &self.power {
+                Some(dialog) => power::view(dialog),
+                None => space().into(),
+            }
         } else if Some(id) == self.launcher {
             overlay::launcher(self)
         } else if Some(id) == self.switcher_surface {
@@ -539,6 +575,7 @@ impl Shell {
                     height: toast::height_of(card) as i32,
                     radius: amity_ui::tokens::radius::WINDOW as u16,
                     shadow: GlassShadow::Toast,
+                    blur: GlassBlur::Panel,
                 };
                 top += toast::height_of(card) + toast::GAP;
                 region
@@ -625,6 +662,109 @@ impl Shell {
         })
     }
 
+    /// Opens the power dialog, with "Shut down" chosen unless a dialog is already set.
+    fn open_power(&mut self) -> Task<Message> {
+        if self.power_surface.is_some() {
+            return Task::none();
+        }
+        let close_launcher = self.close_launcher();
+        if self.power.is_none() {
+            let user = std::env::var("USER").unwrap_or_default();
+            let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+            self.power = Some(PowerDialog {
+                choice: PowerChoice::ShutDown,
+                user: real_name(&passwd, &user),
+                since: self.started.format("%H:%M").to_string(),
+                // Applications cannot say yet that they have unsaved work, and Amity's
+                // tasks are not known to the shell.
+                unsaved: Vec::new(),
+                amity_tasks: 0,
+                error: None,
+            });
+        }
+        let id = window::Id::unique();
+        self.power_surface = Some(id);
+        // The whole surface is a scrim: the desktop behind it is blurred beyond
+        // recognition.
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-power".to_owned(),
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: 0,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Scrim,
+            }],
+        });
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-power".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close_launcher, open])
+    }
+
+    fn close_power(&mut self) -> Task<Message> {
+        self.power = None;
+        match self.power_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// Carries out the dialog's choice. The dialog stays until the command has ended:
+    /// it closes when all went well and says what went wrong otherwise.
+    fn confirm_power(&mut self) -> Task<Message> {
+        // A design fixture is looked at, not acted on.
+        if self.fixture.is_some() {
+            return Task::none();
+        }
+        let Some(choice) = self.power.as_ref().map(|dialog| dialog.choice) else {
+            return Task::none();
+        };
+        let session = std::env::var("XDG_SESSION_ID").ok();
+        let words = power_command(choice, session.as_deref());
+        let Some((program, arguments)) = words.split_first() else {
+            return Task::done(Message::PowerDone(
+                "The session is not known, so it cannot be ended.".to_owned(),
+            ));
+        };
+        let (program, arguments) = (program.clone(), arguments.to_vec());
+        Task::perform(
+            async move {
+                let (sender, receiver) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let problem = match std::process::Command::new(&program).args(&arguments).output() {
+                        Ok(output) if output.status.success() => String::new(),
+                        Ok(output) => {
+                            let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                            if said.is_empty() {
+                                format!("{program} did not succeed.")
+                            } else {
+                                said
+                            }
+                        }
+                        Err(error) => format!("{program} could not be started: {error}"),
+                    };
+                    let _ = sender.send(problem);
+                });
+                receiver.await.unwrap_or_default()
+            },
+            Message::PowerDone,
+        )
+    }
+
     fn close_launcher(&mut self) -> Task<Message> {
         match self.launcher.take() {
             Some(id) => Task::done(Message::RemoveWindow(id)),
@@ -693,7 +833,11 @@ impl Shell {
                 }
                 CompositorMessage::Switcher { state } => self.set_switcher(state),
                 CompositorMessage::ToggleLauncher => self.update(Message::ToggleLauncher),
-                CompositorMessage::Dismiss => self.close_launcher(),
+                CompositorMessage::Dismiss => {
+                    let launcher = self.close_launcher();
+                    Task::batch([launcher, self.close_power()])
+                }
+                CompositorMessage::Power => self.open_power(),
                 CompositorMessage::Unknown => Task::none(),
             },
             Message::Channel(channel::Event::Closed) => {
@@ -746,6 +890,10 @@ impl Shell {
                 if Some(id) == self.launcher {
                     self.launcher = None;
                 }
+                if Some(id) == self.power_surface {
+                    self.power_surface = None;
+                    self.power = None;
+                }
                 if Some(id) == self.switcher_surface {
                     self.switcher_surface = None;
                 }
@@ -788,6 +936,48 @@ impl Shell {
             }
             Message::Submit => self.activate(self.selected),
             Message::Activate(row) => self.activate(row),
+            Message::PowerChoose(choice) => {
+                if let Some(dialog) = &mut self.power {
+                    dialog.choice = choice;
+                    dialog.error = None;
+                }
+                Task::none()
+            }
+            Message::PowerCancel => self.close_power(),
+            Message::PowerConfirm => self.confirm_power(),
+            // Applications cannot be asked to save yet.
+            Message::PowerSave(_) => Task::none(),
+            Message::PowerDone(problem) => {
+                if problem.is_empty() {
+                    return self.close_power();
+                }
+                if let Some(dialog) = &mut self.power {
+                    dialog.error = Some(problem);
+                }
+                Task::none()
+            }
+            Message::Key(id, key) if Some(id) == self.power_surface => {
+                let Some(dialog) = &mut self.power else {
+                    return Task::none();
+                };
+                let at = PowerChoice::ALL
+                    .iter()
+                    .position(|choice| *choice == dialog.choice)
+                    .unwrap_or(0);
+                match key {
+                    Key::Named(Named::Escape) => self.close_power(),
+                    Key::Named(Named::ArrowLeft) => {
+                        dialog.choice = PowerChoice::ALL[at.saturating_sub(1)];
+                        Task::none()
+                    }
+                    Key::Named(Named::ArrowRight) => {
+                        dialog.choice = PowerChoice::ALL[(at + 1).min(PowerChoice::ALL.len() - 1)];
+                        Task::none()
+                    }
+                    Key::Named(Named::Enter) => self.confirm_power(),
+                    _ => Task::none(),
+                }
+            }
             Message::Key(id, key) => {
                 if Some(id) != self.launcher {
                     return Task::none();

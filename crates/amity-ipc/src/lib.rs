@@ -13,7 +13,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate.
-pub const SHELL_PROTOCOL_VERSION: u32 = 2;
+pub const SHELL_PROTOCOL_VERSION: u32 = 3;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -95,6 +95,8 @@ pub enum CompositorMessage {
     ToggleLauncher,
     /// Close transient shell surfaces such as the launcher.
     Dismiss,
+    /// The power key or its shortcut was pressed: show the power dialog.
+    Power,
     #[serde(other)]
     Unknown,
 }
@@ -111,6 +113,17 @@ pub enum GlassShadow {
     Overlay,
 }
 
+/// How strongly a glass rectangle blurs what is behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlassBlur {
+    /// Panels: the taskbar, toasts, popups. What is behind stays recognisable.
+    #[default]
+    Panel,
+    /// The scrim behind a dialog or the launcher: the desktop becomes soft glows.
+    Scrim,
+}
+
 /// A rounded rectangle of a shell surface behind which the compositor shows the blurred
 /// backdrop. Coordinates are logical pixels of the surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +137,8 @@ pub struct GlassRegion {
     pub radius: u16,
     #[serde(default)]
     pub shadow: GlassShadow,
+    #[serde(default)]
+    pub blur: GlassBlur,
 }
 
 impl GlassRegion {
@@ -240,6 +255,7 @@ mod tests {
             height: 0,
             radius: 20,
             shadow: GlassShadow::Toast,
+            blur: GlassBlur::Panel,
         };
         assert_eq!(whole.resolve(1408, 64), Some((0, 0, 1408, 64)));
         let inset = GlassRegion {
@@ -249,6 +265,7 @@ mod tests {
             height: -4,
             radius: 8,
             shadow: GlassShadow::None,
+            blur: GlassBlur::Panel,
         };
         assert_eq!(inset.resolve(100, 50), Some((10, 4, 80, 42)));
         let fixed = GlassRegion {
@@ -258,6 +275,7 @@ mod tests {
             height: 72,
             radius: 16,
             shadow: GlassShadow::Toast,
+            blur: GlassBlur::Panel,
         };
         assert_eq!(fixed.resolve(344, 200), Some((0, 128, 344, 72)));
         // A rectangle that leaves nothing is no rectangle.
@@ -275,6 +293,7 @@ mod tests {
                 height: 0,
                 radius: 20,
                 shadow: GlassShadow::Overlay,
+                blur: GlassBlur::Panel,
             }],
         };
         let line = encode(&message);
@@ -318,6 +337,7 @@ mod tests {
             CompositorMessage::Switcher { state: None },
             CompositorMessage::ToggleLauncher,
             CompositorMessage::Dismiss,
+            CompositorMessage::Power,
         ];
         for message in messages {
             let line = encode(&message);

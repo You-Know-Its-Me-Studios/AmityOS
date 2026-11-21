@@ -7,8 +7,8 @@
 use amity_ui::icon::Art;
 
 use crate::model::{
-    Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, Press, Sections, Status, Taskbar, Toast,
-    ToastAction, ToastKind,
+    Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, PowerChoice, PowerDialog, Press, Sections,
+    Status, Taskbar, Toast, ToastAction, ToastKind, UnsavedApp,
 };
 
 pub const FIXTURE_ENV: &str = "AMITY_SHELL_FIXTURE";
@@ -21,6 +21,8 @@ pub struct Fixture {
     pub toasts: Vec<Toast>,
     /// Whether the wallpaper is dimmed, as it is behind windows and dialogs.
     pub dimmed: bool,
+    /// The power dialog, open.
+    pub power: Option<PowerDialog>,
 }
 
 fn app(name: &str, art: Art, mark: Mark) -> AppButton {
@@ -106,6 +108,7 @@ fn desktop() -> Fixture {
             ],
         }],
         dimmed: false,
+        power: None,
     }
 }
 
@@ -117,6 +120,33 @@ fn behind_a_window(time: &str) -> Fixture {
         desktop: Vec::new(),
         toasts: Vec::new(),
         dimmed: true,
+        power: None,
+    }
+}
+
+/// Screenshot 14: the power dialog over the bare desktop, with unsaved work.
+fn power_dialog() -> Fixture {
+    let unsaved = |app: &str, art: Art, file: &str| UnsavedApp {
+        app: app.to_owned(),
+        picture: Picture::Art(art),
+        file: file.to_owned(),
+    };
+    Fixture {
+        taskbar: taskbar(Sections::REDUCED, "23:20"),
+        desktop: Vec::new(),
+        toasts: Vec::new(),
+        dimmed: false,
+        power: Some(PowerDialog {
+            choice: PowerChoice::ShutDown,
+            user: "Amity User".to_owned(),
+            since: "09:12".to_owned(),
+            unsaved: vec![
+                unsaved("Amity Code", Art::Code, "route.ts"),
+                unsaved("Editor", Art::Document, "notes.md"),
+            ],
+            amity_tasks: 1,
+            error: None,
+        }),
     }
 }
 
@@ -124,6 +154,7 @@ fn behind_a_window(time: &str) -> Fixture {
 pub fn load(name: &str) -> Option<Fixture> {
     Some(match name {
         "01" => desktop(),
+        "14" => power_dialog(),
         "07" => behind_a_window("23:20"),
         "08" => behind_a_window("23:24"),
         "11" => behind_a_window("23:31"),

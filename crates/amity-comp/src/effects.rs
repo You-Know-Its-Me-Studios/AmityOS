@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use amity_ipc::{GlassRegion, GlassShadow};
+use amity_ipc::{GlassBlur, GlassRegion, GlassShadow};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -80,6 +80,19 @@ pub const GLASS_BLUR_SIGMA: f32 = 16.0;
 /// Colour saturation of the blurred backdrop. The references' glass is more colourful
 /// than a plain blur of the wallpaper under a 74 % tint: fitted on screenshot 01.
 pub const GLASS_SATURATION: f32 = 1.4;
+/// Blur of the scrim behind dialogs and the launcher: the desktop is no longer
+/// recognisable (screenshots 02 and 14).
+pub const SCRIM_BLUR_SIGMA: f32 = 48.0;
+/// Fitted on the backdrops of screenshots 02 and 14 (1.2 and 1.0).
+pub const SCRIM_SATURATION: f32 = 1.1;
+
+/// The standard deviation and the saturation of a kind of blur.
+pub fn blur_of(kind: GlassBlur) -> (f32, f32) {
+    match kind {
+        GlassBlur::Panel => (GLASS_BLUR_SIGMA, GLASS_SATURATION),
+        GlassBlur::Scrim => (SCRIM_BLUR_SIGMA, SCRIM_SATURATION),
+    }
+}
 
 const SHADOW_SHADER: &str = r#"
 precision highp float;
@@ -433,7 +446,9 @@ impl Effects {
         output: &Output,
         region: Rectangle<i32, Logical>,
         corner: f32,
+        blur: GlassBlur,
     ) -> Option<BackdropElement> {
+        let (sigma, saturation) = blur_of(blur);
         let scale = output.current_scale().fractional_scale();
         let rectangle: Rectangle<i32, Physical> = region.to_physical_precise_round(scale);
         if rectangle.size.w < 2 || rectangle.size.h < 2 {
@@ -445,7 +460,7 @@ impl Effects {
             .filter(|backdrop| backdrop.valid)?;
         let (scene, scene_version) = (backdrop.scene.clone(), backdrop.version);
 
-        if let Err(err) = self.blur_region(renderer, &key, &scene, scene_version, rectangle, scale) {
+        if let Err(err) = self.blur_region(renderer, &key, &scene, scene_version, rectangle, scale, sigma) {
             tracing::warn!(%err, "glass blur failed");
             self.blurs.remove(&key);
             return None;
@@ -473,7 +488,7 @@ impl Effects {
                 Uniform::new("crop", [0.0, 0.0, 1.0, 1.0]),
                 Uniform::new("extent", [rectangle.size.w as f32, rectangle.size.h as f32]),
                 Uniform::new("corner", corner * scale as f32),
-                Uniform::new("saturation", GLASS_SATURATION),
+                Uniform::new("saturation", saturation),
             ],
         })
     }
@@ -487,6 +502,7 @@ impl Effects {
         scene_version: usize,
         rectangle: Rectangle<i32, Physical>,
         scale: f64,
+        sigma: f32,
     ) -> Result<(), GlesError> {
         if self
             .blurs
@@ -498,8 +514,7 @@ impl Effects {
         if !self.blurs.contains_key(key) {
             // Halve until one texel of the smallest copy spans the blur the design asks
             // for, divided by what the two blur passes add.
-            let wanted =
-                f64::from(GLASS_BLUR_SIGMA) * scale / f64::from(BLUR_PASS_SIGMA) / std::f64::consts::SQRT_2;
+            let wanted = f64::from(sigma) * scale / f64::from(BLUR_PASS_SIGMA) / std::f64::consts::SQRT_2;
             let halvings = wanted.max(1.0).log2().round().clamp(1.0, 5.0) as u32;
             let mut steps = Vec::new();
             let mut step_size = rectangle.size;

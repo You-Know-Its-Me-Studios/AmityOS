@@ -161,3 +161,55 @@ pub struct Toast {
     /// The first action is the primary one.
     pub actions: Vec<ToastAction>,
 }
+
+/// What the power dialog can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerChoice {
+    ShutDown,
+    Restart,
+    Sleep,
+    SignOut,
+}
+
+impl PowerChoice {
+    /// In the order of the dialog's tiles.
+    pub const ALL: [PowerChoice; 4] = [
+        PowerChoice::ShutDown,
+        PowerChoice::Restart,
+        PowerChoice::Sleep,
+        PowerChoice::SignOut,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PowerChoice::ShutDown => "Shut down",
+            PowerChoice::Restart => "Restart",
+            PowerChoice::Sleep => "Sleep",
+            PowerChoice::SignOut => "Sign out",
+        }
+    }
+}
+
+/// An application with unsaved work, as the power dialog names it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnsavedApp {
+    pub app: String,
+    pub picture: Picture,
+    /// The file that has changes.
+    pub file: String,
+}
+
+/// The power dialog (design screenshot 14).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PowerDialog {
+    pub choice: PowerChoice,
+    /// The name people know the user by.
+    pub user: String,
+    /// "09:12": when the session started.
+    pub since: String,
+    pub unsaved: Vec<UnsavedApp>,
+    /// Tasks Amity is running, which pause with the session.
+    pub amity_tasks: usize,
+    /// Why the last choice could not be carried out.
+    pub error: Option<String>,
+}

@@ -155,6 +155,8 @@ icons! {
     Prompt => "own/prompt",
     Record => "own/record",
     Region => "own/region",
+    Restart => "own/restart",
+    SignOut => "own/sign-out",
     Timer => "own/timer",
     WifiOn => "own/wifi",
     Window => "own/window",

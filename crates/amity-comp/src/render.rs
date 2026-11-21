@@ -356,7 +356,13 @@ mod gles {
                             let (x, y, w, h) = region.resolve(geometry.size.w, geometry.size.h)?;
                             let rectangle =
                                 Rectangle::new(geometry.loc + Point::from((x, y)), Size::from((w, h)));
-                            Some((index, rectangle, f32::from(region.radius), region.shadow))
+                            Some((
+                                index,
+                                rectangle,
+                                f32::from(region.radius),
+                                region.shadow,
+                                region.blur,
+                            ))
                         })
                         .collect::<Vec<_>>()
                 })
@@ -385,12 +391,17 @@ mod gles {
                 .into_iter()
                 .map(GlesOutputElements::Surface),
             );
-            for (index, rectangle, radius, shadow) in regions_of(*geometry, surface) {
+            for (index, rectangle, radius, shadow, blur) in regions_of(*geometry, surface) {
                 let key = format!("glass:{}:{}:{index}", output.name(), surface.namespace());
                 if blurred {
-                    if let Some(backdrop) =
-                        effects.backdrop_element(renderer, format!("{key}:blur"), output, rectangle, radius)
-                    {
+                    if let Some(backdrop) = effects.backdrop_element(
+                        renderer,
+                        format!("{key}:blur"),
+                        output,
+                        rectangle,
+                        radius,
+                        blur,
+                    ) {
                         elements.push(GlesOutputElements::Backdrop(backdrop));
                     }
                     live.push(format!("{key}:blur"));

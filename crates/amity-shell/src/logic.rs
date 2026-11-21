@@ -94,6 +94,58 @@ pub fn ellipsize(text: &str, limit: usize) -> String {
     }
 }
 
+/// The command that carries out a choice of the power dialog; empty when it cannot be
+/// carried out. `session` is the login session's id (`XDG_SESSION_ID`): signing out
+/// ends that session and no other.
+pub fn power_command(choice: crate::model::PowerChoice, session: Option<&str>) -> Vec<String> {
+    use crate::model::PowerChoice;
+    let words: &[&str] = match (choice, session.map(str::trim)) {
+        (PowerChoice::ShutDown, _) => &["systemctl", "poweroff"],
+        (PowerChoice::Restart, _) => &["systemctl", "reboot"],
+        (PowerChoice::Sleep, _) => &["systemctl", "suspend"],
+        (PowerChoice::SignOut, Some(session)) if !session.is_empty() && !session.starts_with('-') => {
+            return vec![
+                "loginctl".to_owned(),
+                "terminate-session".to_owned(),
+                session.to_owned(),
+            ];
+        }
+        (PowerChoice::SignOut, _) => &[],
+    };
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+/// What the dialog's confirming button says: the choice, after saving when there is
+/// unsaved work.
+pub fn confirm_label(choice: crate::model::PowerChoice, unsaved: usize) -> String {
+    let action = choice.label();
+    if unsaved == 0 {
+        return action.to_owned();
+    }
+    let mut letters = action.chars();
+    let first = letters
+        .next()
+        .map(|c| c.to_lowercase().to_string())
+        .unwrap_or_default();
+    format!("Save all and {first}{}", letters.as_str())
+}
+
+/// The name people know a user by: the first part of the comment in the user's line of
+/// `/etc/passwd`, or the user name when there is none.
+pub fn real_name(passwd: &str, user: &str) -> String {
+    passwd
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            (fields.next()? == user).then(|| fields.nth(3))?
+        })
+        .filter_map(|comment| comment.split(',').next())
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .unwrap_or(user)
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -214,5 +266,40 @@ mod tests {
         assert_eq!(ellipsize("exactly ten", 11), "exactly ten");
         assert_eq!(ellipsize("a rather long window title", 12), "a rather lo…");
         assert_eq!(ellipsize("cut after space here", 11), "cut after…");
+    }
+
+    #[test]
+    fn the_power_dialog_runs_one_command_per_choice() {
+        use crate::model::PowerChoice;
+        let command = |choice, session| power_command(choice, session).join(" ");
+        assert_eq!(command(PowerChoice::ShutDown, Some("3")), "systemctl poweroff");
+        assert_eq!(command(PowerChoice::Restart, None), "systemctl reboot");
+        assert_eq!(command(PowerChoice::Sleep, None), "systemctl suspend");
+        assert_eq!(
+            command(PowerChoice::SignOut, Some(" c2 ")),
+            "loginctl terminate-session c2"
+        );
+        // Without a session there is nothing to sign out of, and nothing else is ended.
+        assert!(power_command(PowerChoice::SignOut, None).is_empty());
+        assert!(power_command(PowerChoice::SignOut, Some("")).is_empty());
+        assert!(power_command(PowerChoice::SignOut, Some("--all")).is_empty());
+    }
+
+    #[test]
+    fn the_confirming_button_names_the_choice() {
+        use crate::model::PowerChoice;
+        assert_eq!(confirm_label(PowerChoice::ShutDown, 0), "Shut down");
+        assert_eq!(confirm_label(PowerChoice::ShutDown, 2), "Save all and shut down");
+        assert_eq!(confirm_label(PowerChoice::SignOut, 1), "Save all and sign out");
+        assert_eq!(confirm_label(PowerChoice::Restart, 0), "Restart");
+    }
+
+    #[test]
+    fn a_user_is_called_by_the_name_in_the_passwd_file() {
+        let passwd = "root:x:0:0:root:/root:/bin/bash\nada:x:1000:1000:Ada Lovelace,,,:/home/ada:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/sh\nadaline:x:1002:1002:Someone Else:/home/adaline:/bin/sh\n";
+        assert_eq!(real_name(passwd, "ada"), "Ada Lovelace");
+        assert_eq!(real_name(passwd, "bob"), "bob");
+        assert_eq!(real_name(passwd, "nobody-here"), "nobody-here");
+        assert_eq!(real_name("", "ada"), "ada");
     }
 }
