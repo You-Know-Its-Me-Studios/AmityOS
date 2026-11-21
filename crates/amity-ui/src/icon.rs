@@ -151,6 +151,9 @@ icons! {
     Palette => "own/palette",
     Phone => "own/phone",
     BatteryFull => "own/battery-full",
+    // A cloud crossed out; the small form shows only what the stroke leaves of it.
+    CloudSlash => "own/cloud-slash",
+    CloudCut => "own/cloud-cut",
     CommandLine => "own/command-line",
     Contrast => "own/contrast",
     Folder => "own/folder",

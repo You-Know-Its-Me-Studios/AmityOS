@@ -9,6 +9,8 @@ pub mod tokens;
 #[cfg(feature = "iced")]
 pub mod controls;
 #[cfg(feature = "iced")]
+pub mod dashed;
+#[cfg(feature = "iced")]
 pub mod icon;
 #[cfg(feature = "iced")]
 pub mod popover;
