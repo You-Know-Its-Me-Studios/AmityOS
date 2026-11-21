@@ -95,9 +95,18 @@ derived from the composite colours in the screens.
 
 ### 1.6 Desktop dimming
 
-With a window or a modal dialog open, the wallpaper is shown at about 60% brightness
-(measured: 0.56 to 0.66 of the bare desktop in 07, 15, 17). Popups and menus do not dim
-it (20, 24, 25). Power dialog and shortcut sheet blur it beyond recognition (14, 27).
+With a window or a dialog standing on the desktop, the wallpaper is under a veil. Fitted
+on the wallpaper around what stands there, together with its shadow (5.1):
+
+| Token | Veil | Where |
+|---|---|---|
+| `veil::WINDOW` | `#040416` at 44% | an application window is open (07, 17, 28, 35 to 38) |
+| `veil::DIALOG` | `#04010F` at 35% | a dialog of the shell stands on the desktop (15) |
+
+The fit leaves a mean error of 0.4 (windows) and 0.7 (dialog) levels of 255 on the
+wallpaper; a plain black veil of 40%, which was used before, left 2.9. The taskbar is
+above the veil. Popups and menus do not veil the desktop (20, 24, 25). Launcher, power
+dialog and shortcut sheet blur it beyond recognition (02, 14, 27; see 5.2).
 
 ## 2. Typography
 
@@ -174,24 +183,27 @@ Borders are 1 px `hairline` unless stated. A selected tile has a 2 px accent bor
 
 ### 5.1 Shadows
 
-Shadows are present but hard to see on the dark wallpaper. They were confirmed by
-comparing the same wallpaper pixels with and without an element next to them (20 and 24
-against 01). The falloff reaches 30 to 40 px and is stronger below the element than
-beside it. The parameters are estimates **(inferred)**:
+Shadows are hard to see on the dark wallpaper, but they can be measured: the wallpaper
+around an element is darker than the bundled wallpaper by what the shadow takes. Three
+of the four are fitted that way; a blur is twice the Gaussian's deviation, as in CSS.
 
-| Token | Offset y | Blur | Colour | Use |
-|---|---|---|---|---|
-| `shadow_window` | 16 | 48 | black at 45% | application windows |
-| `shadow_overlay` | 20 | 56 | black at 50% | popups, menus |
-| `shadow_toast` | 12 | 32 | black at 40% | toasts, the taskbar |
-| `shadow_dialog` | 36 | 110 | black at 85% | a dialog or the launcher on its scrim |
+| Token | Offset y | Blur | Colour | Use | From |
+|---|---|---|---|---|---|
+| `shadow_window` | 36 | 96 | black at 60% | application windows; a dialog on the desktop | fitted on 07 and 17; fits 15 |
+| `shadow_overlay` | 20 | 56 | black at 50% | popups, menus | **(inferred)** |
+| `shadow_toast` | 12 | 48 | black at 50% | notifications, the taskbar | fitted on 01 |
+| `shadow_dialog` | 36 | 110 | black at 85% | a dialog or the launcher on its scrim | fitted on 02 and 14 |
 
-`shadow_dialog` is not an estimate: it was fitted on the backdrops of 02 and 14, where a
-panel stands on a scrim and its shadow can be told from the blurred wallpaper (a Gaussian
-of 55 px, which is a CSS blur of 110; with the shadow the fit leaves a mean error of 2.6
-levels of 255, without it 3.2 to 3.3). It is drawn by `amity_ui::shadow::cast` as a blurred
-copy of the panel's box, like a browser's box shadow; the toolkit's own shadows fall off
-differently and cannot be darker than half their colour.
+The taskbar casts its shadow on the bare desktop only (01). Where the desktop is veiled,
+by a window or a dialog, the wallpaper around the taskbar is as bright as the veil alone
+leaves it (07, 15, 17): no shadow.
+
+`shadow_dialog` was fitted on the backdrops of 02 and 14, where a panel stands on a scrim
+(with the shadow the fit leaves a mean error of 2.6 levels of 255, without it 3.2 to
+3.3). The shell's own panels cast their shadows through `amity_ui::shadow::cast`: a
+blurred copy of the panel's box, like a browser's box shadow. The toolkit's own shadows
+fall off differently and cannot be darker than half their colour. Windows, the taskbar
+and notifications get theirs from the compositor.
 
 ### 5.2 Blur and translucency
 

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use amity_ui::icon::Art;
 
 use crate::model::{
-    Agent, AgentKind, AmityLink, AppButton, DesktopItem, LauncherState, Mark, Picture, PowerChoice,
+    Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, LauncherState, Mark, Picture, PowerChoice,
     PowerDialog, Press, Project, Sections, Status, Taskbar, Toast, ToastAction, ToastKind, UnsavedApp,
     WorkspaceKind,
 };
@@ -22,8 +22,8 @@ pub struct Fixture {
     pub taskbar: Taskbar,
     pub desktop: Vec<DesktopItem>,
     pub toasts: Vec<Toast>,
-    /// Whether the wallpaper is dimmed, as it is behind windows and dialogs.
-    pub dimmed: bool,
+    /// How the wallpaper is veiled, as it is behind windows and dialogs.
+    pub dim: Dim,
     /// The power dialog, open.
     pub power: Option<PowerDialog>,
     /// The launcher, open, and the text in its field.
@@ -112,7 +112,7 @@ fn desktop() -> Fixture {
                 },
             ],
         }],
-        dimmed: false,
+        dim: Dim::None,
         power: None,
         launcher: None,
     }
@@ -125,7 +125,7 @@ fn behind_a_window(time: &str) -> Fixture {
         taskbar: taskbar(Sections::REDUCED, time),
         desktop: Vec::new(),
         toasts: Vec::new(),
-        dimmed: true,
+        dim: Dim::Window,
         power: None,
         launcher: None,
     }
@@ -163,7 +163,7 @@ fn launcher() -> Fixture {
         taskbar: taskbar(Sections::REDUCED, "22:58"),
         desktop: Vec::new(),
         toasts: Vec::new(),
-        dimmed: false,
+        dim: Dim::None,
         power: None,
         launcher: Some((
             state,
@@ -183,7 +183,7 @@ fn power_dialog() -> Fixture {
         taskbar: taskbar(Sections::REDUCED, "23:20"),
         desktop: Vec::new(),
         toasts: Vec::new(),
-        dimmed: false,
+        dim: Dim::None,
         power: Some(PowerDialog {
             choice: PowerChoice::ShutDown,
             user: "Amity User".to_owned(),
@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(fixture.desktop.len(), 9);
         assert_eq!(fixture.desktop.iter().filter(|item| item.selected).count(), 1);
         assert_eq!(fixture.toasts[0].actions.len(), 2);
-        assert!(!fixture.dimmed);
+        assert_eq!(fixture.dim, Dim::None);
     }
 
     #[test]

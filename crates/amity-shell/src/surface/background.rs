@@ -4,7 +4,7 @@ use amity_ui::{
     pressable::{pressable, Appearance},
     text::label,
     theme,
-    tokens::{radius, typography, DESKTOP_DIM},
+    tokens::{radius, typography, veil},
 };
 use iced::{
     alignment::Horizontal,
@@ -13,7 +13,10 @@ use iced::{
 };
 
 use super::taskbar::picture;
-use crate::{app::Message, model::DesktopItem};
+use crate::{
+    app::Message,
+    model::{DesktopItem, Dim},
+};
 
 /// Side of a desktop item's cell.
 pub const CELL: f32 = 104.0;
@@ -91,7 +94,7 @@ pub fn view<'a>(
     backdrop: &Backdrop,
     items: &'a [DesktopItem],
     rows: usize,
-    dimmed: bool,
+    dim: Dim,
     icon_scale: f32,
     top_inset: f32,
 ) -> Element<'a, Message> {
@@ -116,17 +119,18 @@ pub fn view<'a>(
     };
 
     let mut layers: Stack<'a, Message> = stack![backdrop];
-    if dimmed {
-        let shade = 1.0 - f32::from(DESKTOP_DIM) / 100.0;
+    let veil = match dim {
+        Dim::None => None,
+        Dim::Dialog => Some(veil::DIALOG),
+        Dim::Window => Some(veil::WINDOW),
+    };
+    if let Some(veil) = veil {
         layers = layers.push(
             container(space())
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(Color {
-                        a: shade,
-                        ..Color::BLACK
-                    })),
+                    background: Some(Background::Color(theme::color(veil))),
                     ..container::Style::default()
                 }),
         );

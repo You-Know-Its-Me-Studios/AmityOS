@@ -29,7 +29,7 @@ use crate::{
         repository_address, task_action, task_order, terminal, time_ago, tools, without_credentials,
     },
     model::{
-        Agent, AgentKind, AmityLink, AppButton, DesktopItem, FoundFile, LauncherAction, LauncherMode,
+        Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
         LauncherState, Mark, Notice, Picture, PowerChoice, PowerDialog, Press, Project, Sections, Status,
         Taskbar, Toast, WorkspaceKind,
     },
@@ -275,6 +275,8 @@ pub struct Shell {
     /// Settings > Appearance, and when its file was last seen to change.
     appearance: Appearance,
     appearance_stamp: Option<std::time::SystemTime>,
+    /// The shadow the compositor was last told the taskbar casts.
+    taskbar_shadow: Option<GlassShadow>,
     /// The taskbar is off screen (auto-hide).
     taskbar_hidden: bool,
     /// The pointer brought the hidden taskbar back and is still on it.
@@ -505,6 +507,7 @@ impl Shell {
             backdrop: backdrop_for(&appearance.wallpaper),
             appearance,
             appearance_stamp,
+            taskbar_shadow: None,
             taskbar_hidden: false,
             taskbar_revealed: false,
             reveal_strip: None,
@@ -535,19 +538,7 @@ impl Shell {
             },
             id: taskbar,
         });
-        // The bar is glass over its whole surface.
-        channel::send(&ShellMessage::Glass {
-            namespace: "amity-taskbar".to_owned(),
-            regions: vec![GlassRegion {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-                radius: amity_ui::tokens::radius::TASKBAR as u16,
-                shadow: GlassShadow::Toast,
-                blur: GlassBlur::Panel,
-            }],
-        });
+        shell.sync_taskbar_glass();
         let toasts = shell.sync_toast_surface();
         let power = if shell.power.is_some() {
             shell.open_power()
@@ -569,6 +560,42 @@ impl Shell {
 
     pub fn namespace() -> String {
         "amity-desktop".to_owned()
+    }
+
+    /// How the wallpaper is veiled: by what stands on the desktop.
+    fn dim(&self) -> Dim {
+        match &self.fixture {
+            Some(fixture) => fixture.dim,
+            None if self.windows.iter().any(|window| !window.minimized) => Dim::Window,
+            None => Dim::None,
+        }
+    }
+
+    /// Tells the compositor what the taskbar is: glass over its whole surface, which
+    /// casts a shadow on the bare desktop and none on a veiled one (screenshot 01
+    /// against 07, 15 and 17). Sent again whenever that changes.
+    fn sync_taskbar_glass(&mut self) {
+        let shadow = if self.dim() == Dim::None {
+            GlassShadow::Toast
+        } else {
+            GlassShadow::None
+        };
+        if self.taskbar_shadow == Some(shadow) {
+            return;
+        }
+        self.taskbar_shadow = Some(shadow);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-taskbar".to_owned(),
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: amity_ui::tokens::radius::TASKBAR as u16,
+                shadow,
+                blur: GlassBlur::Panel,
+            }],
+        });
     }
 
     pub fn style(&self, _theme: &Theme) -> iced::theme::Style {
@@ -610,10 +637,7 @@ impl Shell {
         } else if Some(id) == self.toast_surface {
             toast::view(&self.toasts)
         } else {
-            let dimmed = match &self.fixture {
-                Some(fixture) => fixture.dimmed,
-                None => self.windows.iter().any(|window| !window.minimized),
-            };
+            let dim = self.dim();
             let fixed_rows = self.fixture.is_some().then_some(6);
             let icon_scale = self.appearance.icon_size.factor();
             // The taskbar and its margin are not part of the desktop's grid.
@@ -624,7 +648,7 @@ impl Shell {
             };
             responsive(move |size| {
                 let rows = fixed_rows.unwrap_or_else(|| background::rows_for(size.height - reserved));
-                background::view(&self.backdrop, &self.desktop, rows, dimmed, icon_scale, top_inset)
+                background::view(&self.backdrop, &self.desktop, rows, dim, icon_scale, top_inset)
             })
             .into()
         }
@@ -1321,6 +1345,7 @@ impl Shell {
                     self.windows = windows;
                     self.focused = focused;
                     self.refresh_taskbar();
+                    self.sync_taskbar_glass();
                     self.place_taskbar(false)
                 }
                 CompositorMessage::Switcher { state } => self.set_switcher(state),

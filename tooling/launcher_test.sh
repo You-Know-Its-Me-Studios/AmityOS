@@ -71,11 +71,13 @@ EOF
         if "$@"; then echo "PASS: $what"; else echo "FAIL: $what"; status=1; fi
     }
     # shows EXPRESSION: waits until the Python expression is true of what the shell shows
-    # (`launcher`, `power`, `taskbar`, `toasts`) and of the compositor's state (`comp`).
+    # (`launcher`, `power`, `taskbar`, `toasts`) and of the compositor's state (`comp`):
+    # 15 seconds, or WAIT seconds.
     shows() {
-        python3 - "$runtime/shell.json" "$runtime/debug.sock" "$1" <<'PY'
+        python3 - "$runtime/shell.json" "$runtime/debug.sock" "$1" "${WAIT:-15}" <<'PY'
 import json, socket, sys, time
 path, sock, expression = sys.argv[1:4]
+tries = int(float(sys.argv[4]) * 4)
 
 def compositor():
     try:
@@ -94,7 +96,7 @@ def compositor():
         return {}
 
 last = None
-for _ in range(60):
+for _ in range(tries):
     try:
         state = json.load(open(path))
         names = dict(state, comp=compositor())
@@ -120,7 +122,8 @@ PY
         sleep 0.5
     }
 
-    check "the shell starts" shows '"amity-taskbar" in str(comp.get("outputs"))'
+    # Starting takes the longest, and longer on a busy machine: software rendering.
+    WAIT=90 check "the shell starts" shows '"amity-taskbar" in str(comp.get("outputs"))'
     sleep 1
     # Glass, scrims and shadows need eight bits of opacity: a format with ten bits of
     # colour has two.

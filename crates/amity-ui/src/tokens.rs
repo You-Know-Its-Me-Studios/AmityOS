@@ -279,7 +279,9 @@ pub mod space {
     pub const PAGE: f32 = 40.0;
 }
 
-/// A shadow below an element. Parameters are estimates (system.md 5.1).
+/// A shadow below an element: its blur is twice the Gaussian's deviation, as in CSS.
+/// `WINDOW` and `DIALOG` are fitted on the references; the others are estimates
+/// (system.md 5.1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub offset_y: f32,
@@ -289,10 +291,14 @@ pub struct Shadow {
 
 pub mod shadow {
     use super::{Color, Shadow};
+    /// What stands on the desktop: an application window (the compositor draws that
+    /// one, with the same values) or a dialog. Fitted on the wallpaper around the
+    /// windows of screenshots 07 and 17, and it fits the dialog of 15: a Gaussian of
+    /// 48 px, 36 px down, 60 %.
     pub const WINDOW: Shadow = Shadow {
-        offset_y: 16.0,
-        blur: 48.0,
-        color: Color::BLACK.at(45),
+        offset_y: 36.0,
+        blur: 96.0,
+        color: Color::BLACK.at(60),
     };
     pub const OVERLAY: Shadow = Shadow {
         offset_y: 20.0,
@@ -307,17 +313,26 @@ pub mod shadow {
         blur: 110.0,
         color: Color::BLACK.at(85),
     };
+    /// The taskbar and notifications (the compositor draws these, with the same
+    /// values). Fitted on the wallpaper around both in screenshot 01: a Gaussian of
+    /// 24 px, 12 px down, 50 %.
     pub const TOAST: Shadow = Shadow {
         offset_y: 12.0,
-        blur: 32.0,
-        color: Color::BLACK.at(40),
+        blur: 48.0,
+        color: Color::BLACK.at(50),
     };
 }
 
 /// Blur radius behind glass, in logical pixels (inferred).
 pub const GLASS_BLUR: f32 = 32.0;
-/// Brightness of the wallpaper, in percent, while a window or dialog is open.
-pub const DESKTOP_DIM: u8 = 60;
+/// The veil over the wallpaper while something stands on the desktop. Fitted on the
+/// references together with the shadow of what stands there: around the windows of
+/// screenshots 07 and 17, and around the dialog of 15.
+pub mod veil {
+    use super::Color;
+    pub const WINDOW: Color = Color::rgb(0x04_04_16).at(44);
+    pub const DIALOG: Color = Color::rgb(0x04_01_0F).at(35);
+}
 
 /// Motion (inferred from the design language; no screenshot shows motion).
 pub mod motion {

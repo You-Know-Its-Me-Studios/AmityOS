@@ -123,6 +123,18 @@ pub struct Taskbar {
     pub icon_scale: f32,
 }
 
+/// How the wallpaper is veiled, by what stands on the desktop. The later ones veil it
+/// more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Dim {
+    #[default]
+    None,
+    /// A dialog of the shell stands on the desktop (design screenshot 15).
+    Dialog,
+    /// An application window is open.
+    Window,
+}
+
 /// An item on the desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DesktopItem {

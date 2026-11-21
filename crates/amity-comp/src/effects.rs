@@ -45,20 +45,24 @@ pub struct ShadowSpec {
 }
 
 impl ShadowSpec {
+    /// Fitted on the wallpaper around the windows of screenshots 07 and 17: a Gaussian
+    /// of 48 px (the blur is twice that), 36 px down, 60 %.
     pub const WINDOW: ShadowSpec = ShadowSpec {
-        offset_y: 16.0,
-        blur: 48.0,
-        opacity: 0.45,
+        offset_y: 36.0,
+        blur: 96.0,
+        opacity: 0.60,
     };
     pub const OVERLAY: ShadowSpec = ShadowSpec {
         offset_y: 20.0,
         blur: 56.0,
         opacity: 0.50,
     };
+    /// Fitted on the wallpaper around the taskbar and the notification of screenshot
+    /// 01: a Gaussian of 24 px, 12 px down, 50 %.
     pub const TOAST: ShadowSpec = ShadowSpec {
         offset_y: 12.0,
-        blur: 32.0,
-        opacity: 0.40,
+        blur: 48.0,
+        opacity: 0.50,
     };
 
     pub fn of(shadow: GlassShadow) -> Option<ShadowSpec> {
