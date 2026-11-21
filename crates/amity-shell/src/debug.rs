@@ -92,6 +92,27 @@ pub fn state(shell: &Shell) -> Value {
                 .flat_map(|group| group.rows.iter().map(|row| row.caps.join(" ")))
                 .collect::<Vec<_>>(),
         })),
+        "calendar": shell.calendar_state().map(|calendar| json!({
+            "weekday": calendar.weekday,
+            "date": calendar.date,
+            "month": calendar.month,
+            "days": calendar.weeks.iter().flatten().flatten().count(),
+            "first_week": calendar.weeks[0],
+            "today": calendar.today,
+            "marked": calendar.marked,
+            "events": calendar
+                .events
+                .iter()
+                .map(|event| format!("{} | {}", event.title, event.when))
+                .collect::<Vec<_>>(),
+            "clocks": calendar
+                .clocks
+                .iter()
+                .map(|(city, time)| format!("{city} {time}"))
+                .collect::<Vec<_>>(),
+            "focus": calendar.focus,
+            "focusing": calendar.focusing,
+        })),
         "offline": shell.offline_dialog().map(|dialog| json!({
             "detail": dialog.detail,
             "waiting": dialog.waiting,
@@ -104,7 +125,9 @@ pub fn state(shell: &Shell) -> Value {
             "time": shell.taskbar().time,
             "amity": shell.taskbar().agent.detail,
             "offline": shell.taskbar().offline,
+            "calendar_open": shell.taskbar().calendar_open,
         },
+        "kept_back": shell.kept_back(),
         "toasts": shell.toast_titles(),
     })
 }

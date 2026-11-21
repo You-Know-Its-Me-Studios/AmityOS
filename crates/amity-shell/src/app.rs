@@ -30,13 +30,13 @@ use crate::{
         time_ago, tools, without_credentials,
     },
     model::{
-        AmityLink, AppButton, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode, LauncherState, Mark,
-        Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project, Sections, SheetState,
-        Status, Taskbar, Toast, ToastAction, ToastKind, WorkspaceKind,
+        AmityLink, AppButton, CalendarState, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
+        LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project,
+        Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        launcher, offline, overlay, power, sheet, taskbar, toast,
+        calendar, launcher, offline, overlay, power, sheet, taskbar, toast,
     },
 };
 
@@ -262,6 +262,16 @@ pub enum Message {
     CloseSheet,
     /// What is typed in the shortcut sheet's search field.
     SheetQuery(String),
+    /// The clock was pressed: the calendar above it opens or closes.
+    ToggleCalendar,
+    CloseCalendar,
+    /// The calendar goes to the month before (-1) or after (1).
+    CalendarMonth(i32),
+    /// The user's calendars were read: the number of that reading, and what was found
+    /// (`None` when the reading did not finish).
+    CalendarsRead(u64, Option<crate::calendar::Calendars>),
+    /// "Start" or "Stop" of the focus timer.
+    FocusToggle,
     /// The files of search number N were found.
     FilesFound(u64, Vec<FoundFile>),
     Query(String),
@@ -333,6 +343,25 @@ pub struct Shell {
     /// The shortcut sheet while it is open.
     sheet: Option<SheetState>,
     sheet_surface: Option<window::Id>,
+    /// The calendar above the clock while it is open, the month it shows, and the place
+    /// of its panel as the compositor was last told.
+    calendar: Option<CalendarState>,
+    calendar_surface: Option<window::Id>,
+    calendar_month: (i32, u32),
+    calendar_glass: Option<(i32, i32, i32, i32)>,
+    /// The user's calendars as last read, and the number of the latest reading: what an
+    /// earlier one brings is not taken.
+    calendars: crate::calendar::Calendars,
+    calendars_read: u64,
+    /// The system's clocks, with the places that were looked up so far.
+    clocks: crate::calendar::SystemClocks,
+    /// The places whose clocks the calendar shows, as their file had them when the
+    /// calendar opened or at the last minute since.
+    places: Vec<amity_config::Place>,
+    /// When the focus timer ends, while it runs, and the notifications it keeps back
+    /// until then.
+    focus_until: Option<std::time::Instant>,
+    kept_back: Vec<Toast>,
     /// What Amity answered to requests that had waited, by the notification that
     /// offers each answer.
     answers: Vec<(u32, String)>,
@@ -523,6 +552,8 @@ pub fn session_taskbar(
         apps,
         agent: amity.agent(),
         offline: amity == AmityLink::Offline,
+        // Set by the shell while the calendar is open.
+        calendar_open: false,
         status: Status::default(),
         workspace: "Personal".to_owned(),
         time: now.format("%H:%M").to_string(),
@@ -589,6 +620,16 @@ impl Shell {
             offline_glass: None,
             sheet: None,
             sheet_surface: None,
+            calendar: None,
+            calendar_surface: None,
+            calendar_month: (chrono::Datelike::year(&now), chrono::Datelike::month(&now)),
+            calendar_glass: None,
+            calendars: crate::calendar::Calendars::default(),
+            calendars_read: 0,
+            clocks: crate::calendar::SystemClocks::default(),
+            places: Vec::new(),
+            focus_until: None,
+            kept_back: Vec::new(),
             answers: Vec::new(),
             next_toast: 1,
             screen: None,
@@ -609,6 +650,7 @@ impl Shell {
             shell.power = fixture.power.clone();
             shell.offline = fixture.offline.clone();
             shell.sheet = fixture.sheet.clone();
+            shell.calendar = fixture.calendar.clone();
         }
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
@@ -654,9 +696,15 @@ impl Shell {
         } else {
             Task::none()
         };
+        // And the calendar above the clock.
+        let calendar = if shell.calendar.is_some() {
+            shell.open_calendar()
+        } else {
+            Task::none()
+        };
         (
             shell,
-            Task::batch([open_taskbar, toasts, power, launcher, offline, sheet]),
+            Task::batch([open_taskbar, toasts, power, launcher, offline, sheet, calendar]),
         )
     }
 
@@ -745,7 +793,7 @@ impl Shell {
     /// launcher and of the power dialog: one of the shell's dialogs at a time has the
     /// keyboard.
     fn open_offline(&mut self) -> Task<Message> {
-        let close_launcher = Task::batch([self.close_launcher(), self.close_sheet()]);
+        let close_launcher = Task::batch([self.close_launcher(), self.close_sheet(), self.close_calendar()]);
         let close_power = self.close_power();
         if self.offline_surface.is_some() {
             self.refresh_offline();
@@ -799,7 +847,12 @@ impl Shell {
             return Task::none();
         }
         // One of the shell's dialogs at a time has the keyboard.
-        let close = Task::batch([self.close_launcher(), self.close_power(), self.close_offline()]);
+        let close = Task::batch([
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_calendar(),
+        ]);
         // A design fixture brings the sheet of its reference.
         if self.sheet.is_none() {
             self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::stored()));
@@ -841,6 +894,188 @@ impl Shell {
         self.sheet = None;
         match self.sheet_surface.take() {
             Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// How much of the screen's edge the taskbar takes, with its distance from the edge.
+    fn taskbar_reserved(&self) -> f32 {
+        (taskbar::HEIGHT as i32 + TASKBAR_BOTTOM_MARGIN) as f32
+    }
+
+    /// What is left of the focus timer, while it runs.
+    fn focus_left(&self) -> Option<std::time::Duration> {
+        self.focus_until
+            .map(|until| until.saturating_duration_since(std::time::Instant::now()))
+    }
+
+    /// Puts the calendar together again from the time, the month that is shown, the
+    /// calendars as last read and the focus timer. A design fixture keeps its
+    /// reference's.
+    fn refresh_calendar(&mut self) {
+        if self.fixture.is_some() || self.calendar.is_none() {
+            return;
+        }
+        self.calendar = Some(CalendarState::of(
+            self.now.naive_local(),
+            self.now.timestamp(),
+            self.calendar_month,
+            &self.calendars,
+            &self.places,
+            &self.clocks,
+            self.focus_left(),
+        ));
+    }
+
+    /// Reads which places' clocks the calendar shows.
+    fn read_places(&mut self) {
+        self.places = <amity_config::WorldClocks as amity_config::Settings>::load().places;
+    }
+
+    /// Tells the compositor where the calendar's panel is, so that it blurs what is
+    /// behind it. Only when the place is another than it was told.
+    fn sync_calendar_glass(&mut self) {
+        let (Some(screen), Some(_)) = (self.screen, self.calendar_surface) else {
+            return;
+        };
+        let (left, top, width, height) =
+            calendar::place(screen, self.appearance.taskbar_position, self.taskbar_reserved());
+        let place = (left as i32, top as i32, width as i32, height as i32);
+        if self.calendar_glass == Some(place) {
+            return;
+        }
+        self.calendar_glass = Some(place);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-calendar".to_owned(),
+            regions: vec![GlassRegion {
+                x: place.0,
+                y: place.1,
+                width: place.2,
+                height: place.3,
+                radius: calendar::CORNER as u16,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Panel,
+            }],
+        });
+    }
+
+    /// Opens the calendar above the clock, on this month, and reads the user's
+    /// calendars off the interface's thread: what was read last is shown until then.
+    fn open_calendar(&mut self) -> Task<Message> {
+        if self.calendar_surface.is_some() {
+            return Task::none();
+        }
+        // One of the shell's dialogs at a time has the keyboard.
+        let close = Task::batch([
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+        ]);
+        let read = if self.fixture.is_none() {
+            self.now = Local::now();
+            self.calendar_month = (
+                chrono::Datelike::year(&self.now),
+                chrono::Datelike::month(&self.now),
+            );
+            self.calendar = Some(CalendarState::default());
+            self.read_places();
+            self.refresh_calendar();
+            self.calendars_read += 1;
+            let reading = self.calendars_read;
+            Task::perform(
+                async move {
+                    let (sender, receiver) = iced::futures::channel::oneshot::channel();
+                    std::thread::spawn(move || {
+                        let read =
+                            crate::calendar::folder().map(|folder| crate::calendar::Calendars::read(&folder));
+                        let _ = sender.send(read.unwrap_or_default());
+                    });
+                    receiver.await.ok()
+                },
+                move |read| Message::CalendarsRead(reading, read),
+            )
+        } else {
+            Task::none()
+        };
+        let id = window::Id::unique();
+        self.calendar_surface = Some(id);
+        self.calendar_glass = None;
+        self.sync_calendar_glass();
+        self.bar.calendar_open = true;
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-calendar".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, read, open])
+    }
+
+    fn close_calendar(&mut self) -> Task<Message> {
+        self.calendar = None;
+        self.calendar_glass = None;
+        self.bar.calendar_open = false;
+        match self.calendar_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// Starts the focus timer, or stops it. While it runs the shell's notifications are
+    /// kept back; they are shown when it ends.
+    fn toggle_focus(&mut self) -> Task<Message> {
+        if self.fixture.is_some() {
+            return Task::none();
+        }
+        if self.focus_until.is_some() {
+            return self.end_focus(false);
+        }
+        self.focus_until = Some(std::time::Instant::now() + CalendarState::FOCUS);
+        self.refresh_calendar();
+        Task::none()
+    }
+
+    /// Ends the focus timer: because its time ran out (`over`), or because it was
+    /// stopped. What was kept back is shown, the newest first.
+    fn end_focus(&mut self, over: bool) -> Task<Message> {
+        self.focus_until = None;
+        let kept = std::mem::take(&mut self.kept_back);
+        for toast in kept {
+            self.toasts.insert(0, toast);
+        }
+        if over {
+            self.notify(
+                ToastKind::Information,
+                "Focus time is over",
+                format!("{} minutes", CalendarState::FOCUS.as_secs() / 60),
+                &[("Dismiss", "dismiss")],
+            );
+        }
+        self.refresh_calendar();
+        self.sync_toast_surface()
+    }
+
+    /// Once a second: the focus timer counts down, and ends when its time is over. The
+    /// rest of the calendar is put together again by the minute, not here.
+    fn second(&mut self) -> Task<Message> {
+        match self.focus_until {
+            Some(until) if std::time::Instant::now() >= until => self.end_focus(true),
+            Some(_) => {
+                let left = self.focus_left();
+                if let (None, Some(calendar)) = (&self.fixture, &mut self.calendar) {
+                    calendar.count(left);
+                }
+                Task::none()
+            }
             None => Task::none(),
         }
     }
@@ -963,27 +1198,35 @@ impl Shell {
         )
     }
 
-    /// Shows a notification of the shell's own, the newest first.
+    /// Shows a notification of the shell's own, the newest first. While the focus timer
+    /// runs it is kept back and shown when the timer ends.
     fn notify(&mut self, kind: ToastKind, title: &str, detail: String, actions: &[(&str, &str)]) -> u32 {
+        /// No more are kept back than anyone would read afterwards.
+        const KEPT_BACK: usize = 20;
         let id = self.next_toast;
         self.next_toast += 1;
-        self.toasts.insert(
-            0,
-            Toast {
-                id,
-                kind,
-                title: title.to_owned(),
-                detail,
-                age: "now".to_owned(),
-                actions: actions
-                    .iter()
-                    .map(|(label, key)| ToastAction {
-                        label: (*label).to_owned(),
-                        key: (*key).to_owned(),
-                    })
-                    .collect(),
-            },
-        );
+        let toast = Toast {
+            id,
+            kind,
+            title: title.to_owned(),
+            detail,
+            age: "now".to_owned(),
+            actions: actions
+                .iter()
+                .map(|(label, key)| ToastAction {
+                    label: (*label).to_owned(),
+                    key: (*key).to_owned(),
+                })
+                .collect(),
+        };
+        if self.focus_until.is_some() {
+            if self.kept_back.len() >= KEPT_BACK {
+                self.kept_back.remove(0);
+            }
+            self.kept_back.push(toast);
+        } else {
+            self.toasts.insert(0, toast);
+        }
         id
     }
 
@@ -1084,6 +1327,12 @@ impl Shell {
                 Some(state) => sheet::view(state),
                 None => space().into(),
             }
+        } else if Some(id) == self.calendar_surface {
+            let (position, reserved) = (self.appearance.taskbar_position, self.taskbar_reserved());
+            match &self.calendar {
+                Some(state) => responsive(move |size| calendar::view(state, size, position, reserved)).into(),
+                None => space().into(),
+            }
         } else if Some(id) == self.switcher_surface {
             overlay::switcher(self)
         } else if Some(id) == self.toast_surface {
@@ -1164,6 +1413,16 @@ impl Shell {
         self.sheet.as_ref().filter(|_| self.sheet_surface.is_some())
     }
 
+    /// The calendar above the clock, while it is on the screen.
+    pub fn calendar_state(&self) -> Option<&CalendarState> {
+        self.calendar.as_ref().filter(|_| self.calendar_surface.is_some())
+    }
+
+    /// How many notifications the focus timer keeps back.
+    pub fn kept_back(&self) -> usize {
+        self.kept_back.len()
+    }
+
     /// The titles of the notifications that are shown, the newest first.
     pub fn toast_titles(&self) -> Vec<&str> {
         self.toasts.iter().map(|toast| toast.title.as_str()).collect()
@@ -1190,6 +1449,7 @@ impl Shell {
                 &self.appearance,
                 self.amity,
             );
+            self.bar.calendar_open = self.calendar_surface.is_some();
         }
     }
 
@@ -1409,7 +1669,7 @@ impl Shell {
             return Task::none();
         }
         // One of the shell's dialogs at a time has the keyboard.
-        let close_offline = Task::batch([self.close_offline(), self.close_sheet()]);
+        let close_offline = Task::batch([self.close_offline(), self.close_sheet(), self.close_calendar()]);
         // Rescan on every open, so newly installed applications appear.
         self.catalogue = amity_apps::installed_applications();
         self.launch_error = None;
@@ -1635,7 +1895,12 @@ impl Shell {
             return Task::none();
         }
         // One dialog at a time has the keyboard.
-        let close_launcher = Task::batch([self.close_launcher(), self.close_offline(), self.close_sheet()]);
+        let close_launcher = Task::batch([
+            self.close_launcher(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+        ]);
         if self.power.is_none() {
             let user = std::env::var("USER").unwrap_or_default();
             let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
@@ -1797,7 +2062,25 @@ impl Shell {
         }
     }
 
+    /// The surface that has the keyboard: the one dialog that is open. No other surface
+    /// of the shell takes the keyboard.
+    fn keyboard_surface(&self) -> Option<window::Id> {
+        self.power_surface
+            .or(self.sheet_surface)
+            .or(self.calendar_surface)
+            .or(self.offline_surface)
+            .or(self.launcher)
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // A key belongs to the dialog that has the keyboard, whatever surface it is said
+        // to come from: the toolkit names the surface that was made last, and a
+        // notification that appears while a dialog is open is a newer one, although it
+        // never has the keyboard.
+        let message = match message {
+            Message::Key(id, key) => Message::Key(self.keyboard_surface().unwrap_or(id), key),
+            other => other,
+        };
         match message {
             Message::Channel(channel::Event::Message(message)) => match message {
                 CompositorMessage::Hello { protocol } => {
@@ -1847,20 +2130,27 @@ impl Shell {
             Message::Tick => {
                 self.now = Local::now();
                 self.refresh_taskbar();
+                // The clocks of the calendar, and at midnight its day.
+                if self.calendar.is_some() && self.fixture.is_none() {
+                    self.read_places();
+                }
+                self.refresh_calendar();
                 Task::none()
             }
             Message::SettingsTick => {
                 if self.fixture.is_some() {
                     return Task::none();
                 }
+                // This tick comes once a second: the focus timer counts by it.
+                let focus = self.second();
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
-                    return Task::none();
+                    return focus;
                 }
                 self.appearance_stamp = stamp;
                 self.appearance = Appearance::load();
-                self.apply_appearance()
+                Task::batch([focus, self.apply_appearance()])
             }
             Message::RevealTaskbar => {
                 if !self.taskbar_hidden {
@@ -1910,6 +2200,12 @@ impl Shell {
                 if Some(id) == self.sheet_surface {
                     self.sheet_surface = None;
                     self.sheet = None;
+                }
+                if Some(id) == self.calendar_surface {
+                    self.calendar_surface = None;
+                    self.calendar = None;
+                    self.calendar_glass = None;
+                    self.bar.calendar_open = false;
                 }
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
@@ -2106,6 +2402,9 @@ impl Shell {
                         while self.answers.len() > ANSWERS_SHOWN {
                             let (oldest, _) = self.answers.remove(0);
                             self.toasts.retain(|toast| toast.id != oldest);
+                            // Also where it is kept back by the focus timer: its answer
+                            // is gone with it.
+                            self.kept_back.retain(|toast| toast.id != oldest);
                         }
                         let toasts = self.sync_toast_surface();
                         Task::batch([toasts, self.send_waiting()])
@@ -2198,9 +2497,44 @@ impl Shell {
                 if self.screen != Some(size) {
                     self.screen = Some(size);
                     self.sync_offline_glass();
+                    self.sync_calendar_glass();
                 }
                 Task::none()
             }
+            Message::ToggleCalendar => {
+                // A design fixture keeps the calendar of its reference.
+                if self.fixture.is_some() {
+                    Task::none()
+                } else if self.calendar_surface.is_some() {
+                    self.close_calendar()
+                } else {
+                    self.open_calendar()
+                }
+            }
+            Message::CloseCalendar => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                self.close_calendar()
+            }
+            Message::CalendarMonth(by) => {
+                if self.fixture.is_none() && self.calendar.is_some() {
+                    let (year, month) = self.calendar_month;
+                    self.calendar_month = crate::calendar::month_after(year, month, by.clamp(-1, 1));
+                    self.refresh_calendar();
+                }
+                Task::none()
+            }
+            Message::CalendarsRead(reading, read) => {
+                if reading == self.calendars_read {
+                    if let Some(read) = read {
+                        self.calendars = read;
+                        self.refresh_calendar();
+                    }
+                }
+                Task::none()
+            }
+            Message::FocusToggle => self.toggle_focus(),
             Message::FilesFound(number, files) => {
                 if number == self.prompt.search && self.prompt.mode == LauncherMode::Search {
                     self.prompt.files = files;
@@ -2252,6 +2586,13 @@ impl Shell {
             }
             Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseSheet),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.calendar_surface => match key {
+                Key::Named(Named::Escape) => self.close_calendar(),
+                // The arrows go through the months.
+                Key::Named(Named::ArrowLeft) => self.update(Message::CalendarMonth(-1)),
+                Key::Named(Named::ArrowRight) => self.update(Message::CalendarMonth(1)),
                 _ => Task::none(),
             },
             Message::Key(id, key) if Some(id) == self.offline_surface => match key {
@@ -2752,5 +3093,149 @@ mod tests {
         assert!(margin.2 <= -64 && zone == 0);
         let (anchor, margin, _) = taskbar_placement(TaskbarPosition::Top, false);
         assert!(anchor.contains(Anchor::Top) && margin.0 == 12 && margin.2 == 0);
+    }
+
+    #[test]
+    fn the_calendar_opens_above_the_clock_and_goes_through_the_months() {
+        let mut shell = session();
+        let _ = shell.update(Message::ToggleCalendar);
+        assert!(shell.calendar_state().is_some() && shell.taskbar().calendar_open);
+        let today = shell.now.date_naive();
+        let state = shell.calendar_state().unwrap().clone();
+        assert_eq!(state.today, Some(chrono::Datelike::day(&today)));
+        assert_eq!(state.weekday, today.format("%A").to_string());
+        assert_eq!(
+            state.month,
+            crate::calendar::month_name(chrono::Datelike::month(&today))
+        );
+        assert_eq!((state.focus.as_str(), state.focusing), ("25:00", false));
+
+        // A year on: another year is said with the month, and today is not in it.
+        for _ in 0..12 {
+            let _ = shell.update(Message::CalendarMonth(1));
+        }
+        let later = shell.calendar_state().unwrap();
+        assert_eq!(later.today, None);
+        assert!(later
+            .month
+            .ends_with(&(chrono::Datelike::year(&today) + 1).to_string()));
+        // What an earlier reading of the calendars brings is not taken; the latest is.
+        let found = crate::calendar::Calendars {
+            names: vec!["work".to_owned()],
+            events: Vec::new(),
+        };
+        let _ = shell.update(Message::CalendarsRead(
+            shell.calendars_read + 5,
+            Some(found.clone()),
+        ));
+        assert!(shell.calendars.names.is_empty());
+        let _ = shell.update(Message::CalendarsRead(shell.calendars_read, Some(found)));
+        assert_eq!(shell.calendars.names, ["work"]);
+
+        // It opens on this month again, and one of the shell's dialogs at a time is open.
+        let _ = shell.update(Message::ToggleCalendar);
+        assert!(shell.calendar_state().is_none() && !shell.taskbar().calendar_open);
+        let _ = shell.update(Message::ToggleCalendar);
+        assert_eq!(
+            shell.calendar_state().unwrap().today,
+            Some(chrono::Datelike::day(&today))
+        );
+        let _ = shell.update(Message::ToggleLauncher);
+        assert!(shell.calendar_state().is_none() && shell.launcher.is_some());
+        let _ = shell.update(Message::ToggleCalendar);
+        assert!(shell.calendar_state().is_some() && shell.launcher.is_none());
+
+        // A key is the open dialog's, also when it is said to come from another surface
+        // (a notification that appeared meanwhile).
+        let elsewhere = window::Id::unique();
+        let _ = shell.update(Message::Key(elsewhere, Key::Named(Named::ArrowRight)));
+        assert_eq!(shell.calendar_state().unwrap().today, None);
+        let _ = shell.update(Message::Key(elsewhere, Key::Named(Named::Escape)));
+        assert!(shell.calendar_state().is_none());
+        // With no dialog open, a key is nobody's.
+        let _ = shell.update(Message::Key(elsewhere, Key::Named(Named::Escape)));
+        assert!(shell.calendar_state().is_none() && shell.launcher.is_none());
+    }
+
+    #[test]
+    fn the_focus_timer_keeps_notifications_back_until_it_ends() {
+        let mut shell = session();
+        let _ = shell.update(Message::ToggleCalendar);
+        let _ = shell.update(Message::FocusToggle);
+        assert!(shell.calendar_state().unwrap().focusing);
+
+        // While it runs, what the shell has to say is kept back.
+        let _ = shell.say_not_started("A terminal", "none is installed".to_owned());
+        let _ = shell.say_not_started("Notes", "no such file".to_owned());
+        assert!(shell.toast_titles().is_empty());
+        assert_eq!(shell.kept_back(), 2);
+        // It counts down by the second, also while the calendar is closed.
+        let _ = shell.update(Message::ToggleCalendar);
+        shell.focus_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(90));
+        let _ = shell.second();
+        assert!(shell.focus_until.is_some());
+        let _ = shell.update(Message::ToggleCalendar);
+        let left = shell.calendar_state().unwrap().focus.clone();
+        assert!(left == "01:30" || left == "01:29", "{left}");
+        // The second changes the timer and nothing else of the open calendar.
+        let before = shell.calendar_state().unwrap().clone();
+        shell.focus_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+        let _ = shell.second();
+        let after = shell.calendar_state().unwrap().clone();
+        assert!(
+            after.focus == "00:30" || after.focus == "00:29",
+            "{}",
+            after.focus
+        );
+        assert_eq!(
+            CalendarState {
+                focus: before.focus.clone(),
+                ..after
+            },
+            before
+        );
+
+        // Of the answers that come while it runs no more are kept than are ever offered.
+        let asked = shell.kept_back();
+        for number in 0..5 {
+            let answered = Asked {
+                request: amityd::Request::new(format!("request {number}")),
+                result: Ok(amityd::Reply {
+                    source: amityd::Source::StandIn,
+                    text: format!("answer {number}"),
+                }),
+            };
+            let _ = shell.update(Message::WaitingSent(Some(answered)));
+        }
+        assert_eq!(shell.kept_back(), asked + ANSWERS_SHOWN);
+        let kept: Vec<u32> = shell.kept_back.iter().map(|toast| toast.id).collect();
+        assert!(shell.answers.iter().all(|(id, _)| kept.contains(id)));
+        shell.kept_back.retain(|toast| toast.title != "Amity answered");
+        shell.answers.clear();
+
+        // Its time is over: it says so, and shows what it kept back, the newest first.
+        shell.focus_until = Some(std::time::Instant::now());
+        let _ = shell.second();
+        assert!(shell.focus_until.is_none());
+        assert_eq!(
+            shell.toast_titles(),
+            [
+                "Focus time is over",
+                "Notes could not be started",
+                "A terminal could not be started"
+            ]
+        );
+        assert_eq!(shell.kept_back(), 0);
+        let state = shell.calendar_state().unwrap();
+        assert_eq!((state.focus.as_str(), state.focusing), ("25:00", false));
+
+        // Stopped by hand, it says nothing itself.
+        let _ = shell.update(Message::FocusToggle);
+        let _ = shell.say_not_started("Notes", "no such file".to_owned());
+        let before = shell.toast_titles().len();
+        let _ = shell.update(Message::FocusToggle);
+        assert!(shell.focus_until.is_none());
+        assert_eq!(shell.toast_titles().len(), before + 1);
+        assert_eq!(shell.toast_titles()[0], "Notes could not be started");
     }
 }

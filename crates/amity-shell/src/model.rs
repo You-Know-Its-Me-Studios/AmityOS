@@ -128,6 +128,8 @@ pub struct Taskbar {
     pub icon_scale: f32,
     /// Amity cannot be reached: the prompt says so instead of asking for a request.
     pub offline: bool,
+    /// The calendar above the clock is open: the clock is drawn as pressed.
+    pub calendar_open: bool,
 }
 
 /// The shortcut sheet (design screenshot 27) while it is open.
@@ -156,6 +158,87 @@ impl SheetState {
     pub fn search(&mut self, query: String) {
         self.shown = amity_config::shortcuts::search(self.groups.clone(), &query);
         self.query = query;
+    }
+}
+
+/// The calendar above the clock (design screenshot 25), while it is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CalendarState {
+    /// Today: "Friday" and "20 November 2026".
+    pub weekday: String,
+    pub date: String,
+    /// The month that is shown: "November", with its year where that is not this year.
+    pub month: String,
+    /// Its days in weeks that begin on Monday.
+    pub weeks: [[Option<u32>; 7]; 6],
+    /// Today's day, if it is in the month that is shown.
+    pub today: Option<u32>,
+    /// The days of the month that have an event.
+    pub marked: std::collections::BTreeSet<u32>,
+    /// Today's events and the next ones.
+    pub events: Vec<crate::calendar::Listed>,
+    /// The clocks of other places: the city and its time, "--:--" where the system does
+    /// not know the place.
+    pub clocks: Vec<(String, String)>,
+    /// What is left of the focus timer, or its whole length while it does not run:
+    /// "25:00".
+    pub focus: String,
+    pub focusing: bool,
+}
+
+impl CalendarState {
+    /// How long the focus timer runs.
+    pub const FOCUS: std::time::Duration = std::time::Duration::from_secs(25 * 60);
+
+    /// The calendar at `now` (the user's own clock; `moment` is the same in seconds
+    /// since 1970, which a clock's time alone does not say in the hour it has twice) for
+    /// the month `shown`, with the user's calendars and the places whose clocks are
+    /// shown. `left` is what is left of the focus timer while it runs.
+    pub fn of(
+        now: chrono::NaiveDateTime,
+        moment: i64,
+        shown: (i32, u32),
+        calendars: &crate::calendar::Calendars,
+        places: &[amity_config::Place],
+        clocks: &dyn crate::calendar::Clocks,
+        left: Option<std::time::Duration>,
+    ) -> CalendarState {
+        use chrono::Datelike;
+        let today = now.date();
+        let (year, month) = shown;
+        let name = crate::calendar::month_name(month);
+        CalendarState {
+            weekday: today.format("%A").to_string(),
+            date: today.format("%-d %B %Y").to_string(),
+            month: if year == today.year() {
+                name.to_owned()
+            } else {
+                format!("{name} {year}")
+            },
+            weeks: crate::calendar::month_grid(year, month),
+            today: ((year, month) == (today.year(), today.month())).then_some(today.day()),
+            marked: crate::calendar::marked_days(calendars, year, month, clocks),
+            events: crate::calendar::listed(calendars, now, clocks),
+            clocks: places
+                .iter()
+                .filter(|place| !place.city.trim().is_empty())
+                .take(amity_config::WorldClocks::SHOWN)
+                .map(|place| {
+                    let city: String = place.city.trim().chars().take(24).collect();
+                    let time = crate::calendar::time_at(&place.zone, moment, clocks);
+                    (city, time.unwrap_or_else(|| "--:--".to_owned()))
+                })
+                .collect(),
+            focus: crate::calendar::countdown(left.unwrap_or(Self::FOCUS)),
+            focusing: left.is_some(),
+        }
+    }
+
+    /// The focus timer a moment later: `left` is what is left of it while it runs.
+    /// Nothing else of the calendar changes by the second.
+    pub fn count(&mut self, left: Option<std::time::Duration>) {
+        self.focus = crate::calendar::countdown(left.unwrap_or(Self::FOCUS));
+        self.focusing = left.is_some();
     }
 }
 

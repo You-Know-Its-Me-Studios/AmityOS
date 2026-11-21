@@ -6,6 +6,7 @@
 //! Behaviour reference: docs/specs/shell-behaviour.md. Look: docs/design/system.md.
 
 mod app;
+mod calendar;
 mod channel;
 mod debug;
 mod fixture;

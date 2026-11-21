@@ -15,6 +15,9 @@ amity-ipc = { path = "../amity-ipc" }
 amityd = { path = "../amityd" }
 amity-ui = { path = "../amity-ui", features = ["iced"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Reads the system's time zone files (/usr/share/zoneinfo): the clocks of other places and
+# calendar events written on another place's clock follow the system's tzdata package.
+tz-rs = { version = "0.7", default-features = false, features = ["std"] }
 # GPU rendering through wgpu (owner decision, Phase 4). On machines without a
 # GPU, and in the test VM, wgpu runs on Mesa's software Vulkan driver.
 # "web-colors": blend in sRGB space, as the design references were composed.

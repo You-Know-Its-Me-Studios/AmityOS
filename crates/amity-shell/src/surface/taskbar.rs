@@ -333,7 +333,12 @@ fn workspace<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
 /// lines (screenshot 01); otherwise the date is one line, right-aligned (screenshot 07).
 fn clock<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
     let time = label(bar.time.clone(), typography::CLOCK).color(theme::text());
-    let date = label(bar.date.clone(), typography::MICRO.size(11.0, 13.5)).color(theme::muted());
+    // On the filled button of the open calendar the date is a step lighter (screenshot 25).
+    let date = label(bar.date.clone(), typography::MICRO.size(11.0, 13.5)).color(if bar.calendar_open {
+        theme::body()
+    } else {
+        theme::muted()
+    });
     if bar.sections.workspace {
         column![
             container(time).width(50.5).align_x(Horizontal::Right),
@@ -355,6 +360,42 @@ fn clock<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
             .align_x(Alignment::End)
             .into()
     }
+}
+
+/// The clock as the button that opens the calendar above it (screenshot 25): filled
+/// while the calendar is open. The clock takes the room it took before it was a button:
+/// the button reaches beyond it, 18 at the left and 10 at the right, and is 48 high.
+///
+/// While the calendar is open the clock's text stands 4 further left, in the middle of
+/// the button: screenshot 25 has it there, and 07 and 15, where nothing is open, 4
+/// further right.
+fn clock_button<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
+    let open = bar.calendar_open;
+    let text = if open {
+        amity_ui::text::shifted(clock(bar), -4.0, 0.0)
+    } else {
+        clock(bar)
+    };
+    pressable(text)
+        .height(48)
+        .align_y(Vertical::Center)
+        .outset(Padding {
+            left: 18.0,
+            right: 10.0,
+            ..Padding::ZERO
+        })
+        .on_press(Message::ToggleCalendar)
+        .style(move |status| {
+            if open {
+                // The accent at 29 %: over the bar's glass that is the reference's fill.
+                Appearance::filled(theme::tinted(theme::accent().color(), 29), 12.0)
+            } else if status.hovered || status.pressed {
+                Appearance::filled(theme::tinted(amity_ui::tokens::text::TEXT, 6), 12.0)
+            } else {
+                Appearance::clear(12.0)
+            }
+        })
+        .into()
 }
 
 pub fn view(bar: &Taskbar) -> Element<'_, Message> {
@@ -397,7 +438,7 @@ pub fn view(bar: &Taskbar) -> Element<'_, Message> {
             .push(workspace(bar))
             .push(space().width(27.5));
     }
-    right = right.push(clock(bar));
+    right = right.push(clock_button(bar));
 
     let right_inset = if sections.workspace { 22.5 } else { 21.0 };
     // What stands in the prompt's place while Amity cannot be reached.

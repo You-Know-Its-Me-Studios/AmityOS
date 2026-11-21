@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use amity_ui::icon::Art;
 
 use crate::model::{
-    Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, LauncherState, Mark, OfflineDialog, Picture,
-    PowerChoice, PowerDialog, Press, Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction,
-    ToastKind, UnsavedApp, WorkspaceKind,
+    Agent, AgentKind, AmityLink, AppButton, CalendarState, DesktopItem, Dim, LauncherState, Mark,
+    OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project, Sections, SheetState, Status, Taskbar,
+    Toast, ToastAction, ToastKind, UnsavedApp, WorkspaceKind,
 };
 
 pub const FIXTURE_ENV: &str = "AMITY_SHELL_FIXTURE";
@@ -32,6 +32,8 @@ pub struct Fixture {
     pub offline: Option<OfflineDialog>,
     /// The shortcut sheet, open.
     pub sheet: Option<SheetState>,
+    /// The calendar above the clock, open.
+    pub calendar: Option<CalendarState>,
 }
 
 fn app(name: &str, art: Art, mark: Mark) -> AppButton {
@@ -66,6 +68,7 @@ fn taskbar(sections: Sections, time: &str) -> Taskbar {
         date: "Fri 20 Nov".to_owned(),
         icon_scale: 1.0,
         offline: false,
+        calendar_open: false,
     }
 }
 
@@ -122,6 +125,7 @@ fn desktop() -> Fixture {
         launcher: None,
         offline: None,
         sheet: None,
+        calendar: None,
     }
 }
 
@@ -137,6 +141,7 @@ fn behind_a_window(time: &str) -> Fixture {
         launcher: None,
         offline: None,
         sheet: None,
+        calendar: None,
     }
 }
 
@@ -180,6 +185,7 @@ fn launcher() -> Fixture {
         )),
         offline: None,
         sheet: None,
+        calendar: None,
     }
 }
 
@@ -213,6 +219,7 @@ fn amity_offline() -> Fixture {
             trying: false,
         }),
         sheet: None,
+        calendar: None,
     }
 }
 
@@ -235,6 +242,50 @@ fn shortcut_sheet() -> Fixture {
         launcher: None,
         offline: None,
         sheet: Some(sheet),
+        calendar: None,
+    }
+}
+
+/// Screenshot 25: the calendar above the clock on the bare desktop, at 23:49 on Friday
+/// the 20th of November 2026, with the events and clocks of the reference.
+fn calendar_popover() -> Fixture {
+    let listed = |title: &str, when: &str, calendar: usize| crate::calendar::Listed {
+        title: title.to_owned(),
+        when: when.to_owned(),
+        calendar,
+    };
+    let clock = |city: &str, time: &str| (city.to_owned(), time.to_owned());
+    let mut bar = taskbar(Sections::REDUCED, "23:49");
+    bar.calendar_open = true;
+    Fixture {
+        taskbar: bar,
+        desktop: Vec::new(),
+        toasts: Vec::new(),
+        dim: Dim::None,
+        power: None,
+        launcher: None,
+        offline: None,
+        sheet: None,
+        calendar: Some(CalendarState {
+            weekday: "Friday".to_owned(),
+            date: "20 November 2026".to_owned(),
+            month: "November".to_owned(),
+            weeks: crate::calendar::month_grid(2026, 11),
+            today: Some(20),
+            marked: [12, 18, 21, 25].into_iter().collect(),
+            events: vec![
+                listed("Sprint review", "10:00 – 10:45 · amity-web", 0),
+                listed("Playtest skyline", "15:30 – 16:30 · build 0.4", 1),
+                listed("Design handoff: tidy-mobile", "Tomorrow 11:00", 2),
+            ],
+            clocks: vec![
+                clock("San Francisco", "15:49"),
+                clock("New York", "18:49"),
+                clock("Tokyo", "08:49"),
+            ],
+            focus: "25:00".to_owned(),
+            focusing: false,
+        }),
     }
 }
 
@@ -264,6 +315,7 @@ fn power_dialog() -> Fixture {
         launcher: None,
         offline: None,
         sheet: None,
+        calendar: None,
     }
 }
 
@@ -274,6 +326,7 @@ pub fn load(name: &str) -> Option<Fixture> {
         "02" => launcher(),
         "14" => power_dialog(),
         "15" => amity_offline(),
+        "25" => calendar_popover(),
         "27" => shortcut_sheet(),
         "07" => behind_a_window("23:20"),
         "08" => behind_a_window("23:24"),
