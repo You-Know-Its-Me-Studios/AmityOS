@@ -214,6 +214,10 @@ pub fn git_identity(home: &Path) -> (String, String) {
 /// Stores the Git identity. An empty value removes the setting.
 pub fn set_git_identity(home: &Path, name: &str, email: &str) -> Result<(), String> {
     for (key, value) in [("user.name", name.trim()), ("user.email", email.trim())] {
+        // Git would read a value that starts with a dash as one of its options.
+        if value.starts_with('-') {
+            return Err("A name or address cannot start with a dash.".to_owned());
+        }
         let mut command = Command::new("git");
         command.env("HOME", home).args(["config", "--global"]);
         if value.is_empty() {
@@ -409,6 +413,13 @@ mod tests {
         assert!(fs::read_to_string(home.join(".gitconfig"))
             .unwrap()
             .contains("Ada Lovelace"));
+        // What Git would take for an option is refused, and changes nothing.
+        assert!(set_git_identity(&home, "--unset-all", "ada@example.org").is_err());
+        assert!(set_git_identity(&home, "Ada Lovelace", "-c core.editor=x").is_err());
+        assert_eq!(
+            git_identity(&home),
+            ("Ada Lovelace".to_owned(), "ada@example.org".to_owned())
+        );
         // An emptied field removes the setting; removing it twice is not an error.
         set_git_identity(&home, "Ada Lovelace", "").unwrap();
         set_git_identity(&home, "Ada Lovelace", "").unwrap();
