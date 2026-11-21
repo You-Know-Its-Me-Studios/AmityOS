@@ -14,7 +14,7 @@ use amity_ui::{
 use iced::{
     alignment::Vertical,
     mouse,
-    widget::{canvas, column, container, row, scrollable, space, text_input},
+    widget::{canvas, column, container, row, space, text_input},
     Alignment, Element, Length, Padding, Point, Rectangle, Renderer, Task, Theme,
 };
 
@@ -316,7 +316,7 @@ fn licenses<'a>() -> Element<'a, Message> {
         ]
         .align_y(Alignment::Center),
         space().height(20),
-        card(scrollable(
+        card(amity_ui::scroll::scroll(
             container(label(LICENSES, typography::CODE.size(12.0, 18.0)).color(theme::body())).padding(18)
         ))
         .width(Length::Fill)

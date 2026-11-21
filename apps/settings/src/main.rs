@@ -17,7 +17,7 @@ use amity_ui::{
     window::{self, Controls, WindowAction},
 };
 use iced::{
-    widget::{column, container, row, scrollable, space, Column},
+    widget::{column, container, row, space, Column},
     Background, Border, Element, Length, Padding, Task,
 };
 
@@ -40,6 +40,7 @@ fn main() -> iced::Result {
         Settings::view,
     )
     .title("Settings")
+    .subscription(Settings::subscription)
     .theme(|_: &Settings| iced::Theme::Dark)
     .style(|_, _| window::style())
     .default_font(amity_ui::text::font(typography::BODY))
@@ -49,6 +50,9 @@ fn main() -> iced::Result {
     }
     application.run()
 }
+
+/// Names a file that Settings writes what it shows to (tests only).
+const STATE_FILE_ENV: &str = "AMITY_SETTINGS_STATE_FILE";
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -60,6 +64,7 @@ pub enum Message {
     About(pages::about::Message),
     Storage(pages::storage::Message),
     Developer(pages::developer::Message),
+    Keyboard(pages::keyboard::Message),
 }
 
 struct Settings {
@@ -70,6 +75,33 @@ struct Settings {
     about: pages::about::Model,
     storage: pages::storage::Model,
     developer: pages::developer::Model,
+    keyboard: pages::keyboard::Model,
+}
+
+/// What the window tells the Keyboard page while that waits for the new keys of a
+/// shortcut: every key press, taken by a widget or not, and the loss of the keyboard.
+fn recorded(event: iced::Event, _status: iced::event::Status, _window: iced::window::Id) -> Option<Message> {
+    use pages::keyboard::Message as Keyboard;
+    match event {
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key,
+            modified_key,
+            physical_key,
+            location,
+            modifiers,
+            ..
+        }) => Some(Message::Keyboard(Keyboard::Key(pages::keyboard::Pressed {
+            key,
+            typed: modified_key,
+            place: physical_key,
+            number_pad: location == iced::keyboard::Location::Numpad,
+            modifiers,
+        }))),
+        iced::Event::Window(iced::window::Event::Unfocused) => {
+            Some(Message::Keyboard(Keyboard::StopRecording))
+        }
+        _ => None,
+    }
 }
 
 impl Settings {
@@ -82,9 +114,43 @@ impl Settings {
             about: pages::about::Model::load(fixture),
             storage: pages::storage::Model::load(fixture),
             developer: pages::developer::Model::load(fixture),
+            keyboard: pages::keyboard::Model::load(fixture),
         };
         let entered = settings.entered(page);
+        settings.write_state();
         (settings, entered)
+    }
+
+    /// For the tests that press and type at Settings: what the window shows of itself is
+    /// written to the file `AMITY_SETTINGS_STATE_FILE` names, after every change.
+    fn write_state(&self) {
+        let Some(path) = std::env::var_os(STATE_FILE_ENV).filter(|path| !path.is_empty()) else {
+            return;
+        };
+        let state = serde_json::json!({
+            "page": self.page.name(),
+            "keyboard": self.keyboard.state(),
+        });
+        // In one step, so that a reader never sees half of it.
+        let path = std::path::PathBuf::from(path);
+        let temporary = path.with_extension("tmp");
+        if std::fs::write(&temporary, state.to_string()).is_ok() {
+            let _ = std::fs::rename(&temporary, &path);
+        }
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        self.write_state();
+        task
+    }
+
+    fn subscription(&self) -> iced::Subscription<Message> {
+        if self.page == Page::Keyboard && self.keyboard.is_recording() {
+            iced::event::listen_with(recorded)
+        } else {
+            iced::Subscription::none()
+        }
     }
 
     /// What a page does when it comes into view.
@@ -96,12 +162,27 @@ impl Settings {
         }
     }
 
-    fn update(&mut self, message: Message) -> Task<Message> {
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Window(action) => return window::perform(action),
+            Message::Window(action) => {
+                // A shortcut that waits for keys waits no more when the window goes: the
+                // system's shortcuts are on again at once, not when the wait runs out.
+                if matches!(action, WindowAction::Close) {
+                    let _ = self.keyboard.update(pages::keyboard::Message::StopRecording);
+                }
+                return window::perform(action);
+            }
             Message::Go(page) => {
+                // A shortcut that waited for keys on the page that is left waits no more.
+                let left = if self.page == Page::Keyboard && page != Page::Keyboard {
+                    self.keyboard
+                        .update(pages::keyboard::Message::StopRecording)
+                        .map(Message::Keyboard)
+                } else {
+                    Task::none()
+                };
                 self.page = page;
-                return self.entered(page);
+                return Task::batch([left, self.entered(page)]);
             }
             Message::Search(text) => self.search = text,
             Message::Amity(message) => self.amity.update(message),
@@ -109,6 +190,7 @@ impl Settings {
             Message::About(message) => return self.about.update(message).map(Message::About),
             Message::Storage(message) => return self.storage.update(message).map(Message::Storage),
             Message::Developer(message) => return self.developer.update(message).map(Message::Developer),
+            Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
     }
@@ -167,12 +249,16 @@ impl Settings {
             Page::About => pages::about::view(&self.about).map(Message::About),
             Page::Storage => pages::storage::view(&self.storage).map(Message::Storage),
             Page::Developer => pages::developer::view(&self.developer).map(Message::Developer),
+            Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
             other => pages::placeholder(other),
         };
-        let content = scrollable(container(page).width(Length::Fill).padding(Padding {
+        // 18 below a page's last card: with that the Keyboard page ends at the window's
+        // lower edge, as in its reference (33). A longer page scrolls; nothing is drawn at
+        // the window's edge until the pointer is over the page (`amity_ui::scroll`).
+        let content = amity_ui::scroll::scroll(container(page).width(Length::Fill).padding(Padding {
             top: 32.0,
             right: 40.0,
-            bottom: 28.0,
+            bottom: 18.0,
             left: 40.0,
         }))
         .height(Length::Fill);

@@ -118,6 +118,15 @@ PY
     type_text() { request "/type?$1" >/dev/null; }
     click() { request "/click?$1" >/dev/null; }
     mark() { cat "$marks/$1" 2>/dev/null; }
+    # escape_from NAMESPACE EXPRESSION: presses Escape once the shell's surface of that
+    # name has the keyboard, and waits for what is then to be true. A key pressed before
+    # a surface has the keyboard goes to what had it before.
+    escape_from() {
+        shows "comp[\"keyboard_focus\"] == \"layer:$1\"" >/dev/null
+        sleep 0.3
+        key Escape
+        shows "$2"
+    }
     # Opens the launcher and waits until it is on the screen with its projects: a press
     # before that would go to what is behind it.
     open_launcher() {
@@ -311,8 +320,7 @@ PY
     check "opening the launcher takes the sheet's place" shows 'sheet is None and launcher is not None'
     key super+slash
     check "and the sheet takes the launcher's" shows 'launcher is None and sheet is not None'
-    key Escape
-    check "Escape closes the sheet" shows 'sheet is None'
+    check "Escape closes the sheet" escape_from amity-shortcuts 'sheet is None'
     rm -f "$marks/settings" "$marks/terminal"
     key super+i
     sleep 1
@@ -344,12 +352,57 @@ EOF
     key ctrl+shift+slash
     check "the sheet opens on its new keys and shows the changed ones" \
         shows 'sheet and sheet["keys"][sheet["rows"].index("Ask Amity")] == "Super G" and sheet["keys"][sheet["rows"].index("Shortcut sheet")] == "Ctrl Shift /"'
-    key Escape
-    shows 'sheet is None' >/dev/null
+    escape_from amity-shortcuts 'sheet is None' >/dev/null
     rm -f "$runtime/config/shortcuts.json"
     sleep 1.5
     key super+space
     check "without the file the shortcuts have their own keys again" shows 'launcher is not None'
+    escape_from amity-launcher 'launcher is None' >/dev/null
+
+    # --- while Settings waits for the new keys of a shortcut, the shortcuts are off
+    echo "{ \"paused_until\": $(( $(date +%s) + 4 )) }" >"$runtime/config/shortcuts.json"
+    sleep 0.5
+    key super+space
+    sleep 1
+    check "shortcuts that are paused do nothing" shows 'launcher is None'
+    sleep 4
+    key super+space
+    check "the pause ends by itself" shows 'launcher is not None'
+    escape_from amity-launcher 'launcher is None' >/dev/null
+    rm -f "$runtime/config/shortcuts.json"
+
+    # --- the keyboard's layout (Settings > Keyboard & shortcuts writes this file)
+    echo '{ "layout": "de" }' >"$runtime/config/keyboard.json"
+    sleep 0.5
+    key super+space
+    shows 'launcher and comp["keyboard_focus"] == "layer:amity-launcher"' >/dev/null
+    sleep 0.5
+    # The key that types "y" on a US keyboard types "z" on a German one.
+    type_text y
+    check "the chosen layout is the keyboard's from the next key on" shows 'launcher["query"] == "z"'
+    key super+shift+space
+    type_text y
+    check "Super+Shift+Space switches to the common layout" shows 'launcher["query"] == "zy"'
+    # Another repeat rate for the same layouts: the keyboard stays on the layout the user
+    # switched to (a new keymap would put it back on the first).
+    echo '{ "layout": "de", "repeat_rate": 20 }' >"$runtime/config/keyboard.json"
+    sleep 0.5
+    type_text y
+    check "a change of the repeat alone keeps the layout that was switched to" \
+        shows 'launcher["query"] == "zyy" and comp["keyboard"]["repeat_rate"] == 20'
+    key super+shift+space
+    type_text y
+    check "and Super+Shift+Space goes back" shows 'launcher["query"] == "zyyz"'
+    key Escape
+    shows 'launcher is None' >/dev/null
+    rm -f "$runtime/config/keyboard.json"
+    sleep 0.5
+    key super+space
+    # Typed before the launcher's field has the keyboard, the key would go nowhere.
+    shows 'launcher and comp["keyboard_focus"] == "layer:amity-launcher"' >/dev/null
+    sleep 0.5
+    type_text y
+    check "without the file the keyboard is the usual one" shows 'launcher["query"] == "y"'
     key Escape
     shows 'launcher is None' >/dev/null
 
