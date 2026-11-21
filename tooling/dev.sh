@@ -77,6 +77,10 @@ enter() {
 main() {
     require_root_on_f
     mount_work
+    # What a command wrote is on the disk when the command ends. WSL ends an idle instance
+    # a few seconds later, and an instance that still has gigabytes to write keeps the work
+    # filesystem mounted while the next command starts a new instance (see mount_work).
+    trap 'sync -f "$WORK" 2>/dev/null || true' EXIT
     command=${1:-}
     [ -n "$command" ] || { echo "usage: dev.sh setup | cargo ARGS... | run CMD ARGS... | export PROFILE | stage | metadata"; exit 2; }
     shift
