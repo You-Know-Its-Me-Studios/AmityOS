@@ -431,6 +431,50 @@ impl Keyboard {
     }
 }
 
+/// A place whose time the calendar above the clock shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Place {
+    /// What the clock is called: "San Francisco".
+    pub city: String,
+    /// The place's name in the system's list of time zones: `America/Los_Angeles`.
+    pub zone: String,
+}
+
+/// The clocks of other places in the calendar above the clock (design screenshot 25).
+/// No page of Settings changes them yet: the file can be written by hand.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldClocks {
+    pub places: Vec<Place>,
+}
+
+impl Default for WorldClocks {
+    /// The three of screenshot 25.
+    fn default() -> Self {
+        let place = |city: &str, zone: &str| Place {
+            city: city.to_owned(),
+            zone: zone.to_owned(),
+        };
+        WorldClocks {
+            places: vec![
+                place("San Francisco", "America/Los_Angeles"),
+                place("New York", "America/New_York"),
+                place("Tokyo", "Asia/Tokyo"),
+            ],
+        }
+    }
+}
+
+impl Settings for WorldClocks {
+    const NAME: &'static str = "clocks";
+}
+
+impl WorldClocks {
+    /// How many clocks the calendar has room for.
+    pub const SHOWN: usize = 3;
+}
+
 /// Settings > Storage (design screenshot 35).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
