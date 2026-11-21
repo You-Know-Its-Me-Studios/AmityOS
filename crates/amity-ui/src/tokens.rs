@@ -231,8 +231,8 @@ pub mod tint {
     pub const SELECTION_STRONG: u8 = 30;
     /// Fill of a card through which Amity reports or offers something.
     pub const CARD_FILL: u8 = 10;
-    /// Border of the same cards.
-    pub const CARD_BORDER: u8 = 40;
+    /// Border of the same cards (of the soft accent).
+    pub const CARD_BORDER: u8 = 26;
     pub const WARNING_FILL: u8 = 8;
     pub const WARNING_BORDER: u8 = 45;
     pub const DANGER_FILL: u8 = 14;

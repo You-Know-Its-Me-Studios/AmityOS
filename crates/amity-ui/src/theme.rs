@@ -140,8 +140,10 @@ pub fn selection_strong() -> Color {
 pub fn accent_card_fill() -> Color {
     tinted(accent().color(), tint::CARD_FILL)
 }
+/// The border of a card through which Amity speaks: the soft accent at 26 %
+/// (measured on screenshots 23 and 38).
 pub fn accent_card_border() -> Color {
-    tinted(accent().color(), tint::CARD_BORDER)
+    tinted(accent().soft(), tint::CARD_BORDER)
 }
 pub fn focus_halo() -> Color {
     tinted(accent().color(), tint::FOCUS_HALO)

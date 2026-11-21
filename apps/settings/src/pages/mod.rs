@@ -1,5 +1,6 @@
 //! The pages of Settings.
 
+pub mod about;
 pub mod amity;
 pub mod appearance;
 

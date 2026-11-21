@@ -5,6 +5,7 @@
 //! content of design reference NN instead of the system's state (verification only).
 
 mod pages;
+mod system;
 
 use amity_ui::{
     icon::{art, emblem, icon, Art, Icon},
@@ -55,6 +56,7 @@ pub enum Message {
     Search(String),
     Amity(pages::amity::Message),
     Appearance(pages::appearance::Message),
+    About(pages::about::Message),
 }
 
 struct Settings {
@@ -62,6 +64,7 @@ struct Settings {
     search: String,
     amity: pages::amity::Model,
     appearance: pages::appearance::Model,
+    about: pages::about::Model,
 }
 
 impl Settings {
@@ -71,6 +74,7 @@ impl Settings {
             search: String::new(),
             amity: pages::amity::Model::load(fixture),
             appearance: pages::appearance::Model::load(fixture),
+            about: pages::about::Model::load(fixture),
         }
     }
 
@@ -81,6 +85,7 @@ impl Settings {
             Message::Search(text) => self.search = text,
             Message::Amity(message) => self.amity.update(message),
             Message::Appearance(message) => self.appearance.update(message),
+            Message::About(message) => return self.about.update(message).map(Message::About),
         }
         Task::none()
     }
@@ -135,6 +140,7 @@ impl Settings {
         let page: Element<'_, Message> = match self.page {
             Page::Amity => pages::amity::view(&self.amity).map(Message::Amity),
             Page::Appearance => pages::appearance::view(&self.appearance).map(Message::Appearance),
+            Page::About => pages::about::view(&self.about).map(Message::About),
             other => pages::placeholder(other),
         };
         let content = scrollable(

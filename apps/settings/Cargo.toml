@@ -11,3 +11,4 @@ publish.workspace = true
 amity-config = { path = "../../crates/amity-config" }
 amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
 iced = { version = "0.14", default-features = false }
+rustix = { version = "1", features = ["fs"] }

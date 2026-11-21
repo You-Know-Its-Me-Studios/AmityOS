@@ -34,8 +34,9 @@ behind it is not built yet.
 | 04 | Shell design language | [04-shell-design-language.jpg](04-shell-design-language.jpg) | 1.0 | 1.76 | `amity-gallery` draws the sheet with the real tokens and components. |
 | 07 | Settings: Amity | [07-settings.jpg](07-settings.jpg) | 1.0 | 2.19 | Window, sidebar, page switching, search of pages. The account and the permission values: fixture only (no Amity service yet); changes are not stored. |
 | 28 | Settings: Appearance | [28-settings-appearance.jpg](28-settings-appearance.jpg) | 1.5 | 1.98 | Every control stores its setting (`~/.config/amityos/appearance.json`) and the shell follows within a second: wallpaper, taskbar position, prompt (checked by `tooling/shell_test.sh`); accent, glass transparency, icon size and auto-hide are applied by the same path but not checked by a test. "Add..." needs the file dialog (screen 21). |
+| 38 | Settings: About AmityOS | [38-settings-about-amityos.jpg](38-settings-about-amityos.jpg) | 1.0 | 1.71 | Version, device name, processor, memory, storage, graphics and kernel are read from the system (seen with this machine's values in a capture; the parsing has unit tests). "Copy system info" puts them on the clipboard and "Licenses" shows the licence ledger (both not exercised by a test). Renaming calls `hostnamectl` (not run: needs a booted system). The Amity Cloud account is fixture only; "Report a problem" has no service behind it and is disabled. The kernel tile shows "Linux [VERSION]" where the reference names a kernel that does not exist (gaps.md 2.3). |
 
-Not yet implemented: 02, 03, 05, 06, 08 to 27, 29 to 38.
+Not yet implemented: 02, 03, 05, 06, 08 to 27, 29 to 37.
 
 ## Known differences
 

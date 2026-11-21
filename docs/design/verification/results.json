@@ -26,5 +26,12 @@
     "mean_difference": 1.979,
     "percent_over_8": 2.01,
     "percent_over_32": 1.4
+  },
+  "38": {
+    "reference": "38 - Settings - About AmityOS.png",
+    "comparison": "38-settings-about-amityos.jpg",
+    "mean_difference": 1.71,
+    "percent_over_8": 1.61,
+    "percent_over_32": 1.04
   }
 }
