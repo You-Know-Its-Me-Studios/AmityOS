@@ -1,0 +1,92 @@
+# Design gaps and conflicts
+
+For the owner's review. Four lists:
+
+1. where the screenshots contradict each other, and which version is followed;
+2. where the screenshots contradict the product brief, and what is followed;
+3. screens and states that are needed but not in the screenshots, designed to fit the
+   system;
+4. changes made for accessibility, and technical limits.
+
+Numbers are screenshot numbers from [inventory.md](inventory.md).
+
+## 1. Screenshots that contradict each other
+
+The rule is to follow the majority. Where the majority would not work as a product, the
+entry says so and is marked **owner decision**.
+
+| # | Subject | What the screenshots show | Followed |
+|---|---|---|---|
+| 1.1 | Taskbar content | Full form in 01 (applications, prompt with key caps, agent state, status icons, workspace button, clock). Workspace-switcher form in 03 (applications, workspace segments, agent state, clock; no prompt). Reduced form in 24 screens (Amity button, prompt, clock; no applications although a window is open). 20 adds two applications to the reduced form. 15 replaces the prompt by an offline notice. | **Owner decision.** The majority is the reduced form, but it has no buttons for open windows, so windows could not be found or restored from it. Recommended: the full form of 01 as the product taskbar; each section can be switched off (28 has a switch for the prompt). The verification captures switch sections to match each screenshot. |
+| 1.2 | Text wrapping in the taskbar | In 01 the placeholder, the agent label and the date each wrap onto two lines. In every other screenshot they are on one line. | One line (majority). When the prompt is too narrow for its placeholder and key caps, the placeholder is shortened with an ellipsis. |
+| 1.3 | Window corner radius | The sheet (04) says 14 for windows. Measured: windows and toasts 16 (07, 01, 17), cards inside windows 14. | 16 for windows, 14 for cards (majority of screens). |
+| 1.4 | Dialog and popup radius | 20 (21), 22 (15, 22, 23, 24), 24 (14). The sheet gives 24 for the launcher only. | 22 for dialogs and popups; 24 for the launcher. |
+| 1.5 | Display type size | The sheet says Display is 32/40. Page titles are 28 (28 to 38), dialog titles 22 (22, 23) or 24 (15), popup titles 18 (24), the boot wordmark and the sheet's own title 40. | One style per use, as measured (system.md section 2). Dialog titles 22. |
+| 1.6 | "Window title" style | The sheet says Inter 600 20/28. Title bars use Inter 500 13 (07, 19). 20/28 appears as a heading inside windows ("Save as", 21). | Title bars 13; 20/28 kept as the heading style. |
+| 1.7 | Section label size | 14 on the sheet, 13 in Settings (28 to 38), 12 in table headers (29) and menus (20). | 13 for section labels, 12 inside tables and menus. |
+| 1.8 | Window top row | Title bar with minimize, maximize, close (07, 19, 03). Tabs with split, minimize, close and no maximize (17). Tabs with close only (18). Toolbar with close only (08). Title, segmented control, close (12). Header with close (16). No controls at all (11). | Each application as its own screenshot shows it. Where a screenshot has no minimize or maximize button the action stays available from the keyboard and the taskbar. 11 (Store) has no way to close with the mouse as drawn; a close button is added at the top right like 16. |
+| 1.9 | Title bar height | 44 (07, 17), 42 (18, 19). | 44. |
+| 1.10 | Glass opacity | 74% on the sheet, 70% as the slider value in 28. | 74% is the default; the slider shows the real value. |
+| 1.11 | Two shortcuts for a terminal | "New terminal: Ctrl `" (27), "Open terminal here: Ctrl `" (20), "Open Terminal: Ctrl Alt T" (33). | Ctrl ` (majority); Ctrl Alt T is kept as a second binding because 33 lists it as editable. |
+| 1.12 | Agent state wording | "Ready / Working / Waiting on you / Stopped" on the sheet; "amity · cloud" (01), "amity · waiting on you" (03), "amity · offline" (15) in the taskbar. | Taskbar label is `amity · <state>` in lower case, with the sheet's four states. "cloud" in 01 is treated as the name of the connection (see 2.1). |
+| 1.13 | Sample values | The connected network has IP 192.168.1.24 and 866 Mbps in 24, 192.168.1.42 and 1.2 Gbps in 31. Clock times differ per screenshot. | Sample data only; each fixture copies its own screenshot. |
+| 1.14 | Wallpaper brightness | Full brightness on the bare desktop and behind popups (01, 20, 24, 25), about 60% behind windows and dialogs (07 to 23). | Followed as shown: the desktop dims while a window or dialog is open. |
+
+## 2. Screenshots that contradict the brief
+
+The brief decides what the system is; the screenshots decide how it looks. Where a
+screenshot states something about the system that the brief rules out, the layout is
+kept and the statement is not. Items marked **owner decision** need a ruling before the
+phase that builds the feature.
+
+| # | Subject | Screenshot | Brief | Followed |
+|---|---|---|---|---|
+| 2.1 | Where Amity runs | "Amity runs in the cloud, so it will be back when you reconnect" (15); "Amity runs on Amity Cloud" (06); "Connected to Amity Cloud, idle" (04); Amity Cloud account, connection tests and plans (07, 31, 34, 38); "cloud" models (11). | Section 4: a local model first; "Nothing leaves the machine unless the user enables a remote provider"; a remote provider is a stub. | **Owner decision.** Recommended: the brief. Layouts stay; "Amity Cloud" becomes the name of the optional remote provider; the offline dialog (15) applies only while a remote provider is selected and says that the local model keeps working. |
+| 2.2 | Amity models | "Amity", "Amity Code", "Amity Vision" with stated abilities (06, 11); "[MODEL NAME]" (07). | "Don't invent or fake Amity model capabilities. Use a placeholder open model and label it as one." | The model lists show the models actually installed, each labelled with its real name and "placeholder open model". The three designed cards are used in fixtures only. |
+| 2.3 | Kernel | "Kernel: Amity kernel (Rust)" (38); "Write verbose kernel messages to /SYSTEM/LOGS" (36). | Linux kernel; no "original kernel" language anywhere. | About shows the running Linux kernel release. The debug-log row describes the kernel log level and the journal. Not used in fixtures either: these two texts are replaced in the captures, and the comparison notes it. |
+| 2.4 | Shell | "Default shell: amsh" (36). | Mainstream Linux base. | The dropdown lists the shells in `/etc/shells`. |
+| 2.5 | Store | "Amity Store" with its own catalogue, "Amity skills", starter kits (11, 22). | Flatpak with Flathub by default, plus .deb for tools that need it. | The Store screen is a front end to Flatpak and the toolchain installers. "Amity skills" and kits have no definition in the brief: **owner decision** before the Store is made functional. |
+| 2.6 | "Amity Code" | A code editor application with a built-in Amity panel (03); the default application for source files (20, 21). | Repository layout has `apps/editor`; VS Code is a required third-party application with an extension. | **Owner decision** before Phase 6: whether Amity Code is VS Code with the AmityOS extension and theme, or a new editor. Phase 4 builds screen 03 as an Amity application window in the design's layout. |
+| 2.7 | Browser | An AmityOS browser with developer tools (18). | Chrome is the required browser; no browser engine is named. | **Owner decision** before the browser is made functional: which engine. Phase 4 builds the window, tabs, toolbar and console panel; the page area is a placeholder. |
+| 2.8 | Hardware features | HDR switch, 144 Hz (30). | Not mentioned. | Shown only when the compositor and display support them; `amity-comp` has no HDR support. |
+
+## 3. Needed but not in the screenshots
+
+Designed from the system's parts. Each is implemented with its nearest screenshot as the
+model and is open to review.
+
+| # | Screen or state | Modelled on |
+|---|---|---|
+| 3.1 | Window switcher (Alt+Tab) | launcher panel (02), choice tiles (14) |
+| 3.2 | Launcher: search results for applications and files ("Tab: Search apps and files", 02) | recent-projects rows (02) |
+| 3.3 | Launcher: no results; nothing typed | 02 |
+| 3.4 | Open dialog (21 shows saving only) | 21 without the file-name row |
+| 3.5 | Lock screen without notifications; wrong password | 05 |
+| 3.6 | First-run setup steps 1 to 3 and 5 to 7 (06 shows step 4) | 06 |
+| 3.7 | Title bar for windows of other applications | 07 |
+| 3.8 | Hover, pressed and disabled states of every control | sheet (04) shows default and focus only |
+| 3.9 | Scroll bars | slider track (28) |
+| 3.10 | Tooltips | menu (20) |
+| 3.11 | Text selection and caret | selection in 19 |
+| 3.12 | Taskbar with more applications than fit; taskbar on a second monitor | 01 |
+| 3.13 | Notification list when empty | 09 |
+| 3.14 | Power dialog without unsaved work; restart, sleep and sign-out selected | 14 |
+| 3.15 | Permission prompt alone (22 shows it beside the install dialog) | 22 |
+| 3.16 | Settings search results; Settings sub-pages behind "Details", "Edit", "Manage" | 07, 29 |
+| 3.17 | Files in list view (grid in 08; a partial list in 20) | 20 |
+| 3.18 | Store pages other than Discover; Monitor tabs other than Overview | 11, 12 |
+| 3.19 | Light theme | not designed; not built |
+| 3.20 | Installer | not designed; Phase 8 |
+| 3.21 | Volume and brightness indicator when keys are pressed | toast (01) |
+| 3.22 | Close button for the Store window | 16 |
+
+## 4. Accessibility changes and technical limits
+
+| # | Subject | Design | Change or limit |
+|---|---|---|---|
+| 4.1 | Text on primary buttons | White on `#8B5CF6` is 4.23:1, below WCAG AA (4.5:1). | Fill `#8456F5` (4.54:1). The other three accent choices fail with white (2.43 to 3.68:1); with them, button text is `#07071A` (5.4:1 or more). |
+| 4.2 | Focus indicator | The sheet shows a 1 px border and a faint 4 px halo. | A 2 px `#C4B5FD` ring (10.4:1 on the window background) plus the halo, shown for keyboard focus. |
+| 4.3 | Edges of fields and switches | Field borders are 1.2:1 and the off switch track 1.6:1 against their background, below the 3:1 that WCAG 1.4.11 asks of interface parts. | Not changed: the brief asks for AA contrast of text. Listed so the owner can decide. |
+| 4.4 | Rounded corners of other applications' windows | 16 px on all four corners. | The compositor rounds the title bar it draws. The lower corners of a third-party window stay square. |
+| 4.5 | Blur behind glass | Shown everywhere glass is used. | Done by the compositor. Under software rendering (the test VM) blur costs CPU time; if it is switched off, glass becomes 92% opaque. |
+| 4.6 | Placeholders in the designs | "[MODEL NAME]", "[USAGE]", "[VERSION]", "[NEW VERSION]", "[PROCESSOR]", "[GRAPHICS]", "[PLAN]", "[NAME]", "[EMAIL]", "[KEY FINGERPRINT]", "[MOCKUP IMAGE]", "[APP SCREENSHOT]". | Fixtures show them as drawn. The running system shows the real value, or nothing where there is none. |

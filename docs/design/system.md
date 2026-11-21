@@ -1,0 +1,370 @@
+# AmityOS design system
+
+Dark theme, version 1. Extracted from the 38 design screenshots listed in
+[inventory.md](inventory.md); the code form is `crates/amity-ui`.
+
+Screenshot 04 ("Shell Design Language") states part of the system in words. Everything
+else here was measured on the full-resolution screenshots (2x, so one logical pixel is two
+image pixels): edges and fills by pixel sampling, corner radii by fitting the corner
+curve, font sizes and weights by rendering the same text with the real font files and
+comparing width, height and ink density. Where the screens and the sheet disagree, the
+value used follows the majority of screens and the disagreement is listed in
+[gaps.md](gaps.md).
+
+Three kinds of values are marked:
+
+- **(sheet)** written on screenshot 04;
+- **(measured)** taken from the screens, with the screenshot numbers;
+- **(inferred)** not visible in a still image (motion, some shadow parameters, states
+  that no screenshot shows). These are design decisions made to fit the system and are
+  open to review.
+
+All sizes are logical pixels at 100% scale.
+
+## 1. Colour
+
+Only a dark theme is shown. No light variant exists in the screenshots, so none is
+defined (see gaps.md).
+
+### 1.1 Surfaces
+
+| Token | Value | Use | Source |
+|---|---|---|---|
+| `ground` | `#07071A` | darkest layer: terminal and code backgrounds, boot screen | sheet |
+| `sunken` | `#0B0A1C` | sidebars, tab rows, the sheet's page background | measured 04, 07, 19 |
+| `surface` | `#0E0D22` | window content, dialogs, dropdown wells | sheet |
+| `raised` | `#131230` | title bars, cards, status bars | sheet |
+| `glass` | `#0E0C22` at 74% | taskbar, launcher, popups, menus, toasts; the compositor blurs what is behind it | sheet |
+
+### 1.2 Text
+
+| Token | Value | Use |
+|---|---|---|
+| `text` | `#F4F2FF` | titles, labels, values (sheet) |
+| `body` | `#C9C6E4` | body text, window control glyphs, unselected segments (sheet) |
+| `muted` | `#A9A6C8` | descriptions, captions, section labels, placeholders (sheet) |
+| `on_accent` | `#FFFFFF` | text on a filled accent button (measured 01, 14) |
+
+### 1.3 Accents
+
+| Token | Value | Use |
+|---|---|---|
+| `violet` | `#8B5CF6` | primary accent: switches, slider fill, selection borders, indicators (sheet) |
+| `violet_action` | `#8456F5` | fill of buttons that carry white text. The sheet's violet gives white text a contrast of 4.23:1; this value gives 4.54:1 (see section 9) |
+| `violet_soft` | `#C4B5FD` | links, code names in text, headings in previews, focus rings (sheet) |
+| `violet_mid` | `#A78BFA` | active taskbar indicator, "working" state, selected-tile outline (measured 01, 04, 28) |
+| `violet_deep` | `#4C1D95` | avatar fill, the user's chat bubble (measured 14, 16) |
+| `blue` | `#60A5FA` | secondary accent in artwork and syntax colours (sheet) |
+| `orchid` | `#F0ABFC` | tertiary accent (sheet) |
+
+The accent is a user setting (screenshot 28) with four choices: violet `#8B5CF6`, blue
+`#3B82F6`, cyan `#06B6D4`, magenta `#D946EF`. Tints, rings and fills below are derived
+from the chosen accent; text on an accent fill is white or `ground`, whichever passes
+4.5:1.
+
+### 1.4 States
+
+| Token | Value | Meaning | Source |
+|---|---|---|---|
+| `success` | `#4ADE80` | ready, connected, passed, level meter | sheet, 32 |
+| `working` | `#A78BFA` with a 4 px ring of the same colour at 30% | agent is working | sheet |
+| `warning` | `#FBBF24` | waiting on the user, unsaved work, permission prompts | sheet, 14, 22 |
+| `danger` | `#F87171` | stopped, offline, errors, destructive actions | sheet, 15, 20 |
+
+### 1.5 Lines and tints
+
+Lines and tints are translucent, so they work on every surface. The alpha values were
+derived from the composite colours in the screens.
+
+| Token | Value | Use | Example composite |
+|---|---|---|---|
+| `hairline` | `text` at 8% | window, card and taskbar borders | `#252440` on raised (07) |
+| `separator` | `text` at 6% | lines between rows, sidebar divider | `#201F3C` on raised (07) |
+| `control_border` | `text` at 16% | secondary buttons, dropdowns, choice tiles | `#323140` on sunken (04) |
+| `field_fill` | `text` at 5% | text fields, segmented control track | `#171627` on sunken (07) |
+| `hover_fill` | `text` at 8% | active taskbar button, key caps, hover (inferred for hover) | `#1D1D37` on glass (01) |
+| `prompt_border` | `violet_soft` at 27% | the taskbar prompt | `#47426A` (01, 07) |
+| `selection` | accent at 20% | selected sidebar row, selected list row | `#241A47` on sunken (07) |
+| `selection_strong` | accent at 30% | active segment, highlighted menu row, tags | `#3F3072` (28), `#2E205A` (20) |
+| `accent_card_fill` | accent at 10% | Amity cards, connected-network card | `#1A1437` (23) |
+| `accent_card_border` | accent at 40% | border of the same cards | `#41356E` (23) |
+| `warning_fill` / `warning_border` | warning at 8% / 45% | warning cards and prompts | `#261E29` / `#785C23` (14) |
+| `danger_fill` | danger at 14% | icon tile of error dialogs | `#2F1B2F` (15) |
+| `track` | `#2A2750` | unfilled part of sliders, meters, usage bars | 28, 32, 35 |
+| `switch_off` | `#3A3760`, knob `#C9C6E4` | switch in the off position | 07 |
+
+### 1.6 Desktop dimming
+
+With a window or a modal dialog open, the wallpaper is shown at about 60% brightness
+(measured: 0.56 to 0.66 of the bare desktop in 07, 15, 17). Popups and menus do not dim
+it (20, 24, 25). Power dialog and shortcut sheet blur it beyond recognition (14, 27).
+
+## 2. Typography
+
+Families, all under the SIL Open Font License 1.1:
+
+| Role | Family | Version shipped |
+|---|---|---|
+| Display | Space Grotesk | 2.0.0 (variable font, weight axis) |
+| Text | Inter | 4.1 (Ubuntu `fonts-inter`) |
+| Code | JetBrains Mono | 2.304 (Ubuntu `fonts-jetbrains-mono`) |
+
+Styles. "Line" is the line height. Sizes and weights are measured unless marked.
+
+| Token | Family | Weight | Size / line | Use | Source |
+|---|---|---|---|---|---|
+| `display_xl` | Space Grotesk | 600 | 40 / 48 | boot wordmark, sheet title | 13, 04 |
+| `display` | Space Grotesk | 600 | 32 / 40 | largest in-app heading | sheet |
+| `page_title` | Space Grotesk | 600 | 28 / 36 | Settings page titles | 28 to 38 |
+| `dialog_title` | Space Grotesk | 600 | 22 / 28 | dialog titles (24 px in 15) | 15, 22, 23 |
+| `popup_title` | Space Grotesk | 600 | 18 / 24 | popup titles ("Wi-Fi") | 24 |
+| `heading` | Inter | 600 | 20 / 28 | headings inside windows ("Save as"); the sheet's "Window title" | sheet, 21 |
+| `subheading` | Inter | 600 | 18 / 24 | user name in the power dialog | 14 |
+| `clock` | Inter | 600 | 16 / 20 | taskbar clock | 01, 07 |
+| `label_strong` | Inter | 600 | 14 / 20 | button labels, toast titles, tile labels | 01, 14 |
+| `label` | Inter | 500 | 14 / 20 | row titles, sidebar items, controls | 28 |
+| `body` | Inter | 400 | 14 / 22 | body text, menu rows, placeholders | sheet, 20 |
+| `small` | Inter | 400 | 13 / 18 | descriptions under row titles | 28 |
+| `window_title` | Inter | 500 | 13 / 18 | title bar text | 07 |
+| `overline` | Inter | 600 | 13 / 16, upper case, +0.05 em | section labels (12 px in table headers, 14 px on the sheet) | 28, 29, 04 |
+| `caption` | Inter | 500 | 12 / 16 | key caps, shortcuts in menus, tags | sheet, 20, 33 |
+| `micro` | Inter | 400 | 11 / 14 | date under the clock, "Workspace" caption | 01, 07 |
+| `code` | JetBrains Mono | 400 | 13 / 22 | terminal, code, paths, versions, addresses | sheet, 17 |
+
+Numbers in tables and meters use the text face; paths, file names, versions, IP
+addresses and commands use the code face (16, 21, 24, 31, 35).
+
+## 3. Spacing
+
+A 4 px grid with 2 px and 6 px for small insets:
+
+`2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40`
+
+| Measurement | Value | Source |
+|---|---|---|
+| Menu padding; separator margins in menus | 6 | 20 |
+| Inset of segments in a segmented control | 3 | 28 |
+| Gap between key caps | 4 | 01 |
+| Gap between taskbar buttons | 4 | 01 |
+| Taskbar inner padding | 10 horizontal, 7 vertical | 01 |
+| Sidebar padding, gap between cards and tiles | 12 | 07, 14 |
+| Taskbar side margin | 16 | 01 |
+| Card row padding (horizontal) | 19 including the border | 07 |
+| Toast and popup margin from the screen edge | 20 | 01 |
+| Dialog padding | 28 | 14, 15 |
+| Page padding in a window | 40 | 07 |
+
+## 4. Shape
+
+| Token | Radius | Use | Source |
+|---|---|---|---|
+| `key` | 6 | key caps, tags, menu rows, checkboxes (4) | sheet; 01, 20 |
+| `control` | 9 | buttons, sidebar rows, segmented controls, dropdowns (8), fields (10) | sheet; 04, 07 |
+| `card` | 14 | cards, tiles, the taskbar prompt and buttons | 04, 07 |
+| `window` | 16 | application windows, toasts | 07, 01 (sheet: 14) |
+| `taskbar` | 20 | the taskbar | sheet; 07 |
+| `overlay` | 22 | dialogs and popups (measured 20 to 24) | 14, 15, 21 to 24 |
+| `launcher` | 24 | the launcher | sheet |
+| `menu` | 10 | context menus | 20 |
+
+Borders are 1 px `hairline` unless stated. A selected tile has a 2 px accent border
+(14, 28, 30).
+
+## 5. Depth
+
+### 5.1 Shadows
+
+Shadows are present but hard to see on the dark wallpaper. They were confirmed by
+comparing the same wallpaper pixels with and without an element next to them (20 and 24
+against 01). The falloff reaches 30 to 40 px and is stronger below the element than
+beside it. The parameters are estimates **(inferred)**:
+
+| Token | Offset y | Blur | Colour | Use |
+|---|---|---|---|---|
+| `shadow_window` | 16 | 48 | black at 45% | application windows |
+| `shadow_overlay` | 20 | 56 | black at 50% | dialogs, popups, menus, launcher |
+| `shadow_toast` | 12 | 32 | black at 40% | toasts, the taskbar |
+
+### 5.2 Blur and translucency
+
+Glass surfaces are `#0E0C22` at 74% over a blurred copy of what is behind them (sheet).
+The taskbar fill changes with the wallpaper under it (01: `#0A0B28` over dark blue,
+`#0E092D` over the purple band), which matches 74%. The blur radius cannot be measured
+from a still; 32 px is used **(inferred)**. The opacity is a user setting, "Glass
+transparency" (28), default 70% in that screenshot against 74% on the sheet; the sheet's
+value is the default.
+
+Where the compositor cannot blur (software rendering under load), glass falls back to
+`#0E0C22` at 92%, so text stays readable.
+
+## 6. Iconography
+
+Outline icons on a 24 px grid: 2 px stroke at 24 px, round caps and joins, no fill,
+drawn in the current text colour (sidebar 07, menus 20, dialogs 14). Sizes used: 16
+(buttons, menus, title bar), 18 (sidebar, rows), 20 (taskbar status), 24 (tiles).
+
+The set is Feather 4.29 (MIT). Icons Feather lacks are drawn to the same rules and kept
+in `crates/amity-ui/assets/icons/own/`.
+
+The Amity emblem is the multi-colour mark from the wallpaper artwork. It marks
+everything the assistant says or offers (cards, menu rows, buttons) and is never
+recoloured.
+
+Application icons are rounded-square tiles with a coloured glyph (01, 20). Third-party
+applications show their own icon from the installed icon theme.
+
+## 7. Motion (inferred)
+
+No screenshot shows motion. These values follow from the design language: quiet, fast,
+nothing bouncing.
+
+| Token | Duration | Curve | Use |
+|---|---|---|---|
+| `instant` | 80 ms | linear | hover and press feedback |
+| `quick` | 140 ms | ease-out (0.2, 0, 0, 1) | switches, checkboxes, selection, focus ring |
+| `standard` | 200 ms | ease-out (0.2, 0, 0, 1) | popups, menus, toasts, dialogs: fade and 8 px rise |
+| `window` | 240 ms | ease-out (0.2, 0, 0, 1) | window open and close: fade and scale from 96% |
+| `workspace` | 320 ms | ease-in-out (0.4, 0, 0.2, 1) | workspace slide (29: "Switch animation: Slide") |
+
+Reduced motion: movement and scaling are removed; what remains is a cross-fade of at
+most 80 ms. The spinner in the prompt becomes a static icon.
+
+## 8. Components
+
+Heights include borders. "Tint" means the `selection` colour.
+
+### 8.1 Buttons
+
+| Variant | Fill | Border | Label | Source |
+|---|---|---|---|---|
+| Primary | `violet_action` | none | `on_accent`, `label_strong` | sheet, 01, 14 |
+| Secondary | transparent | `control_border` | `text`, `label` | sheet, 14 |
+| Quiet | transparent | none | `body`, `label` | sheet, 23 |
+| Tinted | `selection_strong` | none | `text`, `label` | 16, 18 |
+| Light | `text` | none | `ground`, `label_strong` | 22 ("Allow once") |
+| Danger outline | transparent | `danger` at 60% | `danger`, `label` | 34 |
+| Danger text | transparent | none | `danger`, `label` | 20, 29 |
+
+| Size | Height | Horizontal padding | Radius | Use |
+|---|---|---|---|---|
+| Large | 44 | 18 | 10 | dialog footers (14, 15) |
+| Default | 36 | 14 | 9 | pages, cards (04, 07, 29) |
+| Compact | 32 | 12 | 9 | toasts, cards inside dialogs (01, 23) |
+| Inline | 30 | 10 | 8 | buttons in list rows ("Edit", "Manage", "Save") |
+
+States **(inferred, except focus)**: hover lightens the fill by 6% (or adds `hover_fill`
+to transparent variants); pressed darkens by 6%; disabled is 45% opacity without hover.
+Focus: a 2 px `violet_soft` ring separated from the control by nothing, plus a 4 px halo
+of the accent at 20% (the sheet shows the halo and a 1 px border; the ring is
+strengthened for contrast, see section 9).
+
+### 8.2 Inputs
+
+- **Text field:** height 40, radius 10, fill `field_fill`, border `hairline`, text
+  `body` 14, placeholder `muted`. With a leading icon the text starts at 40 (07, 21).
+  Focused: border `violet_soft`, 4 px halo.
+- **Small field:** height 30, radius 8, code face (36).
+- **Dropdown:** height 34, radius 8, fill `surface`, border `control_border`, label
+  `label`, chevron 14 at the right, padding 12 (07, 28).
+- **Switch:** 48 x 28, knob 22 inset 3. On: accent track, white knob. Off: `switch_off`
+  (07).
+- **Checkbox:** 16 x 16, radius 4. Checked: accent fill, white check. Unchecked:
+  `control_border` at double strength (23, 19).
+- **Slider:** track 6 high, radius 3; filled part accent, rest `track`; knob 18,
+  `text` colour. Without a knob it is a read-only meter (28, 32).
+- **Segmented control:** track height 36, radius 9, fill `field_fill`; segments height
+  30, radius 8, inset 3, padding 12; active segment `selection_strong` with `text`,
+  others `body` (28, 30).
+- **Key cap:** height 24, radius 6, padding 8, fill `hover_fill`, border `text` at 16%,
+  `caption` text (01, 33).
+- **Tag:** height 18, radius 6, padding 6, fill `selection_strong`, `caption` text (29).
+  Neutral tags use `hover_fill` and the code face (18 "DEV", 37).
+
+### 8.3 Containers
+
+- **Card:** radius 14, fill `raised`, border `hairline`. Rows inside are 64 apart: 63
+  of content and a 1 px `separator`; row padding 19 (07, 28).
+- **Accent card:** `accent_card_fill`, `accent_card_border`, with the emblem; used
+  wherever Amity reports or offers something (17, 23, 31, 35).
+- **Warning card:** `warning_fill`, `warning_border` (14, 22).
+- **Tile:** radius 14, fill `text` at 4%, border `control_border`; selected: accent
+  border 2 px and `selection` fill (14). Fact tiles are 52 high with a `micro` caption
+  and a `label_strong` value (22, 38).
+- **Icon tile:** 48 x 48 (36 in toasts), radius 12, tinted with the state colour (15,
+  23, 01).
+- **Avatar:** 48 circle, `violet_deep`, initial in `violet_soft` (14).
+
+### 8.4 Lists, menus, tabs
+
+- **Sidebar row:** height 38, 40 apart, radius 9, icon 18, label `label`; selected:
+  `selection` fill, `text` colour (07).
+- **Menu:** glass, radius 10, border `control_border`, padding 6. Header `overline` 12.
+  Rows height 34, 35 apart, radius 6, icon 16, label `body`, shortcut `caption` in
+  `muted` at the right. Highlighted row `selection_strong`. Separators `hairline` with 6
+  above and below. Destructive rows in `danger` (20).
+- **Table:** header row 36 with `overline` 12; rows 60; selected row `selection` (29).
+- **Tabs in a tab row:** row height 38 on `sunken`; active tab on `surface` with a 2 px
+  accent line on top; an unsaved file shows a dot (19).
+- **Underline tabs:** active label `text` with a 2 px accent underline (18).
+
+### 8.5 Windows
+
+- **Frame:** radius 16, border `hairline`, `shadow_window`, content `surface`.
+- **Title bar:** height 44, fill `raised`, 1 px `separator` below. Application icon 16
+  at 20 from the left, title `window_title` after it. Controls at the right, 42 apart,
+  the last one centred 25 from the edge: minimize (9 px line), maximize (10 px rounded
+  square), close (8 px cross), 1.5 px strokes in `body` (07).
+- **Status bar:** height 28, fill `raised`, 1 px `separator` above, `caption` text in
+  `muted` (17, 19).
+- **Sidebar:** width 260 in Settings, fill `sunken`, 1 px `separator` at the right (07).
+
+Applications draw their own frame, so each can have the layout its screenshot shows
+(tabs in the title row for Terminal, a toolbar for Files). Windows of other
+applications get the title bar above from the compositor.
+
+### 8.6 Shell
+
+- **Taskbar:** height 64, radius 20, glass, border `hairline`, 16 from the sides and 12
+  from the bottom of the screen (01).
+  - Amity button 48 x 48, radius 14, accent at 18% with the emblem.
+  - Application buttons 48 x 48, 52 apart; the active one has `hover_fill` and a 16 x 3
+    `violet_mid` bar 3 above its lower edge; other running applications have a 5 x 3
+    `muted` bar.
+  - Prompt 440 x 44, radius 14, fill `text` at 6%, border `prompt_border`, placeholder
+    `body` in `muted`, key caps at the right 8 from the edge.
+  - Agent state: 7 px dot in the state colour and a code-face label.
+  - Status icons 20, 40 apart. A pressed status button or clock has `selection` fill
+    and radius 12 (24, 25).
+  - Clock: `clock` over `micro`, right-aligned.
+  - Separators: 1 px `hairline`, 28 high.
+- **Toast:** 344 wide, radius 16, glass, border `hairline`, padding 16, 20 from the
+  screen edges; icon tile 36; title `label_strong`, detail in the code face, time
+  `caption`; compact buttons (01).
+- **Popup:** radius 22, glass, border `control_border`, `shadow_overlay`; opens above
+  its taskbar button with a gap of 16 (24, 25).
+- **Dialog:** radius 22, fill `surface` at 96%, border `control_border`, padding 28,
+  large buttons right-aligned in the footer; the desktop behind is dimmed (14, 15, 23).
+- **Desktop icon:** 104 x 104 cell, icon 36 to 48, label `small` in weight 500;
+  selected: `selection` fill, accent border at 40%, radius 12 (01).
+
+Launcher, lock screen, setup, control centre, overview, capture tool and the
+applications use these parts. Their layout dimensions are recorded with each screen's
+verification in `docs/design/verification/`.
+
+## 9. Accessibility
+
+- **Contrast.** Text meets WCAG 2.1 AA (4.5:1; 3:1 for text of 24 px or 19 px bold and
+  for interface parts). Checked in `crates/amity-ui` unit tests for every text colour
+  on every surface it is used on. One design value fails and is adjusted: white on
+  `#8B5CF6` is 4.23:1, so filled buttons use `#8456F5` (4.54:1), which differs by seven
+  levels of red and six of green.
+- **Focus.** Every interactive part can take keyboard focus and shows it with a 2 px
+  `violet_soft` ring (10.4:1 against `surface`) and a halo. The ring is drawn only for
+  keyboard focus, not on mouse press.
+- **Keyboard.** Tab and Shift+Tab move between controls; arrow keys move inside a
+  group (menu, segmented control, tabs, list, grid); Enter or Space activates; Escape
+  closes the innermost popup, menu or dialog.
+- **Scaling.** Layouts hold from 100% to 200% output scale; text and icons are vector.
+- **Reduced motion.** See section 7.
+- **Colour is never the only signal.** State dots carry a label; destructive rows carry
+  their wording; the unsaved dot has a tooltip.
