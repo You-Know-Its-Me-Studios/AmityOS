@@ -312,7 +312,7 @@ pub fn segmented<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let segments = options.iter().enumerate().map(|(index, option)| {
         let active = index == selected;
-        pressable(label(*option, typography::LABEL))
+        pressable(label(*option, typography::BUTTON.weight(if active { 500 } else { 400 })))
             .height(30.0)
             .padding(Padding::from([0.0, 12.0]))
             .center()
@@ -331,7 +331,7 @@ pub fn segmented<'a, Message: Clone + 'a>(
     container(row(segments))
         .padding(3)
         .style(|_| container::Style {
-            background: Some(Background::Color(theme::field_fill())),
+            background: Some(Background::Color(theme::tinted(crate::tokens::text::TEXT, 6))),
             border: border::rounded(radius::CONTROL),
             ..container::Style::default()
         })

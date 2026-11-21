@@ -54,12 +54,14 @@ pub enum Message {
     Go(Page),
     Search(String),
     Amity(pages::amity::Message),
+    Appearance(pages::appearance::Message),
 }
 
 struct Settings {
     page: Page,
     search: String,
     amity: pages::amity::Model,
+    appearance: pages::appearance::Model,
 }
 
 impl Settings {
@@ -68,6 +70,7 @@ impl Settings {
             page,
             search: String::new(),
             amity: pages::amity::Model::load(fixture),
+            appearance: pages::appearance::Model::load(fixture),
         }
     }
 
@@ -77,6 +80,7 @@ impl Settings {
             Message::Go(page) => self.page = page,
             Message::Search(text) => self.search = text,
             Message::Amity(message) => self.amity.update(message),
+            Message::Appearance(message) => self.appearance.update(message),
         }
         Task::none()
     }
@@ -130,6 +134,7 @@ impl Settings {
         );
         let page: Element<'_, Message> = match self.page {
             Page::Amity => pages::amity::view(&self.amity).map(Message::Amity),
+            Page::Appearance => pages::appearance::view(&self.appearance).map(Message::Appearance),
             other => pages::placeholder(other),
         };
         let content = scrollable(

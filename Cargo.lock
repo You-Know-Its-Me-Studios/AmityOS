@@ -77,6 +77,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-config"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amity-editor"
 version = "0.1.0"
 
@@ -104,6 +112,7 @@ dependencies = [
 name = "amity-settings"
 version = "0.1.0"
 dependencies = [
+ "amity-config",
  "amity-ui",
  "iced",
 ]

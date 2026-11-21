@@ -1,0 +1,247 @@
+//! User settings shared by the AmityOS components.
+//!
+//! Each group of settings is one JSON file in `$XDG_CONFIG_HOME/amityos/` (normally
+//! `~/.config/amityos/`). Settings writes a file; the shell, the compositor and the
+//! applications read it and look at its modification time to notice a change. There is
+//! no daemon in between: a setting keeps working when any one component is down.
+//!
+//! A missing or unreadable file means the defaults. A file is replaced in one step, so
+//! a reader never sees half of it. Unknown fields are ignored and missing ones take
+//! their default, so an older and a newer component can share a file.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+/// Overrides the settings directory (tests, the design verification).
+pub const DIR_ENV: &str = "AMITY_CONFIG_DIR";
+
+/// The directory that holds the settings files.
+pub fn dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os(DIR_ENV).filter(|value| !value.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    base.join("amityos")
+}
+
+/// A group of settings with its own file.
+pub trait Settings: Serialize + DeserializeOwned + Default {
+    /// File name without extension.
+    const NAME: &'static str;
+
+    fn path() -> PathBuf {
+        dir().join(format!("{}.json", Self::NAME))
+    }
+
+    /// The stored settings, or the defaults when there are none or they cannot be read.
+    fn load() -> Self {
+        load_from(&Self::path())
+    }
+
+    /// Stores the settings, replacing the file in one step.
+    fn save(&self) -> io::Result<()> {
+        save_to(&Self::path(), self)
+    }
+
+    /// When the file last changed; `None` when it does not exist. Readers compare this
+    /// with what they saw last.
+    fn stamp() -> Option<SystemTime> {
+        fs::metadata(Self::path()).and_then(|metadata| metadata.modified()).ok()
+    }
+}
+
+pub fn load_from<T: DeserializeOwned + Default>(path: &Path) -> T {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            eprintln!("amity-config: {} is not valid, using defaults: {error}", path.display());
+            T::default()
+        }),
+        Err(_) => T::default(),
+    }
+}
+
+pub fn save_to<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut text = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
+    text.push(b'\n');
+    let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    fs::write(&temporary, text)?;
+    fs::rename(&temporary, path)
+}
+
+/// What the desktop shows behind everything.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Wallpaper {
+    /// The AmityOS wallpaper.
+    #[default]
+    Default,
+    /// One colour, as `#RRGGBB`.
+    Solid { color: String },
+    /// An image file.
+    Image { path: PathBuf },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskbarPosition {
+    #[default]
+    Bottom,
+    Top,
+}
+
+impl TaskbarPosition {
+    pub const ALL: [TaskbarPosition; 2] = [TaskbarPosition::Bottom, TaskbarPosition::Top];
+}
+
+impl std::fmt::Display for TaskbarPosition {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            TaskbarPosition::Bottom => "Bottom",
+            TaskbarPosition::Top => "Top",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum IconSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl IconSize {
+    pub const ALL: [IconSize; 3] = [IconSize::Small, IconSize::Medium, IconSize::Large];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            IconSize::Small => "Small",
+            IconSize::Medium => "Medium",
+            IconSize::Large => "Large",
+        }
+    }
+
+    /// Factor on the size of desktop and taskbar icons.
+    pub fn factor(self) -> f32 {
+        match self {
+            IconSize::Small => 0.85,
+            IconSize::Medium => 1.0,
+            IconSize::Large => 1.2,
+        }
+    }
+}
+
+/// Settings > Appearance (design screenshot 28).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub wallpaper: Wallpaper,
+    /// Image files the user added to the wallpaper choices.
+    pub added_wallpapers: Vec<PathBuf>,
+    /// "violet", "blue", "cyan" or "magenta".
+    pub accent: String,
+    pub taskbar_position: TaskbarPosition,
+    /// The taskbar slides away while a window is maximized.
+    pub taskbar_auto_hide: bool,
+    /// The prompt in the middle of the taskbar.
+    pub show_prompt: bool,
+    /// How much of what is behind glass shows through, in percent (0 to 80). The glass
+    /// tint's opacity is 100 minus this.
+    pub glass_transparency: u8,
+    pub icon_size: IconSize,
+}
+
+impl Appearance {
+    /// The design's glass is 74 % opaque.
+    pub const DEFAULT_TRANSPARENCY: u8 = 26;
+    pub const MAX_TRANSPARENCY: u8 = 80;
+
+    /// Opacity of the glass tint in percent.
+    pub fn glass_opacity(&self) -> u8 {
+        100 - self.glass_transparency.min(Self::MAX_TRANSPARENCY)
+    }
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Appearance {
+            wallpaper: Wallpaper::Default,
+            added_wallpapers: Vec::new(),
+            accent: "violet".to_owned(),
+            taskbar_position: TaskbarPosition::Bottom,
+            taskbar_auto_hide: false,
+            show_prompt: true,
+            glass_transparency: Self::DEFAULT_TRANSPARENCY,
+            icon_size: IconSize::Medium,
+        }
+    }
+}
+
+impl Settings for Appearance {
+    const NAME: &'static str = "appearance";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("amity-config-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn settings_round_trip_through_a_file() {
+        let path = scratch("round").join("appearance.json");
+        let stored = Appearance {
+            wallpaper: Wallpaper::Solid { color: "#1E1050".into() },
+            accent: "cyan".into(),
+            taskbar_auto_hide: true,
+            glass_transparency: 40,
+            icon_size: IconSize::Large,
+            ..Appearance::default()
+        };
+        save_to(&path, &stored).unwrap();
+        assert_eq!(load_from::<Appearance>(&path), stored);
+        // No temporary file is left behind.
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn missing_broken_and_partial_files_give_defaults() {
+        let dir = scratch("defaults");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(load_from::<Appearance>(&dir.join("none.json")), Appearance::default());
+        fs::write(dir.join("broken.json"), b"{ not json").unwrap();
+        assert_eq!(load_from::<Appearance>(&dir.join("broken.json")), Appearance::default());
+        // A file from another version: one known field, one unknown.
+        fs::write(dir.join("partial.json"), br#"{"accent":"blue","from_the_future":1}"#).unwrap();
+        let partial = load_from::<Appearance>(&dir.join("partial.json"));
+        assert_eq!(partial.accent, "blue");
+        assert_eq!(partial.show_prompt, Appearance::default().show_prompt);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn glass_opacity_is_bounded() {
+        let mut appearance = Appearance::default();
+        assert_eq!(appearance.glass_opacity(), 74);
+        appearance.glass_transparency = 200;
+        assert_eq!(appearance.glass_opacity(), 20);
+    }
+}

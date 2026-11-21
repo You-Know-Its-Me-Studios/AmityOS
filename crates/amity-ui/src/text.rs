@@ -36,15 +36,130 @@ fn weight(value: u16) -> Weight {
     }
 }
 
+/// Ascent and descent of a family as fractions of the font size (from the fonts' own
+/// tables; Inter and Inter Display share theirs).
+fn vertical_metrics(family: &str) -> (f32, f32) {
+    match family {
+        crate::tokens::family::DISPLAY => (0.984, 0.292),
+        crate::tokens::family::CODE => (1.02, 0.30),
+        _ => (0.96875, 0.2412),
+    }
+}
+
+/// How far below this renderer's position a web browser draws text of a style, in
+/// logical pixels.
+///
+/// The design references were drawn by a browser, which rounds a font's ascent and
+/// descent to whole pixels before it centres the text in its line; this renderer does
+/// not, and it places glyphs about half a pixel higher. Text is moved by this amount so
+/// that a line of text sits where its reference has it.
+pub fn browser_shift(style: TypeStyle) -> f32 {
+    /// Measured against the references on single lines of 13 and 14 px text.
+    const PLACEMENT: f32 = 0.6;
+    let (ascent, descent) = vertical_metrics(style.family);
+    let (ascent, descent) = (ascent * style.size, descent * style.size);
+    ((ascent.round() - ascent) - (descent.round() - descent)) / 2.0 + PLACEMENT
+}
+
 /// Text in a type style. Its colour is inherited from the control it sits in unless
 /// `.color()` is called. Styles with letter spacing are drawn by [`tracked`].
-pub fn label<'a>(content: impl Into<String>, style: TypeStyle) -> Text<'a> {
+pub fn label<'a>(content: impl Into<String>, style: TypeStyle) -> Label<'a> {
     let content: String = content.into();
     let content = if style.uppercase { content.to_uppercase() } else { content };
-    iced::widget::text(content)
-        .font(font(style))
-        .size(Pixels(style.size))
-        .line_height(LineHeight::Absolute(Pixels(style.line_height)))
+    Label {
+        text: iced::widget::text(content)
+            .font(font(style))
+            .size(Pixels(style.size))
+            .line_height(LineHeight::Absolute(Pixels(style.line_height))),
+        shift: browser_shift(style),
+    }
+}
+
+/// Text made by [`label`]: iced's text widget, drawn where a browser would draw it.
+pub struct Label<'a> {
+    text: Text<'a>,
+    shift: f32,
+}
+
+impl<'a> Label<'a> {
+    pub fn color(mut self, color: impl Into<Color>) -> Self {
+        self.text = self.text.color(color);
+        self
+    }
+
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.text = self.text.width(width);
+        self
+    }
+
+    pub fn align_x(mut self, alignment: impl Into<iced::widget::text::Alignment>) -> Self {
+        self.text = self.text.align_x(alignment);
+        self
+    }
+
+    pub fn wrapping(mut self, wrapping: iced::widget::text::Wrapping) -> Self {
+        self.text = self.text.wrapping(wrapping);
+        self
+    }
+
+    /// Draws the text `dy` logical pixels lower (negative: higher) without changing the
+    /// layout, for the places where a reference has it off the middle of its line.
+    pub fn nudge(mut self, dy: f32) -> Self {
+        self.shift += dy;
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<Label<'a>> for Element<'a, Message> {
+    fn from(label: Label<'a>) -> Self {
+        Element::new(Nudge {
+            content: label.text.into(),
+            dy: label.shift,
+        })
+    }
+}
+
+/// Draws its content moved down by `dy`; its place in the layout is unchanged.
+struct Nudge<'a, Message> {
+    content: Element<'a, Message>,
+    dy: f32,
+}
+
+impl<'a, Message> Widget<Message, Theme, Renderer> for Nudge<'a, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        defaults: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+
+        renderer.with_translation(iced::Vector::new(0.0, self.dy), |renderer| {
+            self.content
+                .as_widget()
+                .draw(&tree.children[0], renderer, theme, defaults, layout, cursor, viewport);
+        });
+    }
 }
 
 /// A section label: upper case, widely spaced, muted.
@@ -151,7 +266,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Tracked {
         };
         renderer.fill_raw(Raw {
             buffer: Arc::downgrade(buffer),
-            position: bounds.position(),
+            position: bounds.position() + iced::Vector::new(0.0, browser_shift(self.style)),
             color: self.color.unwrap_or(defaults.text_color),
             clip_bounds,
         });

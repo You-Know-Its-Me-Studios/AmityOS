@@ -27,7 +27,7 @@ use crate::{
 /// Width of the launcher and switcher panels.
 const PANEL_WIDTH: f32 = 672.0;
 
-fn caption<'a>(content: impl Into<String>) -> iced::widget::Text<'a> {
+fn caption<'a>(content: impl Into<String>) -> amity_ui::text::Label<'a> {
     label(content, typography::CAPTION).color(theme::muted()).wrapping(Wrapping::None)
 }
 

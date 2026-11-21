@@ -1,6 +1,7 @@
 //! The pages of Settings.
 
 pub mod amity;
+pub mod appearance;
 
 use amity_ui::{text::label, theme, tokens::typography};
 use iced::{

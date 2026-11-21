@@ -151,8 +151,7 @@ fn prompt<'a>(sections: Sections) -> Element<'a, Message> {
             .push(space().width(4))
             .push(key_cap("Space"));
     } else {
-        // One line: it sits 1.2 px below the middle, as in screenshot 07.
-        content = content.push(column![space().height(2.4), placeholder]);
+        content = content.push(placeholder);
     }
     let fill = theme::tinted(amity_ui::tokens::text::TEXT, 6);
     let edge = theme::tinted(theme::accent().soft(), tint::PROMPT_BORDER);
@@ -229,7 +228,9 @@ fn workspace<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
         space().width(10),
         column![
             label("Workspace", typography::MICRO.size(11.0, 13.0)).color(theme::muted()),
-            label(bar.workspace.clone(), typography::LABEL.size(14.0, 17.0)).color(theme::text()),
+            label(bar.workspace.clone(), typography::LABEL.size(14.0, 17.0))
+                .color(theme::text())
+                .nudge(-1.5),
         ],
     ]
     .align_y(Alignment::Center)
@@ -252,7 +253,7 @@ fn clock<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
         ]
         .into()
     } else {
-        column![time, date].align_x(Alignment::End).into()
+        column![time.nudge(-1.0), date].align_x(Alignment::End).into()
     }
 }
 

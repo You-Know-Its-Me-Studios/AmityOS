@@ -24,9 +24,9 @@ pub fn section<'a, Message: 'a>(title: &str) -> Element<'a, Message> {
 
 /// The text of a setting row: a title and, below it, a muted description.
 pub fn row_text<'a, Message: 'a>(title: &str, description: Option<&str>) -> Column<'a, Message> {
-    let mut text = column![label(title, typography::LABEL.size(14.0, 19.0)).color(theme::text())];
+    let mut text = column![label(title, typography::LABEL.size(14.0, 21.0)).color(theme::text())];
     if let Some(description) = description {
-        text = text.push(label(description, typography::SMALL.size(13.0, 19.0)).color(theme::muted()));
+        text = text.push(label(description, typography::SMALL.size(13.0, 19.5)).color(theme::muted()));
     }
     text
 }
@@ -37,12 +37,22 @@ pub fn setting<'a, Message: 'a>(
     description: Option<&str>,
     control: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message> {
+    setting_sized(title, description, control, metric::CARD_ROW)
+}
+
+/// A setting row of a given height: the references do not use one height throughout.
+pub fn setting_sized<'a, Message: 'a>(
+    title: &str,
+    description: Option<&str>,
+    control: impl Into<Element<'a, Message>>,
+    height: f32,
+) -> Container<'a, Message> {
     container(
         row![row_text(title, description), space().width(Length::Fill), control.into()]
             .align_y(Alignment::Center),
     )
     .width(Length::Fill)
-    .height(metric::CARD_ROW)
+    .height(height)
     .padding(Padding {
         left: 18.0,
         right: 18.0,
@@ -58,7 +68,7 @@ pub fn sidebar_row<'a, Message: Clone + 'a>(
     selected: bool,
 ) -> Pressable<'a, Message> {
     let color = if selected { theme::text() } else { theme::body() };
-    // The selected row's label is a weight heavier; labels sit 1.2 px below the middle.
+    // The selected row's label is a weight heavier.
     let style = if selected { typography::LABEL } else { typography::LABEL.weight(400) };
     pressable(
         row![
@@ -67,7 +77,7 @@ pub fn sidebar_row<'a, Message: Clone + 'a>(
                 .height(18)
                 .align_x(iced::alignment::Horizontal::Center)
                 .align_y(Vertical::Center),
-            column![space().height(2.4), label(text, style).color(color)],
+            label(text, style).color(color),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
@@ -159,16 +169,16 @@ where
     let current = selected.as_ref().map(ToString::to_string).unwrap_or_default();
     let anchor = container(
         row![
-            label(current, typography::BUTTON).color(theme::text()),
-            icon(Icon::ChevronDown, 14.0, theme::body()),
+            label(current, typography::BUTTON.weight(400)).color(theme::text()),
+            icon(Icon::ChevronDown, 16.0, theme::body()),
         ]
         .spacing(6)
         .align_y(Alignment::Center),
     )
     .height(metric::DROPDOWN)
     .padding(Padding {
-        left: 14.0,
-        right: 13.0,
+        left: 13.0,
+        right: 12.0,
         ..Padding::ZERO
     })
     .align_y(Vertical::Center)
@@ -228,22 +238,24 @@ pub fn menu_panel<'a, Message: 'a>(rows: impl Into<Element<'a, Message>>) -> Con
 
 /// A round swatch of a colour choice; the selected one has a light ring.
 pub fn swatch<'a, Message: Clone + 'a>(color: iced::Color, selected: bool, side: f32) -> Pressable<'a, Message> {
+    // The ring of the selected swatch is inside its circle; without a ring the circle
+    // is filled to its edge.
     pressable(space())
         .width(side)
         .height(side)
         .style(move |status| {
-            let ring = if selected {
-                theme::text()
+            let (ring, width) = if selected {
+                (theme::text(), 2.5)
             } else if status.hovered {
-                theme::tinted(crate::tokens::text::TEXT, 40)
+                (theme::over(theme::tinted(crate::tokens::text::TEXT, 40), color), 1.5)
             } else {
-                iced::Color::TRANSPARENT
+                (color, 0.0)
             };
             Appearance {
                 background: Some(Background::Color(color)),
                 border: Border {
                     color: ring,
-                    width: if selected { 2.5 } else { 1.5 },
+                    width,
                     radius: border::Radius::from(side / 2.0),
                 },
                 opacity: 1.0,

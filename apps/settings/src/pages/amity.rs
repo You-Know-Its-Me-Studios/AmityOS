@@ -126,7 +126,7 @@ fn account<'a>(model: &Model) -> Element<'a, Message> {
         (theme::danger(), theme::danger(), "Not connected")
     };
     let heading = row![
-        label("Amity Cloud", typography::SUBHEADING).color(theme::text()),
+        label("Amity Cloud", typography::SUBHEADING).color(theme::text()).nudge(-1.5),
         space().width(11),
         dot(state_color, 7.0),
         space().width(6),

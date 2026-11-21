@@ -44,10 +44,12 @@ main() {
     # Software rendering on purpose (Mesa llvmpipe and lavapipe): the same pixels on
     # every machine.
     export LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+    # The image is not installed in the build root: the shell and the applications are
+    # pointed at the wallpaper in the source tree.
+    export AMITY_WALLPAPER="${AMITY_WALLPAPER:-/mnt/f/AmityOS/assets/wallpapers/amity-default.png}"
     env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$runtime" \
         AMITY_COMP_HEADLESS_SIZE="$size" AMITY_COMP_HEADLESS_SCALE="$scale" \
         AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
-        AMITY_WALLPAPER="${AMITY_WALLPAPER:-/mnt/f/AmityOS/assets/wallpapers/amity-default.png}" \
         "${extra[@]}" \
         "$bin/amity-comp" --headless >"$log" 2>&1 &
     local compositor=$!

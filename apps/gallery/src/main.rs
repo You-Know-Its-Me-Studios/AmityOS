@@ -64,7 +64,7 @@ fn section<'a>(title: &str) -> Element<'a, Message> {
     tracked(title, style).color(theme::muted()).into()
 }
 
-fn mono<'a>(content: &str, size: f32) -> iced::widget::Text<'a> {
+fn mono<'a>(content: &str, size: f32) -> amity_ui::text::Label<'a> {
     label(content, typography::CODE.size(size, 16.0)).color(theme::muted())
 }
 
@@ -149,7 +149,7 @@ fn color_section<'a>() -> Column<'a, Message> {
 
 /// One row of the type table: a sample on the left and its specification on the right,
 /// `spec_top` below the row's top so that both sit on the same baseline.
-fn type_row<'a>(sample: iced::widget::Text<'a>, spec: &str, height: f32, spec_top: f32) -> Container<'a, Message> {
+fn type_row<'a>(sample: amity_ui::text::Label<'a>, spec: &str, height: f32, spec_top: f32) -> Container<'a, Message> {
     container(row![
         container(sample).height(Length::Fill).align_y(Vertical::Center),
         space().width(Length::Fill),
