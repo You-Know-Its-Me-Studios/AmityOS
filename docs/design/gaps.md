@@ -62,6 +62,8 @@ phase that builds the feature.
 | 2.7 | Browser | An AmityOS browser with developer tools (18). | Chrome is the required browser; no browser engine is named. | **Owner decision** before the browser is made functional: which engine. Phase 4 builds the window, tabs, toolbar and console panel; the page area is a placeholder. |
 | 2.8 | Hardware features | HDR switch, 144 Hz (30). | Not mentioned. | Shown only when the compositor and display support them; `amity-comp` has no HDR support. |
 | 2.9 | Developer mode | A switch in the header of the Developer page (36), on. | Not described. | **Owner decision:** what it turns on or off. Until then it is stored (`developer.json`), on by default, and switching it off makes the Developer page read-only. |
+| 2.10 | Calendar events | "Sprint review", "Playtest skyline" and other events in the calendar popup (25). | No calendar, and no source of events, is described. | **Owner decision:** where events come from (a local calendar file, an account, Amity Cloud). Until then the popup can show the month, world clocks and the focus timer, and no events. |
+| 2.11 | Emptying the trash by itself | The switch "Empty Trash automatically" is on in 35. | Not described. | On by default, as drawn: items are deleted for good after 30 days in the trash. Say so if a new installation should start with it off. |
 
 ## 3. Needed but not in the screenshots
 
