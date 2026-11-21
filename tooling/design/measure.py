@@ -146,7 +146,12 @@ def rect_around(image, x, y, border):
 def text_box(image, rect):
     x0, y0, x1, y1 = (int(v * 2) for v in rect)
     crop = image.crop((x0, y0, x1, y1))
-    background = Counter(crop.getdata()).most_common(1)[0][0]
+    # What the text stands on: the median of the box, channel by channel. On a flat fill
+    # that is the fill; on glass, where no two pixels are quite alike and the text's own
+    # colour would be the most frequent one, it is still the glass.
+    pixels = list(crop.getdata())
+    middle = len(pixels) // 2
+    background = tuple(sorted(pixel[channel] for pixel in pixels)[middle] for channel in range(3))
     px = crop.load()
     xs, ys = [], []
     strongest, strongest_d = background, 0
