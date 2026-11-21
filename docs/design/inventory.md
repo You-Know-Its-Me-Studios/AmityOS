@@ -346,7 +346,8 @@ right end of the taskbar.
 
 **Screen:** the desktop with a dialog explaining that the assistant cannot be reached.
 
-- **Dialog** over the wallpaper (not dimmed): red-tinted tile with a crossed-out cloud;
+- **Dialog** over the wallpaper, which is veiled (35 %, measured; system.md 1.6): red-tinted tile with
+  a crossed-out cloud;
   title "Amity can't reach Amity Cloud" in the display face; "No internet connection · last
   connected 23:02"; text "Amity runs in the cloud, so it will be back when you reconnect.
   Everything else keeps working offline:".

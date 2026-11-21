@@ -287,6 +287,28 @@ Changing the use empties the field and what was said last, and ends the wait for
 
 Not carried over from §3.2: Windows programs (the Wine start menu) are not listed.
 
+### 3.7 When Amity cannot be reached
+
+Design screenshot 15. Checked by `tooling/launcher_test.sh`.
+
+The shell asks every 5 seconds whether Amity can be reached. While it cannot:
+
+- **The taskbar** shows, in the prompt's place, a field that says "Amity is offline · apps and commands still work", and Amity's state as "amity · offline". A press on the field opens the dialog below.
+- **A request made in the launcher** is not lost: it is put with the requests that wait, the launcher closes, and the dialog opens. If it cannot be kept (50 wait already, or their file cannot be written), the launcher stays and says so. A request made just before the launcher was closed waits too, without the dialog.
+- **The dialog** stands on the veiled desktop and has the keyboard. It says why Amity cannot be reached and when it last answered, what goes on working, and how many requests wait. One of the shell's dialogs at a time is open: the launcher and the power dialog take its place, and it takes theirs.
+
+| In the dialog | Effect |
+|---|---|
+| "View" / "Hide" | Lists the waiting requests, the oldest first, or hides them. |
+| "Forget these requests", under the list | Empties the queue: none of them is sent. |
+| "Try again", Enter | Asks at once whether Amity can be reached. Nothing changes if it cannot. |
+| "Network settings" | Starts Settings on its network page and closes the dialog. |
+| Escape, a press beside the dialog | Closes it. The requests go on waiting. |
+
+**When Amity answers again** the dialog closes by itself, the taskbar returns to its usual form, and the waiting requests are sent, the oldest first, one after the other. A request stops waiting when its answer is here; if Amity is away again before that, it goes on waiting. Each answer is offered in a notification, "Amity answered", with "Show answer" (the launcher opens with the answer) and "Dismiss"; three at most at once, an older one making way. Requests are sent at least once: one whose answer was not noted before the session ended is sent again.
+
+The waiting requests are kept in the user's state directory (`~/.local/state/amityos/amity-queue.json`, readable by the user only), so they are still there after a sign-out or a restart.
+
 ---
 
 ## 4. MRU window switcher

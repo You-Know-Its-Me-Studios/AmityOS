@@ -380,6 +380,23 @@ applications get the title bar above from the compositor.
   choice tiles 112 high, radius 16, 12 apart, the chosen one with a 2 px accent border
   and an accent wash of 16%; the list of what would be lost in an amber card (fill 7.5%,
   border 40% of `warning`).
+- **Dialog on the desktop (15):** 560 wide, radius 22, 170 from the top of a 900 high
+  screen; the desktop is veiled (`veil::DIALOG`) and not blurred; the panel is `#100E26`
+  at 92% over what the compositor blurs behind it, and casts `shadow_window`. Parts are
+  20 apart.
+  - Symbol tile 56, radius 16, the state colour at 14%, symbol 28 (here `danger`, the
+    symbol in `#FCA5A5`). Title in the display face, 24 px in weight 600; a line of 14 px
+    in `muted` under it. Text 15 px on lines of 23.25 in `body`.
+  - Tiles 160 to 161 wide, 75 high, radius 12, 10 apart, fill `text` at 4%, border
+    `text` at 12%; a check mark of 21 px in `success` over a label of 14 px in weight 500.
+  - A card of what waits: 56 high, radius 12, accent at 10%, border `violet_mid` at 30%;
+    symbol 16 and link in `violet_soft`, text 14 px in `#E4E1F7`.
+  - Large buttons 44 high, radius 10, 10 apart, right-aligned.
+- **Taskbar while Amity is offline (15):** in the prompt's place a field of the prompt's
+  size with fill `text` at 3% and a dashed outline (1 px, `text` at 18%, dashes of 3 with
+  gaps of 2, `amity_ui::dashed`), the cut cloud symbol at 16 and 14 px text in `muted`,
+  centred in the bar. Amity's state: a 7 px dot in `danger` and the label in `#FCA5A5`.
+  Without status icons and workspace the state is one line, followed by a separator.
 - **Launcher (02):** 802 wide, 96 from the top, radius 24, on a scrim.
   - Field 56 high, radius 16, fill `text` at 5%, border `violet_mid` at 55%, always with
     the 4 px focus halo; emblem 34; text 18 px in weight 500; a compact primary button

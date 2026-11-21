@@ -46,6 +46,8 @@ entry says so and is marked **owner decision**.
 | 1.17 | Section labels | Spaced out by 0.06 em in Settings (28 to 38); not spaced out in the launcher (02). | Each as its own screenshot has it. |
 | 1.18 | Key caps | 23 high on the sheet and in the taskbar (04, 01); 19 high in the launcher's footer (02). | Each as its own screenshot has it. |
 | 1.19 | The scrim behind a panel | A veil of 54% and a more colourful blur behind the launcher (02); 60% and a plainer blur behind the power dialog (14). | The veil is each screenshot's own. The blur is the compositor's and is one for both, with the colourfulness between the two. |
+| 1.20 | The crossed-out cloud | In the dialog of 15 a whole cloud with a stroke through it; in the taskbar of the same screenshot only the part of the cloud left of the stroke. | Each as it is drawn: two symbols of AmityOS's own (`cloud-slash`, `cloud-cut`). |
+| 1.21 | The taskbar's shadow | On the bare desktop the taskbar casts a shadow (01); where the desktop is veiled, behind a window or a dialog, there is none around it (07, 15, 17). | As measured: a shadow on the bare desktop only. |
 
 ## 2. Screenshots that contradict the brief
 
@@ -71,6 +73,9 @@ phase that builds the feature.
 | 2.13 | "Run last build" | An action of the launcher with the shortcut Ctrl R (02). | No build history is described. | Shown disabled: builds are not remembered until the task service exists. |
 | 2.14 | Typing in the launcher | The field is a request to Amity, and "Tab: Search apps and files" (02). | The launcher of the earlier phases searched applications as one typed (shell-behaviour.md 3). | As the screenshot has it: the launcher opens asking Amity, and Tab turns it to the search. Starting an application by name is therefore Super+Space, Tab, the name, Enter. Say so if typing should search at once. |
 | 2.15 | What Amity may do before it is told otherwise | Settings > Amity (07) shows "Read and edit files: Allowed", commands and packages "Ask", "Control windows and apps" on, "Remember project context" on, "Use clipboard and screen" off. | Whether a screenshot of a settings page is the product's defaults is not said. | **Owner decision:** these are permissions and privacy. Until decided, the values of the screenshot are what a new account starts with; nothing acts on them yet, because Amity is its stand-in (decision 0006). |
+| 2.16 | Requests made while Amity cannot be reached | "2 requests will send when you're back online", with a link "View" (15). | Where they are kept, how many, in which order they are sent, and where their answers go is not said. | Kept in the user's state directory (`amity-queue.json`, readable by the user only), 50 at most, sent oldest first as soon as Amity answers again; each answer is offered in a notification. A 51st request is refused and said so. A request is sent at least once: if the session ends between an answer and the note of it, it is sent again. A file in the queue's place that is not a queue is set aside (`amity-queue.json.bad`), never written over. |
+| 2.17 | Why Amity cannot be reached | "No internet connection · last connected 23:02" (15). | Only this cause is drawn. | "No internet connection" when the computer has no default route. Otherwise "The stand-in for Amity Cloud is acting offline" (while the stand-in answers, decision 0006), later "Amity Cloud does not answer"; "Nobody is signed in" when that is why. "last connected" is when Amity last answered in this session, and is left out when it has not. |
+| 2.18 | "Network settings" | A button of the dialog (15). | Settings > Network & Wi-Fi is screenshot 31. | Starts Settings on that page. The page itself is not built yet. |
 
 ## 3. Needed but not in the screenshots
 
@@ -115,6 +120,10 @@ model and is open to review.
 | 3.34 | Launcher: no projects; a project without a known kind; the other states of the chips | "No projects yet" in place of the rows; a neutral tile; "Amity · stand-in" with an amber dot, "Amity · offline" and "Amity · signed out" with a red one; "Runs commands without asking" and "Never runs commands"; "Tools: none". |
 | 3.35 | Launcher: an action that cannot be used | Its symbol and label in `muted`, no highlight under the pointer. |
 | 3.36 | Power dialog: an error | A line in the danger colour above the buttons. |
+| 3.37 | Amity offline: the waiting requests ("View" names them, 15 does not show them) | Under the card, one line each in quotation marks, the oldest first, five at most and then "and N more", and under them a link "Forget these requests", which empties the queue (nothing in the design lets a request made by mistake be taken back); the link of the card reads "Hide" while they are listed. The dialog grows by their height. |
+| 3.38 | Amity offline: "Try again" under way; fewer or no waiting requests | The button reads "Trying…" and cannot be pressed. "1 request will send…"; without waiting requests the card is not there and the dialog is shorter. |
+| 3.39 | Amity is back: the answers to what waited | A notification as in 01 for each: the information symbol, "Amity answered", the request in the code face, the buttons "Show answer" (opens the launcher with the answer) and "Dismiss". Three at most are shown at once; an older one makes way, with its answer (answers are not kept anywhere else until Amity Chat, 16, exists). |
+| 3.40 | The taskbar's Amity state where Amity is its stand-in | An amber dot and "amity · stand-in" (two lines in the full taskbar, as "amity · cloud" in 01). Offline in the full taskbar: the field of 15 in the prompt's place, a red dot and "amity · offline" in two lines. |
 
 ## 4. Accessibility changes and technical limits
 

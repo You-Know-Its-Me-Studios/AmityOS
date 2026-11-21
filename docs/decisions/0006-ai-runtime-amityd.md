@@ -35,7 +35,12 @@ The owner ruled the same day: "Stub Amity cloud cause it's not a real thing yet"
   sentence that says Amity Cloud is not available yet and repeats the request. It
   claims and simulates no ability of Amity.
 - For building and checking the screens that show those states, the environment
-  variable `AMITY_CLOUD_STAND_IN` makes it act `offline` or `signed-out`.
+  variable `AMITY_CLOUD_STAND_IN` makes it act `offline` or `signed-out`. With
+  `file:/an/absolute/path` it acts as that file says, read at every question, so that a
+  check can take it offline and bring it back while a session runs.
+- Requests made while Amity cannot be reached wait in `amityd::Queue`: a file of the
+  user's state directory (`amity-queue.json`, readable by the user only, 50 requests at
+  most). The shell owns the queue until the daemon exists (shell-behaviour.md 3.7).
 - The interface is AmityOS's own, not the service's protocol. When Amity Cloud exists,
   a second provider speaks to it behind the same interface, and the interface grows
   with what the screens need (streamed answers, tasks, tools).

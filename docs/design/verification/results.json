@@ -23,9 +23,9 @@
   "07": {
     "reference": "07 - Settings.png",
     "comparison": "07-settings.jpg",
-    "mean_difference": 1.352,
-    "percent_over_8": 1.71,
-    "percent_over_32": 1.1
+    "mean_difference": 1.31,
+    "percent_over_8": 1.66,
+    "percent_over_32": 1.05
   },
   "14": {
     "reference": "14 - Shut Down & Restart.png",
@@ -34,32 +34,39 @@
     "percent_over_8": 3.04,
     "percent_over_32": 0.46
   },
+  "15": {
+    "reference": "15 - Amity Offline.png",
+    "comparison": "15-amity-offline.jpg",
+    "mean_difference": 1.046,
+    "percent_over_8": 0.68,
+    "percent_over_32": 0.38
+  },
   "28": {
     "reference": "28 - Settings - Appearance.png",
     "comparison": "28-settings-appearance.jpg",
-    "mean_difference": 1.415,
-    "percent_over_8": 1.87,
-    "percent_over_32": 1.26
+    "mean_difference": 1.375,
+    "percent_over_8": 1.81,
+    "percent_over_32": 1.21
   },
   "35": {
     "reference": "35 - Settings - Storage.png",
     "comparison": "35-settings-storage.jpg",
-    "mean_difference": 1.329,
-    "percent_over_8": 1.51,
-    "percent_over_32": 0.99
+    "mean_difference": 1.285,
+    "percent_over_8": 1.45,
+    "percent_over_32": 0.94
   },
   "36": {
     "reference": "36 - Settings - Developer.png",
     "comparison": "36-settings-developer.jpg",
-    "mean_difference": 1.021,
-    "percent_over_8": 1.29,
-    "percent_over_32": 0.79
+    "mean_difference": 0.981,
+    "percent_over_8": 1.23,
+    "percent_over_32": 0.75
   },
   "38": {
     "reference": "38 - Settings - About AmityOS.png",
     "comparison": "38-settings-about-amityos.jpg",
-    "mean_difference": 1.433,
-    "percent_over_8": 1.58,
-    "percent_over_32": 1.03
+    "mean_difference": 1.393,
+    "percent_over_8": 1.53,
+    "percent_over_32": 0.98
   }
 }
