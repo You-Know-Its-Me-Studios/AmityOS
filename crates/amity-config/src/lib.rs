@@ -9,6 +9,8 @@
 //! a reader never sees half of it. Unknown fields are ignored and missing ones take
 //! their default, so an older and a newer component can share a file.
 
+pub mod shortcuts;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -294,6 +296,75 @@ impl Default for Developer {
 
 impl Settings for Developer {
     const NAME: &'static str = "developer";
+}
+
+/// Settings > Keyboard & shortcuts (design screenshot 33): the keyboard itself. The keys
+/// of the shortcuts are [`shortcuts::Shortcuts`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keyboard {
+    /// The xkb layout: `us`, `de`.
+    pub layout: String,
+    /// The variant of the layout, where it is not the usual one: `dvorak`.
+    pub variant: Option<String>,
+    /// How often a held key repeats, per second.
+    pub repeat_rate: u32,
+    /// How long a key is held before it repeats, in milliseconds.
+    pub repeat_delay: u32,
+    /// "Talk to Amity": hold a key and speak. Stored; nothing listens yet.
+    pub talk_to_amity: bool,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        // The sliders stand about where screenshot 33 has them: 70 % and 35 %.
+        Keyboard {
+            layout: "us".to_owned(),
+            variant: None,
+            repeat_rate: 30,
+            repeat_delay: 375,
+            talk_to_amity: false,
+        }
+    }
+}
+
+impl Settings for Keyboard {
+    const NAME: &'static str = "keyboard";
+}
+
+impl Keyboard {
+    /// The slowest and the fastest repeat the slider offers, per second.
+    pub const RATE: (u32, u32) = (5, 40);
+    /// The shortest and the longest delay the slider offers, in milliseconds.
+    pub const DELAY: (u32, u32) = (150, 800);
+
+    /// The rate and the delay as they are applied: within what the sliders offer,
+    /// whatever a file says.
+    pub fn repeat(&self) -> (u32, u32) {
+        (
+            self.repeat_rate.clamp(Self::RATE.0, Self::RATE.1),
+            self.repeat_delay.clamp(Self::DELAY.0, Self::DELAY.1),
+        )
+    }
+
+    /// The layout as it is applied: a name xkb can be given, or `us`.
+    pub fn layout(&self) -> (&str, Option<&str>) {
+        let plain = |name: &str| {
+            !name.is_empty()
+                && name.len() <= 32
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        };
+        if plain(&self.layout) {
+            (
+                &self.layout,
+                self.variant.as_deref().filter(|variant| plain(variant)),
+            )
+        } else {
+            ("us", None)
+        }
+    }
 }
 
 /// Settings > Storage (design screenshot 35).
