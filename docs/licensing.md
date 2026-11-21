@@ -85,6 +85,10 @@ LGPL libraries are linked dynamically only, as the rules require.
 | `assets/wallpapers/amity-default.png` and the Amity emblem cut from it | owner-supplied artwork; rights remain with the owner | see `assets/icons/BRAND-SOURCE.md`; installed in the image as the default wallpaper |
 | `assets/icons/source/*.svg` | MIT (`assets/icons/LICENSE`) | original designs |
 | `crates/amity-comp/resources/cursor.rgba`, `numbers.png` | MIT (from Smithay's anvil) | fallback pointer image when no cursor theme is installed; the digit sheet is unused |
+| `crates/amity-ui/assets/icons/feather/*.svg` | MIT (`feather/LICENSE`) | a subset of Feather 4.29.0, unmodified; compiled into the shell and the Amity apps |
+| `crates/amity-ui/assets/icons/own/*.svg`, `crates/amity-ui/assets/apps/*.svg` | the repository's licence | AmityOS drawings: symbols Feather lacks or draws in other proportions, and the application icons |
+| `crates/amity-ui/assets/fonts/SpaceGrotesk-Variable.ttf` | OFL-1.1 (`SpaceGrotesk-OFL.txt` beside it) | Space Grotesk 2.0.0, unmodified; compiled into the shell and the Amity apps as the display face |
+| `crates/amity-ui/assets/emblem/*.png` | owner-supplied artwork | the emblem at four sizes, cut by `tooling/brand_assets.py` from the wallpaper |
 
 ## Operating system image
 
