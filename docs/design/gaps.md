@@ -45,9 +45,11 @@ entry says so and is marked **owner decision**.
 | 1.16 | Slips inside 36 | The heading "VALUE" stands 42 px left of the column of values, and the crosses that remove a variable touch the card's edge. | Followed as drawn. Say so if these are slips to correct. |
 | 1.17 | Section labels | Spaced out by 0.06 em in Settings (28 to 38); not spaced out in the launcher (02). | Each as its own screenshot has it. |
 | 1.18 | Key caps | 23 high on the sheet and in the taskbar (04, 01); 19 high in the launcher's footer (02). | Each as its own screenshot has it. |
-| 1.19 | The scrim behind a panel | A veil of 54% and a more colourful blur behind the launcher (02); 60% and a plainer blur behind the power dialog (14). | The veil is each screenshot's own. The blur is the compositor's and is one for both, with the colourfulness between the two. |
+| 1.19 | The scrim behind a panel | A veil of 54% and a more colourful blur behind the launcher (02); 60% and a plainer blur behind the power dialog (14); 75% behind the shortcut sheet (27). | The veil is each screenshot's own. The blur is the compositor's and is one for both, with the colourfulness between the two. |
 | 1.20 | The crossed-out cloud | In the dialog of 15 a whole cloud with a stroke through it; in the taskbar of the same screenshot only the part of the cloud left of the stroke. | Each as it is drawn: two symbols of AmityOS's own (`cloud-slash`, `cloud-cut`). |
 | 1.21 | The taskbar's shadow | On the bare desktop the taskbar casts a shadow (01); where the desktop is veiled, behind a window or a dialog, there is none around it (07, 15, 17). | As measured: a shadow on the bare desktop only. |
+| 1.22 | A terminal by keys | "New terminal: Ctrl `" on the shortcut sheet (27), under "Terminal"; "Open Terminal: Ctrl Alt T" in Settings > Keyboard & shortcuts (33). | Both: Ctrl+Alt+T starts a terminal from anywhere (33). The sheet's "Terminal" and "Files" cards list the shortcuts of those applications, which they will have when they are built; in the launcher Ctrl+` opens a terminal in the highlighted project (02). |
+| 1.23 | Key caps | Outlined and 23 high in the sheet's rows; filled, 20 high and without outline in the line under its title (27); 19 high in the launcher's footer (02). | Each as its own screenshot has it. |
 
 ## 2. Screenshots that contradict the brief
 
@@ -76,6 +78,8 @@ phase that builds the feature.
 | 2.16 | Requests made while Amity cannot be reached | "2 requests will send when you're back online", with a link "View" (15). | Where they are kept, how many, in which order they are sent, and where their answers go is not said. | Kept in the user's state directory (`amity-queue.json`, readable by the user only), 50 at most, sent oldest first as soon as Amity answers again; each answer is offered in a notification. A 51st request is refused and said so. A request is sent at least once: if the session ends between an answer and the note of it, it is sent again. A file in the queue's place that is not a queue is set aside (`amity-queue.json.bad`), never written over. |
 | 2.17 | Why Amity cannot be reached | "No internet connection · last connected 23:02" (15). | Only this cause is drawn. | "No internet connection" when the computer has no default route. Otherwise "The stand-in for Amity Cloud is acting offline" (while the stand-in answers, decision 0006), later "Amity Cloud does not answer"; "Nobody is signed in" when that is why. "last connected" is when Amity last answered in this session, and is left out when it has not. |
 | 2.18 | "Network settings" | A button of the dialog (15). | Settings > Network & Wi-Fi is screenshot 31. | Starts Settings on that page. The page itself is not built yet. |
+| 2.19 | Shortcuts for what is not built | The sheet (27) lists 30 shortcuts; 33 lets them be changed. | The lock screen, the control centre, screenshots, the overview, workspaces, snap layouts and Amity's requests do not exist yet. | Their keys are reserved (they cannot be given to something else) and do nothing: the key goes to the application as before. On the sheet they are shown fainter. Working now: Ask Amity, Settings, the shortcut sheet, a terminal, snapping left and right, maximize and restore, switching and closing windows, the power dialog. |
+| 2.20 | Which shortcuts can be changed | 33 shows one being changed ("Press new keys…"). | Whether every shortcut can be is not said. | All but four: "Switch windows" (it works for as long as its modifier is held and steps on its key), and Amity's "Approve request", "Deny request" and "Ask about selection", which belong to the surface that shows a request. The power key always opens the power dialog. |
 
 ## 3. Needed but not in the screenshots
 
@@ -124,6 +128,9 @@ model and is open to review.
 | 3.38 | Amity offline: "Try again" under way; fewer or no waiting requests | The button reads "Trying…" and cannot be pressed. "1 request will send…"; without waiting requests the card is not there and the dialog is shorter. |
 | 3.39 | Amity is back: the answers to what waited | A notification as in 01 for each: the information symbol, "Amity answered", the request in the code face, the buttons "Show answer" (opens the launcher with the answer) and "Dismiss". Three at most are shown at once; an older one makes way, with its answer (answers are not kept anywhere else until Amity Chat, 16, exists). |
 | 3.40 | The taskbar's Amity state where Amity is its stand-in | An amber dot and "amity · stand-in" (two lines in the full taskbar, as "amity · cloud" in 01). Offline in the full taskbar: the field of 15 in the prompt's place, a red dot and "amity · offline" in two lines. |
+| 3.41 | Shortcut sheet: a search under way; nothing found | Only the cards with a matching row are shown, with those rows (all rows of a card whose title matches), in the same grid. "No shortcut matches “…”" in `muted` where the cards were. |
+| 3.42 | Shortcut sheet: a shortcut whose screen is not built | The row's label and key caps at 45% of their colour. |
+| 3.43 | A program that could not be started by its keys | A notification as in 01: the failure symbol, "… could not be started", the reason in the code face, "Dismiss". |
 
 ## 4. Accessibility changes and technical limits
 

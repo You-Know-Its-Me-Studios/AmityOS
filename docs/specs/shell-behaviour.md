@@ -309,6 +309,33 @@ The shell asks every 5 seconds whether Amity can be reached. While it cannot:
 
 The waiting requests are kept in the user's state directory (`~/.local/state/amityos/amity-queue.json`, readable by the user only), so they are still there after a sign-out or a restart.
 
+### 3.8 Keyboard shortcuts and the shortcut sheet
+
+Design screenshots 27 and 33. Checked by `tooling/launcher_test.sh` and by unit tests of `amity-config` and `amity-comp`.
+
+**One table.** What each shortcut does, and the keys it has unless the user gave it others, is in `amity_config::shortcuts`. The compositor acts on it, the shortcut sheet lists it, and Settings > Keyboard & shortcuts changes it. The user's keys and the user's own shortcuts are stored in `~/.config/amityos/shortcuts.json`; the compositor looks at the file when a key is pressed, at most once a second, so a change holds from the next key on.
+
+| Shortcut | Keys | State |
+|---|---|---|
+| Ask Amity (the launcher) | Super+Space | works |
+| Shortcut sheet | Super+/ | works |
+| Settings | Super+I | works |
+| Open Terminal | Ctrl+Alt+T | works: the first installed terminal, in the home directory |
+| Snap left, Snap right | Super+Left, Super+Right | work (§5) |
+| Maximize, Restore | Super+Up, Super+Down | work (§5) |
+| Switch windows | Alt+Tab, with Shift backwards | works (§4); cannot be changed |
+| Close window | Ctrl+Q | works |
+| Shut down or restart | Ctrl+Alt+Delete; the power key always | works |
+| Lock screen, Control center, Screenshot, Overview, workspaces, Snap layouts, Amity's requests | as on the sheet | not built: the keys are reserved and do nothing |
+
+**Matching.** A shortcut is matched by the key itself, not by what the key types with the modifiers held: Ctrl+Shift+/ is the key `/` with Ctrl and Shift, though it types `?`. Letters are matched by the Latin letter on the key, so they work on a layout without Latin letters. Where a shortcut's key is typed with Shift on the layout in use (`/` on a German keyboard), the shortcut is matched by what is typed. Keys without Super, Ctrl or Alt are never a shortcut of the system. While one of the shell's dialogs has the keyboard, the shortcuts that act on the window behind it do not apply (§3.1).
+
+**The user's own shortcuts** run a command. They are started like an application from the launcher (§3.5). Where one has the keys of a shortcut of the system, the system's applies.
+
+**The shortcut sheet** covers the screen. Its keys toggle it; Escape and its close button close it; it takes the place of the launcher, the power dialog and the offline dialog, and they take its place. The keyboard is in its search field: typing shows only the rows whose label or keys contain the text, whatever the case, and all rows of a card whose title does. Shortcuts whose screens are not built are shown fainter.
+
+**A program that cannot be started** by its keys (no terminal is installed, a custom command does not exist) is said in a notification.
+
 ---
 
 ## 4. MRU window switcher

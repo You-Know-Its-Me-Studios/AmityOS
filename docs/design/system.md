@@ -397,6 +397,17 @@ applications get the title bar above from the compositor.
   gaps of 2, `amity_ui::dashed`), the cut cloud symbol at 16 and 14 px text in `muted`,
   centred in the bar. Amity's state: a 7 px dot in `danger` and the label in `#FCA5A5`.
   Without status icons and workspace the state is one line, followed by a separator.
+- **Shortcut sheet (27):** the whole screen on a scrim (veil `#050412` at 75%), content
+  64 from the sides and 41 from the top.
+  - Title `display` (32 px); under it a line of 14 px in `body` with filled key caps (20
+    high, radius 6.5, `text` at 10%, 12 px text). Search field 380 x 44, radius 12, `text`
+    at 6%, border `violet_mid` at 40%, symbol 16 in `violet_soft`, placeholder in the
+    browser's grey `#757575`. Close button 44 x 44, radius 12, `text` at 8%, symbol 20.
+  - Cards 427, 426 and 427 wide, 251 high, 16 apart, radius 16: the panel colour
+    `#100D25` at 85.5% over the scrim, border `text` at 10%. Headings 13 px in weight 600,
+    upper case, not spaced out, `violet_soft`. Rows 38 apart, labels 14 px in `#E4E1F7`.
+  - Key caps of the rows: 23 high, radius 5.5, `text` at 8%, border `text` at 15%, 12 px
+    in weight 500, 8.95 at each side of the text, 4.4 apart.
 - **Launcher (02):** 802 wide, 96 from the top, radius 24, on a scrim.
   - Field 56 high, radius 16, fill `text` at 5%, border `violet_mid` at 55%, always with
     the 4 px focus halo; emblem 34; text 18 px in weight 500; a compact primary button

@@ -41,6 +41,13 @@
     "percent_over_8": 0.68,
     "percent_over_32": 0.38
   },
+  "27": {
+    "reference": "27 - Keyboard Shortcuts.png",
+    "comparison": "27-keyboard-shortcuts.jpg",
+    "mean_difference": 2.229,
+    "percent_over_8": 1.6,
+    "percent_over_32": 1.07
+  },
   "28": {
     "reference": "28 - Settings - Appearance.png",
     "comparison": "28-settings-appearance.jpg",
