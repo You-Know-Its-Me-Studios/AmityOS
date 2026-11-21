@@ -13,7 +13,7 @@ use iced::{
     event,
     futures::{channel::mpsc, SinkExt, Stream, StreamExt},
     keyboard::{self, key::Named, Key},
-    widget::{image, mouse_area, responsive, space},
+    widget::{image, mouse_area, responsive, sensor, space},
     window, Color, Element, Subscription, Task, Theme,
 };
 use iced_layershell::{
@@ -25,17 +25,18 @@ use crate::{
     channel,
     fixture::{self, Fixture},
     logic::{
-        application_name, clone_folder_name, initials, move_selection, page_start, power_command, real_name,
-        repository_address, task_action, task_order, terminal, time_ago, tools, without_credentials,
+        application_name, clone_folder_name, ellipsize, has_default_route, initials, move_selection,
+        page_start, power_command, real_name, repository_address, task_action, task_order, terminal,
+        time_ago, tools, without_credentials,
     },
     model::{
-        Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
-        LauncherState, Mark, Notice, Picture, PowerChoice, PowerDialog, Press, Project, Sections, Status,
-        Taskbar, Toast, WorkspaceKind,
+        AmityLink, AppButton, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode, LauncherState, Mark,
+        Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project, Sections, Status, Taskbar,
+        Toast, ToastAction, ToastKind, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        launcher, overlay, power, taskbar, toast,
+        launcher, offline, overlay, power, taskbar, toast,
     },
 };
 
@@ -48,6 +49,20 @@ pub const PROJECT_ROWS: usize = 3;
 /// Longest search text, in characters (§3.3), and longest request to Amity.
 pub const QUERY_LIMIT: usize = 80;
 pub const REQUEST_LIMIT: usize = 2000;
+/// How often Amity's link is looked at: the taskbar says within this time that Amity
+/// cannot be reached, and what waited is sent within this time of Amity being back.
+const AMITY_LOOK: std::time::Duration = std::time::Duration::from_secs(5);
+/// The key of the notification action that shows what Amity answered.
+const ANSWER_KEY: &str = "amity-answer";
+/// How many answers to requests that had waited are offered in notifications at once.
+const ANSWERS_SHOWN: usize = 3;
+
+/// A request to Amity and what came of it.
+#[derive(Clone, Debug)]
+pub struct Asked {
+    request: amityd::Request,
+    result: Result<amityd::Reply, amityd::Error>,
+}
 
 /// A row of the launcher's search: an application or a file.
 pub enum SearchRow<'a> {
@@ -218,9 +233,31 @@ pub enum Message {
     LauncherAction(LauncherAction),
     /// The projects of the home directory were looked up.
     ProjectsFound(Vec<Project>),
-    /// Amity answered, or a clone ended (`true`): the number of that piece of the
-    /// launcher's work, and what there is to say.
+    /// A clone ended (`true`), or an action of the launcher did: the number of that
+    /// piece of the launcher's work, and what there is to say.
     LauncherSaid(u64, bool, Notice),
+    /// Amity answered a request of the launcher, or could not be reached: the number of
+    /// that piece of work, and what was asked and came of it.
+    AmityAnswered(u64, Option<Asked>),
+    /// Time to look at Amity's link.
+    AmityTick,
+    /// Amity's link was looked at; `None` when that did not finish.
+    AmitySeen(Option<amityd::Status>),
+    /// A request that had waited for Amity was sent, or could not be.
+    WaitingSent(Option<Asked>),
+    /// The taskbar's field that says Amity is offline was pressed.
+    OpenOffline,
+    CloseOffline,
+    /// "View" in the offline dialog: lists the waiting requests, or hides them.
+    OfflineView,
+    /// "Forget these requests" under the listed requests.
+    OfflineForget,
+    /// "Try again" in the offline dialog.
+    OfflineRetry,
+    /// "Network settings" in the offline dialog.
+    OfflineNetwork,
+    /// The desktop was laid out: the size of the screen.
+    ScreenSized(iced::Size),
     /// The files of search number N were found.
     FilesFound(u64, Vec<FoundFile>),
     Query(String),
@@ -275,6 +312,27 @@ pub struct Shell {
     /// Settings > Appearance, and when its file was last seen to change.
     appearance: Appearance,
     appearance_stamp: Option<std::time::SystemTime>,
+    /// What answers when Amity is asked, as last seen; who that was (the service or
+    /// its stand-in); and when Amity last answered in this session.
+    amity: AmityLink,
+    amity_source: amityd::Source,
+    amity_last_answered: Option<DateTime<Local>>,
+    /// Requests that wait for Amity to be reachable again, and whether one of them is
+    /// being sent.
+    waiting: amityd::Queue,
+    sending: bool,
+    /// The dialog that says Amity cannot be reached, while it is open; and the place
+    /// of its panel as the compositor was last told.
+    offline: Option<OfflineDialog>,
+    offline_surface: Option<window::Id>,
+    offline_glass: Option<(i32, i32, i32, i32)>,
+    /// What Amity answered to requests that had waited, by the notification that
+    /// offers each answer.
+    answers: Vec<(u32, String)>,
+    /// The id the next notification of the shell gets.
+    next_toast: u32,
+    /// The size of the screen, once the desktop has been laid out.
+    screen: Option<iced::Size>,
     /// The shadow the compositor was last told the taskbar casts.
     taskbar_shadow: Option<GlassShadow>,
     /// The taskbar is off screen (auto-hide).
@@ -424,12 +482,14 @@ fn window_picture(window: &WindowInfo, catalogue: &[DesktopEntry]) -> Picture {
 
 /// The taskbar of a running session: one button per window in creation order, the
 /// clock, and the parts whose services exist. Parts without a service are not shown.
+/// `amity` is what answers when Amity is asked, as last seen.
 pub fn session_taskbar(
     windows: &[WindowInfo],
     focused: Option<u64>,
     catalogue: &[DesktopEntry],
     now: DateTime<Local>,
     appearance: &Appearance,
+    amity: AmityLink,
 ) -> Taskbar {
     let apps = task_order(windows)
         .into_iter()
@@ -446,18 +506,16 @@ pub fn session_taskbar(
         .collect();
     Taskbar {
         sections: Sections {
-            // Shown once the services behind them exist.
-            agent: false,
+            // Shown once the services behind them exist. Amity's state is what its
+            // stand-in reports (decision 0006).
             status: false,
             workspace: false,
             prompt: appearance.show_prompt,
             ..Sections::FULL
         },
         apps,
-        agent: Agent {
-            kind: AgentKind::Stopped,
-            detail: "offline".to_owned(),
-        },
+        agent: amity.agent(),
+        offline: amity == AmityLink::Offline,
         status: Status::default(),
         workspace: "Personal".to_owned(),
         time: now.format("%H:%M").to_string(),
@@ -482,6 +540,8 @@ impl Shell {
         };
         theme::set_accent(amity_ui::tokens::Accent::from_name(&appearance.accent).unwrap_or_default());
         theme::set_glass_opacity(appearance.glass_opacity());
+        let amity_status = amityd::provider().status();
+        let amity = AmityLink::of(&amity_status);
         let mut shell = Shell {
             connected,
             windows: Vec::new(),
@@ -494,7 +554,7 @@ impl Shell {
             power: None,
             started: now,
             toast_surface: None,
-            bar: session_taskbar(&[], None, &catalogue, now, &appearance),
+            bar: session_taskbar(&[], None, &catalogue, now, &appearance, amity),
             catalogue,
             query: String::new(),
             results: Vec::new(),
@@ -507,6 +567,22 @@ impl Shell {
             backdrop: backdrop_for(&appearance.wallpaper),
             appearance,
             appearance_stamp,
+            amity,
+            amity_source: amity_status.source,
+            amity_last_answered: amity.answers().then_some(now),
+            // A design fixture shows what its reference has, not what waits here.
+            waiting: if fixture.is_some() {
+                amityd::Queue::load_from(None)
+            } else {
+                amityd::Queue::load()
+            },
+            sending: false,
+            offline: None,
+            offline_surface: None,
+            offline_glass: None,
+            answers: Vec::new(),
+            next_toast: 1,
+            screen: None,
             taskbar_shadow: None,
             taskbar_hidden: false,
             taskbar_revealed: false,
@@ -522,6 +598,7 @@ impl Shell {
             shell.desktop = fixture.desktop.clone();
             shell.toasts = fixture.toasts.clone();
             shell.power = fixture.power.clone();
+            shell.offline = fixture.offline.clone();
         }
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
@@ -555,7 +632,16 @@ impl Shell {
         } else {
             Task::none()
         };
-        (shell, Task::batch([open_taskbar, toasts, power, launcher]))
+        // And the dialog that says Amity cannot be reached.
+        let offline = if shell.offline.is_some() {
+            shell.open_offline()
+        } else {
+            Task::none()
+        };
+        (
+            shell,
+            Task::batch([open_taskbar, toasts, power, launcher, offline]),
+        )
     }
 
     pub fn namespace() -> String {
@@ -567,8 +653,232 @@ impl Shell {
         match &self.fixture {
             Some(fixture) => fixture.dim,
             None if self.windows.iter().any(|window| !window.minimized) => Dim::Window,
+            None if self.offline_surface.is_some() => Dim::Dialog,
             None => Dim::None,
         }
+    }
+
+    /// Why Amity cannot be reached, and when it last answered: the line under the
+    /// title of the offline dialog.
+    fn offline_detail(&self) -> String {
+        let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+        let reason = match (self.amity, self.amity_source) {
+            (AmityLink::SignedOut, _) => "Nobody is signed in",
+            _ if !has_default_route(&read("/proc/net/route"), &read("/proc/net/ipv6_route")) => {
+                "No internet connection"
+            }
+            (_, amityd::Source::StandIn) => "The stand-in for Amity Cloud is acting offline",
+            (_, amityd::Source::Cloud) => "Amity Cloud does not answer",
+        };
+        match self.amity_last_answered {
+            Some(time) => format!("{reason} · last connected {}", time.format("%H:%M")),
+            None => reason.to_owned(),
+        }
+    }
+
+    /// The dialog's content as things are now, while the dialog is open. What the user
+    /// did in it stays.
+    fn refresh_offline(&mut self) {
+        if self.offline.is_none() {
+            return;
+        }
+        let detail = self.offline_detail();
+        let waiting: Vec<String> = self
+            .waiting
+            .requests()
+            .iter()
+            .map(|request| request.text.clone())
+            .collect();
+        if let Some(dialog) = &mut self.offline {
+            dialog.detail = detail;
+            dialog.listed &= !waiting.is_empty();
+            dialog.waiting = waiting;
+        }
+        self.sync_offline_glass();
+    }
+
+    /// Tells the compositor where the offline dialog's panel is, so that it blurs what
+    /// is behind it. The place is known once the size of the screen is, and is told
+    /// again only when it changes: every telling makes the compositor draw the screen
+    /// anew.
+    fn sync_offline_glass(&mut self) {
+        let (Some(dialog), Some(screen), Some(_)) = (&self.offline, self.screen, self.offline_surface) else {
+            return;
+        };
+        let (left, top, width, height) = offline::place(dialog, screen);
+        let place = (left as i32, top as i32, width as i32, height as i32);
+        if self.offline_glass == Some(place) {
+            return;
+        }
+        self.offline_glass = Some(place);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-offline".to_owned(),
+            regions: vec![GlassRegion {
+                x: place.0,
+                y: place.1,
+                width: place.2,
+                height: place.3,
+                radius: offline::CORNER as u16,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Panel,
+            }],
+        });
+    }
+
+    /// Opens the dialog that says Amity cannot be reached. It takes the place of the
+    /// launcher and of the power dialog: one of the shell's dialogs at a time has the
+    /// keyboard.
+    fn open_offline(&mut self) -> Task<Message> {
+        let close_launcher = self.close_launcher();
+        let close_power = self.close_power();
+        if self.offline_surface.is_some() {
+            self.refresh_offline();
+            return Task::batch([close_launcher, close_power]);
+        }
+        // A design fixture brings the dialog of its reference.
+        if self.offline.is_none() {
+            self.offline = Some(OfflineDialog::default());
+        }
+        let id = window::Id::unique();
+        self.offline_surface = Some(id);
+        if self.fixture.is_none() {
+            self.refresh_offline();
+        } else {
+            self.sync_offline_glass();
+        }
+        // The desktop is veiled while the dialog stands on it.
+        self.sync_taskbar_glass();
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-offline".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close_launcher, close_power, open])
+    }
+
+    fn close_offline(&mut self) -> Task<Message> {
+        self.offline = None;
+        self.offline_glass = None;
+        match self.offline_surface.take() {
+            Some(id) => {
+                self.sync_taskbar_glass();
+                Task::done(Message::RemoveWindow(id))
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// Asks how Amity's link is, off the interface's thread. A design fixture stays as
+    /// its reference has it.
+    fn look_at_amity(&self) -> Task<Message> {
+        if self.fixture.is_some() {
+            return Task::none();
+        }
+        on_worker(|| Some(amityd::provider().status()), Message::AmitySeen)
+    }
+
+    /// Amity's link was looked at. When Amity answers again, the dialog that said it
+    /// could not be reached has nothing left to say, and what waited is sent.
+    fn amity_seen(&mut self, status: Option<amityd::Status>) -> Task<Message> {
+        if let Some(dialog) = &mut self.offline {
+            dialog.trying = false;
+        }
+        let Some(status) = status else {
+            return Task::none();
+        };
+        let link = AmityLink::of(&status);
+        let changed = link != self.amity;
+        self.amity = link;
+        self.amity_source = status.source;
+        if link.answers() {
+            self.amity_last_answered = Some(Local::now());
+        }
+        if changed {
+            self.refresh_taskbar();
+            if self.launcher.is_some() {
+                self.prompt.link = link;
+            }
+        }
+        if link.answers() {
+            let close = self.close_offline();
+            return Task::batch([close, self.send_waiting()]);
+        }
+        self.refresh_offline();
+        Task::none()
+    }
+
+    /// Sends the request that has waited longest, if Amity answers and none is on its
+    /// way. It leaves the queue when its answer is here.
+    fn send_waiting(&mut self) -> Task<Message> {
+        if self.sending || !self.amity.answers() || self.fixture.is_some() {
+            return Task::none();
+        }
+        let Some(request) = self.waiting.requests().first().cloned() else {
+            return Task::none();
+        };
+        self.sending = true;
+        on_worker(
+            move || {
+                let result = amityd::provider().ask(&request);
+                Some(Asked { request, result })
+            },
+            Message::WaitingSent,
+        )
+    }
+
+    /// Shows a notification of the shell's own, the newest first.
+    fn notify(&mut self, kind: ToastKind, title: &str, detail: String, actions: &[(&str, &str)]) -> u32 {
+        let id = self.next_toast;
+        self.next_toast += 1;
+        self.toasts.insert(
+            0,
+            Toast {
+                id,
+                kind,
+                title: title.to_owned(),
+                detail,
+                age: "now".to_owned(),
+                actions: actions
+                    .iter()
+                    .map(|(label, key)| ToastAction {
+                        label: (*label).to_owned(),
+                        key: (*key).to_owned(),
+                    })
+                    .collect(),
+            },
+        );
+        id
+    }
+
+    /// Starts Settings on one of its pages.
+    fn open_settings(&self, page: &str) -> Result<(), String> {
+        let entry = DesktopEntry {
+            id: "amity-settings".to_owned(),
+            name: "Settings".to_owned(),
+            generic_name: None,
+            comment: None,
+            exec: format!("amity-settings --page {page}"),
+            icon: None,
+            terminal: false,
+            path: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            keywords: Vec::new(),
+            source: PathBuf::new(),
+        };
+        self.app_launcher
+            .launch(&entry, &[])
+            .map(|_| ())
+            .map_err(|error| format!("Settings could not be started: {error}"))
     }
 
     /// Tells the compositor what the taskbar is: glass over its whole surface, which
@@ -610,6 +920,7 @@ impl Shell {
             Subscription::run(channel::events).map(Message::Channel),
             Subscription::run(minute_ticks),
             iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::SettingsTick),
+            iced::time::every(AMITY_LOOK).map(|_| Message::AmityTick),
             window::open_events().map(Message::SurfaceOpened),
             window::close_events().map(Message::SurfaceClosed),
             event::listen_with(surface_keys),
@@ -632,6 +943,11 @@ impl Shell {
             }
         } else if Some(id) == self.launcher {
             launcher::view(self)
+        } else if Some(id) == self.offline_surface {
+            match &self.offline {
+                Some(dialog) => responsive(move |size| offline::view(dialog, size)).into(),
+                None => space().into(),
+            }
         } else if Some(id) == self.switcher_surface {
             overlay::switcher(self)
         } else if Some(id) == self.toast_surface {
@@ -646,10 +962,14 @@ impl Shell {
                 TaskbarPosition::Top => reserved,
                 TaskbarPosition::Bottom => 0.0,
             };
-            responsive(move |size| {
+            // The desktop covers the screen: its size is the screen's, which the shell
+            // needs to say where a dialog on it stands.
+            sensor(responsive(move |size| {
                 let rows = fixed_rows.unwrap_or_else(|| background::rows_for(size.height - reserved));
                 background::view(&self.backdrop, &self.desktop, rows, dim, icon_scale, top_inset)
-            })
+            }))
+            .on_show(Message::ScreenSized)
+            .on_resize(Message::ScreenSized)
             .into()
         }
     }
@@ -698,8 +1018,14 @@ impl Shell {
         &self.bar
     }
 
-    pub fn toast_count(&self) -> usize {
-        self.toasts.len()
+    /// The dialog that says Amity cannot be reached, while it is on the screen.
+    pub fn offline_dialog(&self) -> Option<&OfflineDialog> {
+        self.offline.as_ref().filter(|_| self.offline_surface.is_some())
+    }
+
+    /// The titles of the notifications that are shown, the newest first.
+    pub fn toast_titles(&self) -> Vec<&str> {
+        self.toasts.iter().map(|toast| toast.title.as_str()).collect()
     }
 
     /// [`Shell::update`], after which what the shell shows is written for tests when
@@ -721,6 +1047,7 @@ impl Shell {
                 &self.catalogue,
                 self.now,
                 &self.appearance,
+                self.amity,
             );
         }
     }
@@ -940,6 +1267,8 @@ impl Shell {
         if self.launcher.is_some() {
             return Task::none();
         }
+        // One of the shell's dialogs at a time has the keyboard.
+        let close_offline = self.close_offline();
         // Rescan on every open, so newly installed applications appear.
         self.catalogue = amity_apps::installed_applications();
         self.launch_error = None;
@@ -989,7 +1318,7 @@ impl Shell {
             },
             id,
         });
-        Task::batch([open, find_projects])
+        Task::batch([close_offline, open, find_projects])
     }
 
     /// Turns the launcher's field to another use, emptied.
@@ -1068,17 +1397,11 @@ impl Shell {
                 self.launcher_work += 1;
                 let work = self.launcher_work;
                 on_worker(
-                    move || match amityd::provider().ask(&request) {
-                        Ok(reply) => Notice {
-                            text: reply.text,
-                            failed: false,
-                        },
-                        Err(error) => Notice {
-                            text: error.to_string(),
-                            failed: true,
-                        },
+                    move || {
+                        let result = amityd::provider().ask(&request);
+                        Some(Asked { request, result })
                     },
-                    move |said| Message::LauncherSaid(work, false, said),
+                    move |asked| Message::AmityAnswered(work, asked),
                 )
             }
             LauncherMode::Clone => {
@@ -1170,7 +1493,8 @@ impl Shell {
         if self.power_surface.is_some() {
             return Task::none();
         }
-        let close_launcher = self.close_launcher();
+        // One dialog at a time has the keyboard.
+        let close_launcher = Task::batch([self.close_launcher(), self.close_offline()]);
         if self.power.is_none() {
             let user = std::env::var("USER").unwrap_or_default();
             let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
@@ -1352,7 +1676,8 @@ impl Shell {
                 CompositorMessage::ToggleLauncher => self.update(Message::ToggleLauncher),
                 CompositorMessage::Dismiss => {
                     let launcher = self.close_launcher();
-                    Task::batch([launcher, self.close_power()])
+                    let power = self.close_power();
+                    Task::batch([launcher, power, self.update(Message::CloseOffline)])
                 }
                 CompositorMessage::Power => self.open_power(),
                 CompositorMessage::Unknown => Task::none(),
@@ -1412,6 +1737,14 @@ impl Shell {
                 if Some(id) == self.power_surface {
                     self.power_surface = None;
                     self.power = None;
+                }
+                // Closed from outside: the desktop is no longer veiled for it, and the
+                // taskbar's field can open it again.
+                if Some(id) == self.offline_surface {
+                    self.offline_surface = None;
+                    self.offline = None;
+                    self.offline_glass = None;
+                    self.sync_taskbar_glass();
                 }
                 if Some(id) == self.switcher_surface {
                     self.switcher_surface = None;
@@ -1526,6 +1859,170 @@ impl Shell {
                 }
                 projects
             }
+            Message::AmityAnswered(work, asked) => {
+                // What comes back from an earlier opening of the launcher, or from before
+                // its field was turned to another use, is not shown. A request that
+                // could not be sent is kept all the same: it was made, and its answer
+                // will be offered when Amity is back.
+                if work != self.launcher_work || self.launcher.is_none() {
+                    if let Some(Asked {
+                        request,
+                        result: Err(amityd::Error::Offline),
+                    }) = asked
+                    {
+                        if self.waiting.push(request).is_ok() {
+                            self.amity = AmityLink::Offline;
+                            self.refresh_taskbar();
+                            self.refresh_offline();
+                        }
+                    }
+                    return Task::none();
+                }
+                self.prompt.busy = false;
+                let failed = |text: String| Some(Notice { text, failed: true });
+                match asked {
+                    // A worker that died.
+                    None => self.prompt.notice = failed("That did not finish.".to_owned()),
+                    Some(Asked {
+                        result: Ok(reply), ..
+                    }) => {
+                        self.amity_last_answered = Some(Local::now());
+                        self.prompt.notice = Some(Notice {
+                            text: reply.text,
+                            failed: false,
+                        });
+                    }
+                    // Amity cannot be reached: the request waits until it can be, and
+                    // the dialog that explains this takes the launcher's place.
+                    Some(Asked {
+                        request,
+                        result: Err(amityd::Error::Offline),
+                    }) => match self.waiting.push(request) {
+                        Ok(()) => {
+                            self.amity = AmityLink::Offline;
+                            self.refresh_taskbar();
+                            return self.open_offline();
+                        }
+                        Err(error) => {
+                            self.prompt.notice = failed(format!(
+                                "Amity Cloud cannot be reached, and the request could not be kept for later: \
+                                 {error}."
+                            ));
+                        }
+                    },
+                    Some(Asked {
+                        result: Err(error), ..
+                    }) => self.prompt.notice = failed(error.to_string()),
+                }
+                Task::none()
+            }
+            Message::AmityTick => self.look_at_amity(),
+            Message::AmitySeen(status) => self.amity_seen(status),
+            Message::WaitingSent(sent) => {
+                self.sending = false;
+                match sent {
+                    Some(Asked {
+                        request,
+                        result: Ok(reply),
+                    }) => {
+                        // It waits no longer; what Amity said is offered in a
+                        // notification.
+                        if self.waiting.requests().first() == Some(&request) {
+                            self.waiting.take_first();
+                        }
+                        self.amity_last_answered = Some(Local::now());
+                        let id = self.notify(
+                            ToastKind::Information,
+                            "Amity answered",
+                            ellipsize(&request.text, 36),
+                            &[("Show answer", ANSWER_KEY), ("Dismiss", "dismiss")],
+                        );
+                        self.answers.push((id, reply.text));
+                        // No more than a few answers are offered at once: the oldest
+                        // makes way, so that many requests that waited do not fill the
+                        // screen.
+                        while self.answers.len() > ANSWERS_SHOWN {
+                            let (oldest, _) = self.answers.remove(0);
+                            self.toasts.retain(|toast| toast.id != oldest);
+                        }
+                        let toasts = self.sync_toast_surface();
+                        Task::batch([toasts, self.send_waiting()])
+                    }
+                    // Nothing was in it: it would never be answered.
+                    Some(Asked {
+                        request,
+                        result: Err(amityd::Error::EmptyRequest),
+                    }) => {
+                        if self.waiting.requests().first() == Some(&request) {
+                            self.waiting.take_first();
+                        }
+                        self.send_waiting()
+                    }
+                    // Amity is away again, or the worker died: the request goes on
+                    // waiting, and the next look at the link decides.
+                    Some(Asked { result: Err(_), .. }) | None => Task::none(),
+                }
+            }
+            Message::OpenOffline => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                self.open_offline()
+            }
+            Message::CloseOffline => {
+                // A design fixture keeps the dialog of its reference.
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                self.close_offline()
+            }
+            Message::OfflineView => {
+                if let Some(dialog) = &mut self.offline {
+                    dialog.listed = !dialog.listed && !dialog.waiting.is_empty();
+                }
+                // The dialog is of another height now.
+                self.sync_offline_glass();
+                Task::none()
+            }
+            Message::OfflineForget => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                // What could not be forgotten on the disk goes on waiting, and shows.
+                let _ = self.waiting.clear();
+                self.refresh_offline();
+                Task::none()
+            }
+            Message::OfflineRetry => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                if let Some(dialog) = &mut self.offline {
+                    dialog.trying = true;
+                }
+                self.look_at_amity()
+            }
+            Message::OfflineNetwork => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                match self.open_settings("network") {
+                    Ok(()) => self.close_offline(),
+                    Err(problem) => {
+                        if let Some(dialog) = &mut self.offline {
+                            dialog.detail = problem;
+                        }
+                        Task::none()
+                    }
+                }
+            }
+            Message::ScreenSized(size) => {
+                if self.screen != Some(size) {
+                    self.screen = Some(size);
+                    self.sync_offline_glass();
+                }
+                Task::none()
+            }
             Message::FilesFound(number, files) => {
                 if number == self.prompt.search && self.prompt.mode == LauncherMode::Search {
                     self.prompt.files = files;
@@ -1575,6 +2072,11 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
+            Message::Key(id, key) if Some(id) == self.offline_surface => match key {
+                Key::Named(Named::Escape) => self.update(Message::CloseOffline),
+                Key::Named(Named::Enter) => self.update(Message::OfflineRetry),
+                _ => Task::none(),
+            },
             Message::Key(id, key) => {
                 if Some(id) != self.launcher {
                     return Task::none();
@@ -1614,9 +2116,24 @@ impl Shell {
                 }
                 Task::none()
             }
-            Message::ToastAction(id, _key) => {
+            Message::ToastAction(id, key) => {
                 self.toasts.retain(|toast| toast.id != id);
-                self.sync_toast_surface()
+                let answer = self
+                    .answers
+                    .iter()
+                    .position(|(toast, _)| *toast == id)
+                    .map(|at| self.answers.remove(at).1);
+                let toasts = self.sync_toast_surface();
+                // "Show answer": the launcher opens with what Amity said.
+                match answer.filter(|_| key == ANSWER_KEY && self.fixture.is_none()) {
+                    Some(text) => {
+                        let close = self.close_launcher();
+                        let open = self.open_launcher();
+                        self.prompt.notice = Some(Notice { text, failed: false });
+                        Task::batch([toasts, close, open])
+                    }
+                    None => toasts,
+                }
             }
             // Layer-shell requests are carried out by the runtime.
             _ => Task::none(),
@@ -1627,6 +2144,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::AgentKind;
 
     fn window(id: u64, app_id: &str, minimized: bool) -> WindowInfo {
         WindowInfo {
@@ -1644,7 +2162,14 @@ mod tests {
     fn a_session_taskbar_has_one_button_per_window_in_creation_order() {
         let now = Local::now();
         let windows = [window(2, "foot", false), window(1, "org.example.Editor", true)];
-        let bar = session_taskbar(&windows, Some(2), &[], now, &Appearance::default());
+        let bar = session_taskbar(
+            &windows,
+            Some(2),
+            &[],
+            now,
+            &Appearance::default(),
+            AmityLink::StandIn,
+        );
         let names: Vec<&str> = bar.apps.iter().map(|button| button.name.as_str()).collect();
         assert_eq!(names, ["Editor", "Foot"]);
         assert_eq!(bar.apps[0].mark, Mark::Running);
@@ -1661,15 +2186,32 @@ mod tests {
             &[],
             Local::now(),
             &Appearance::default(),
+            AmityLink::StandIn,
         );
         assert_eq!(bar.apps[0].mark, Mark::Running);
     }
 
     #[test]
     fn parts_without_a_service_are_hidden_in_a_session() {
-        let bar = session_taskbar(&[], None, &[], Local::now(), &Appearance::default());
-        assert!(bar.sections.apps && bar.sections.prompt && bar.sections.key_caps);
-        assert!(!bar.sections.agent && !bar.sections.status && !bar.sections.workspace);
+        let bar = |amity| session_taskbar(&[], None, &[], Local::now(), &Appearance::default(), amity);
+        let standing_in = bar(AmityLink::StandIn);
+        assert!(standing_in.sections.apps && standing_in.sections.prompt && standing_in.sections.key_caps);
+        assert!(!standing_in.sections.status && !standing_in.sections.workspace);
+        // Amity's state is shown: what answers is the stand-in, and the taskbar says so.
+        assert!(standing_in.sections.agent && !standing_in.offline);
+        assert_eq!(
+            (standing_in.agent.kind, standing_in.agent.detail.as_str()),
+            (AgentKind::StandIn, "stand-in")
+        );
+        // Not reachable: the prompt's place says so (screenshot 15).
+        let offline = bar(AmityLink::Offline);
+        assert!(offline.offline);
+        assert_eq!(
+            (offline.agent.kind, offline.agent.detail.as_str()),
+            (AgentKind::Offline, "offline")
+        );
+        assert_eq!(bar(AmityLink::Cloud).agent.kind, AgentKind::Ready);
+        assert!(!bar(AmityLink::SignedOut).offline);
     }
 
     #[test]
@@ -1679,7 +2221,7 @@ mod tests {
             icon_size: amity_config::IconSize::Large,
             ..Appearance::default()
         };
-        let bar = session_taskbar(&[], None, &[], Local::now(), &appearance);
+        let bar = session_taskbar(&[], None, &[], Local::now(), &appearance, AmityLink::StandIn);
         assert!(!bar.sections.prompt);
         assert!(bar.icon_scale > 1.0);
     }
@@ -1701,7 +2243,184 @@ mod tests {
     fn session() -> Shell {
         let (mut shell, _) = Shell::boot(false);
         shell.fixture = None;
+        // What waits for Amity in a test is not what waits on this computer, and is not
+        // kept on its disk.
+        shell.waiting = amityd::Queue::load_from(None);
+        shell.amity = AmityLink::StandIn;
         shell
+    }
+
+    fn status(link: amityd::Link) -> Option<amityd::Status> {
+        use amityd::Provider as _;
+        Some(amityd::StandIn::new(link).status())
+    }
+
+    fn unanswered(text: &str) -> Option<Asked> {
+        Some(Asked {
+            request: amityd::Request::new(text),
+            result: Err(amityd::Error::Offline),
+        })
+    }
+
+    #[test]
+    fn a_request_made_while_amity_is_away_waits_and_is_sent_when_amity_is_back() {
+        let mut shell = session();
+        let _ = shell.update(Message::ToggleLauncher);
+        shell.query = "Explain the build error".to_owned();
+        let _ = shell.update(Message::Submit);
+        let work = shell.launcher_work;
+        let _ = shell.update(Message::AmityAnswered(
+            work,
+            unanswered("Explain the build error"),
+        ));
+
+        // The launcher made way for the dialog, the taskbar says so, and the request waits.
+        assert!(!shell.launcher_open());
+        let dialog = shell.offline.clone().expect("the offline dialog");
+        assert_eq!(dialog.waiting, ["Explain the build error"]);
+        assert!(shell.offline_surface.is_some() && shell.dim() == Dim::Dialog);
+        assert!(shell.bar.offline && shell.amity == AmityLink::Offline);
+        assert_eq!(shell.waiting.len(), 1);
+
+        // "View" lists what waits; "Try again" is under way until the link was looked at.
+        let _ = shell.update(Message::OfflineView);
+        assert!(shell.offline.as_ref().unwrap().listed);
+        let _ = shell.update(Message::OfflineRetry);
+        assert!(shell.offline.as_ref().unwrap().trying);
+        let _ = shell.update(Message::AmitySeen(status(amityd::Link::Offline)));
+        let dialog = shell.offline.as_ref().unwrap();
+        assert!(!dialog.trying && dialog.listed && dialog.waiting.len() == 1);
+        // A look that did not finish ends the wait for it too.
+        let _ = shell.update(Message::OfflineRetry);
+        let _ = shell.update(Message::AmitySeen(None));
+        assert!(!shell.offline.as_ref().unwrap().trying);
+
+        // Amity is back: the dialog closes by itself and the request is on its way. It
+        // waits until its answer is here.
+        let _ = shell.update(Message::AmitySeen(status(amityd::Link::Connected)));
+        assert!(shell.offline.is_none() && shell.offline_surface.is_none());
+        assert!(!shell.bar.offline && shell.sending && shell.dim() == Dim::None);
+        assert_eq!(shell.waiting.len(), 1);
+        let answered = Asked {
+            request: amityd::Request::new("Explain the build error"),
+            result: Ok(amityd::Reply {
+                source: amityd::Source::StandIn,
+                text: "the answer".to_owned(),
+            }),
+        };
+        let _ = shell.update(Message::WaitingSent(Some(answered)));
+        assert!(shell.waiting.is_empty() && !shell.sending);
+        assert_eq!(shell.toast_titles(), ["Amity answered"]);
+
+        // "Show answer" opens the launcher with what Amity said.
+        let toast = shell.toasts[0].id;
+        let _ = shell.update(Message::ToastAction(toast, ANSWER_KEY.to_owned()));
+        assert!(shell.launcher_open() && shell.toasts.is_empty() && shell.answers.is_empty());
+        assert_eq!(shell.prompt.notice, Some(said("the answer")));
+    }
+
+    #[test]
+    fn only_a_few_answers_are_offered_at_once() {
+        let mut shell = session();
+        for number in 0..5 {
+            shell
+                .waiting
+                .push(amityd::Request::new(format!("request {number}")))
+                .unwrap();
+        }
+        for number in 0..5 {
+            let answered = Asked {
+                request: amityd::Request::new(format!("request {number}")),
+                result: Ok(amityd::Reply {
+                    source: amityd::Source::StandIn,
+                    text: format!("answer {number}"),
+                }),
+            };
+            let _ = shell.update(Message::WaitingSent(Some(answered)));
+        }
+        assert!(shell.waiting.is_empty());
+        // The newest three: the others made way, with their notifications.
+        assert_eq!(shell.toasts.len(), ANSWERS_SHOWN);
+        let kept: Vec<&str> = shell.answers.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(kept, ["answer 2", "answer 3", "answer 4"]);
+        let shown: Vec<u32> = shell.toasts.iter().map(|toast| toast.id).collect();
+        assert!(shell.answers.iter().all(|(id, _)| shown.contains(id)));
+    }
+
+    #[test]
+    fn a_request_made_just_before_the_launcher_closed_still_waits() {
+        let mut shell = session();
+        let _ = shell.update(Message::ToggleLauncher);
+        shell.query = "First".to_owned();
+        let _ = shell.update(Message::Submit);
+        let asked = shell.launcher_work;
+        // The launcher was closed before it was known that Amity is away: no dialog
+        // comes up, but the request was made, and waits.
+        let _ = shell.update(Message::CloseLauncher);
+        let _ = shell.update(Message::AmityAnswered(asked, unanswered("First")));
+        assert!(shell.offline.is_none() && !shell.launcher_open());
+        assert_eq!(shell.waiting.len(), 1);
+        assert!(shell.bar.offline);
+        // An answer that comes back late is dropped as before.
+        let late = Asked {
+            request: amityd::Request::new("First"),
+            result: Ok(amityd::Reply {
+                source: amityd::Source::StandIn,
+                text: "late".to_owned(),
+            }),
+        };
+        let _ = shell.update(Message::AmityAnswered(asked, Some(late)));
+        assert!(shell.prompt.notice.is_none());
+
+        // "Forget these requests" in the dialog: nothing waits any more.
+        let _ = shell.update(Message::OpenOffline);
+        let _ = shell.update(Message::OfflineView);
+        assert!(shell.offline.as_ref().unwrap().listed);
+        let _ = shell.update(Message::OfflineForget);
+        assert!(shell.waiting.is_empty());
+        let dialog = shell.offline.as_ref().unwrap();
+        assert!(dialog.waiting.is_empty() && !dialog.listed);
+
+        // Opening the launcher or the power dialog takes the offline dialog's place.
+        let _ = shell.update(Message::ToggleLauncher);
+        assert!(shell.launcher_open() && shell.offline.is_none() && shell.offline_surface.is_none());
+        let _ = shell.update(Message::OpenOffline);
+        assert!(shell.offline.is_some() && !shell.launcher_open());
+        // The surface closed from outside: the shell's idea of it follows.
+        let surface = shell.offline_surface.unwrap();
+        let _ = shell.update(Message::SurfaceClosed(surface));
+        assert!(shell.offline.is_none() && shell.offline_surface.is_none() && shell.dim() == Dim::None);
+
+        // The queue is full: the launcher stays and says that the request is not kept.
+        for number in 0..amityd::Queue::LIMIT {
+            shell
+                .waiting
+                .push(amityd::Request::new(format!("request {number}")))
+                .unwrap();
+        }
+        let _ = shell.update(Message::ToggleLauncher);
+        shell.query = "One too many".to_owned();
+        let _ = shell.update(Message::Submit);
+        let _ = shell.update(Message::AmityAnswered(
+            shell.launcher_work,
+            unanswered("One too many"),
+        ));
+        assert!(shell.launcher_open() && shell.offline.is_none() && !shell.prompt.busy);
+        let notice = shell.prompt.notice.clone().expect("a notice");
+        assert!(
+            notice.failed && notice.text.contains("could not be kept"),
+            "{}",
+            notice.text
+        );
+        assert_eq!(shell.waiting.len(), amityd::Queue::LIMIT);
+
+        // Amity away again while a waiting request is on its way: it goes on waiting.
+        shell.amity = AmityLink::StandIn;
+        let _ = shell.update(Message::AmitySeen(status(amityd::Link::Connected)));
+        assert!(shell.sending);
+        let _ = shell.update(Message::WaitingSent(unanswered("request 0")));
+        assert!(!shell.sending && shell.waiting.len() == amityd::Queue::LIMIT);
+        assert!(shell.toasts.is_empty());
     }
 
     fn said(text: &str) -> Notice {

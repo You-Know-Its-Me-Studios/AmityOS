@@ -193,6 +193,32 @@ pub fn repository_address(text: &str) -> Option<&str> {
     (!host.is_empty() && !host.starts_with('-') && !authority.starts_with('-')).then_some(text)
 }
 
+/// Whether the computer has a way to the internet: a default route, for IPv4 or IPv6,
+/// that is in use. `ipv4` and `ipv6` are the kernel's tables as `/proc/net/route` and
+/// `/proc/net/ipv6_route` give them. Without one, Amity cannot be reached because
+/// nothing can be ("No internet connection", design screenshot 15).
+pub fn has_default_route(ipv4: &str, ipv6: &str) -> bool {
+    const UP: u32 = 0x1;
+    const REJECT: u32 = 0x200;
+    let flags = |text: &str| u32::from_str_radix(text, 16).unwrap_or(0);
+    // Iface Destination Gateway Flags RefCnt Use Metric Mask ...
+    let by_ipv4 = ipv4.lines().skip(1).any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.len() >= 8 && fields[1] == "00000000" && fields[7] == "00000000" && flags(fields[3]) & UP != 0
+    });
+    // destination prefix source prefix next-hop metric refcount use flags device
+    let by_ipv6 = ipv6.lines().any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.len() >= 10
+            && fields[0].chars().all(|digit| digit == '0')
+            && fields[1] == "00"
+            && fields[9] != "lo"
+            && flags(fields[8]) & UP != 0
+            && flags(fields[8]) & REJECT == 0
+    });
+    by_ipv4 || by_ipv6
+}
+
 /// The name of the folder a clone of `address` gets: what the address ends in, without
 /// ".git". `None` when that is not a name a folder can safely have.
 pub fn clone_folder_name(address: &str) -> Option<&str> {
@@ -356,6 +382,30 @@ mod tests {
         ] {
             assert_eq!(clone_folder_name(address), None, "{address}");
         }
+    }
+
+    #[test]
+    fn a_default_route_is_a_way_to_the_internet() {
+        let header = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+        let local = "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
+        let default = "eth0\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+        assert!(has_default_route(&format!("{header}{default}{local}"), ""));
+        // Only the local network, or nothing at all.
+        assert!(!has_default_route(&format!("{header}{local}"), ""));
+        assert!(!has_default_route(header, ""));
+        assert!(!has_default_route("", ""));
+
+        let zeros = "00000000000000000000000000000000";
+        let hop = "fe800000000000000000000000000001";
+        let v6 = |flags: &str, device: &str| {
+            format!("{zeros} 00 {zeros} 00 {hop} 00000064 00000001 00000000 {flags} {device}\n")
+        };
+        assert!(has_default_route(header, &v6("00000003", "eth0")));
+        // The kernel's "no route" entry and the loopback are no way out.
+        assert!(!has_default_route(header, &v6("00200200", "lo")));
+        assert!(!has_default_route(header, &v6("00000201", "eth0")));
+        let link_local = format!("fe800000000000000000000000000000 40 {zeros} 00 {zeros} 00000100 00000001 00000000 00000001 eth0\n");
+        assert!(!has_default_route(header, &link_local));
     }
 
     #[test]

@@ -169,6 +169,10 @@ dependencies = [
 [[package]]
 name = "amityd"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "android-activity"

@@ -79,12 +79,20 @@ pub fn state(shell: &Shell) -> Value {
             "unsaved": dialog.unsaved.len(),
             "error": dialog.error,
         })),
+        "offline": shell.offline_dialog().map(|dialog| json!({
+            "detail": dialog.detail,
+            "waiting": dialog.waiting,
+            "listed": dialog.listed,
+            "trying": dialog.trying,
+        })),
         "taskbar": {
             "apps": shell.taskbar().apps.iter().map(|app| app.name.clone()).collect::<Vec<_>>(),
             "prompt": shell.taskbar().sections.prompt,
             "time": shell.taskbar().time,
+            "amity": shell.taskbar().agent.detail,
+            "offline": shell.taskbar().offline,
         },
-        "toasts": shell.toast_count(),
+        "toasts": shell.toast_titles(),
     })
 }
 

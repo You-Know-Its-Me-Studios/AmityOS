@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use amity_ui::icon::Art;
 
 use crate::model::{
-    Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, LauncherState, Mark, Picture, PowerChoice,
-    PowerDialog, Press, Project, Sections, Status, Taskbar, Toast, ToastAction, ToastKind, UnsavedApp,
-    WorkspaceKind,
+    Agent, AgentKind, AmityLink, AppButton, DesktopItem, Dim, LauncherState, Mark, OfflineDialog, Picture,
+    PowerChoice, PowerDialog, Press, Project, Sections, Status, Taskbar, Toast, ToastAction, ToastKind,
+    UnsavedApp, WorkspaceKind,
 };
 
 pub const FIXTURE_ENV: &str = "AMITY_SHELL_FIXTURE";
@@ -28,6 +28,8 @@ pub struct Fixture {
     pub power: Option<PowerDialog>,
     /// The launcher, open, and the text in its field.
     pub launcher: Option<(LauncherState, String)>,
+    /// The dialog that says Amity cannot be reached, open.
+    pub offline: Option<OfflineDialog>,
 }
 
 fn app(name: &str, art: Art, mark: Mark) -> AppButton {
@@ -61,6 +63,7 @@ fn taskbar(sections: Sections, time: &str) -> Taskbar {
         time: time.to_owned(),
         date: "Fri 20 Nov".to_owned(),
         icon_scale: 1.0,
+        offline: false,
     }
 }
 
@@ -115,6 +118,7 @@ fn desktop() -> Fixture {
         dim: Dim::None,
         power: None,
         launcher: None,
+        offline: None,
     }
 }
 
@@ -128,6 +132,7 @@ fn behind_a_window(time: &str) -> Fixture {
         dim: Dim::Window,
         power: None,
         launcher: None,
+        offline: None,
     }
 }
 
@@ -169,6 +174,39 @@ fn launcher() -> Fixture {
             state,
             "Scaffold a Godot 2D platformer with a save system".to_owned(),
         )),
+        offline: None,
+    }
+}
+
+/// Screenshot 15: Amity cannot be reached. The dialog that says so stands on the veiled
+/// desktop, two requests wait, and the taskbar shows the state.
+fn amity_offline() -> Fixture {
+    let mut bar = taskbar(
+        Sections {
+            agent: true,
+            ..Sections::REDUCED
+        },
+        "23:40",
+    );
+    bar.agent = AmityLink::Offline.agent();
+    bar.offline = true;
+    Fixture {
+        taskbar: bar,
+        desktop: Vec::new(),
+        toasts: Vec::new(),
+        dim: Dim::Dialog,
+        power: None,
+        launcher: None,
+        offline: Some(OfflineDialog {
+            detail: "No internet connection · last connected 23:02".to_owned(),
+            // The reference says how many wait, not what they are.
+            waiting: vec![
+                "Scaffold a Godot 2D platformer with a save system".to_owned(),
+                "Explain the last build error".to_owned(),
+            ],
+            listed: false,
+            trying: false,
+        }),
     }
 }
 
@@ -196,6 +234,7 @@ fn power_dialog() -> Fixture {
             error: None,
         }),
         launcher: None,
+        offline: None,
     }
 }
 
@@ -205,6 +244,7 @@ pub fn load(name: &str) -> Option<Fixture> {
         "01" => desktop(),
         "02" => launcher(),
         "14" => power_dialog(),
+        "15" => amity_offline(),
         "07" => behind_a_window("23:20"),
         "08" => behind_a_window("23:24"),
         "11" => behind_a_window("23:31"),

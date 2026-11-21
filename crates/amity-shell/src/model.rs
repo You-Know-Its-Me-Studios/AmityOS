@@ -48,13 +48,18 @@ pub struct AppButton {
     pub press: Press,
 }
 
-/// The four states of the Amity agent (design sheet, "Amity agent states").
+/// The states of the Amity agent: the four of the design sheet ("Amity agent states"),
+/// and what stands in their place while Amity itself is not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentKind {
     Ready,
     Working,
     Waiting,
     Stopped,
+    /// Amity Cloud does not exist yet: its stand-in answers (decision 0006).
+    StandIn,
+    /// Amity cannot be reached (design screenshot 15).
+    Offline,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +126,27 @@ pub struct Taskbar {
     pub date: String,
     /// Factor on the size of application icons (Settings > Appearance, "Icon size").
     pub icon_scale: f32,
+    /// Amity cannot be reached: the prompt says so instead of asking for a request.
+    pub offline: bool,
+}
+
+/// The dialog that says Amity cannot be reached (design screenshot 15), while it is
+/// open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OfflineDialog {
+    /// Why, and since when: "No internet connection · last connected 23:02".
+    pub detail: String,
+    /// The requests that wait for Amity, the oldest first.
+    pub waiting: Vec<String>,
+    /// Whether the waiting requests are listed ("View").
+    pub listed: bool,
+    /// Amity is being asked again ("Try again").
+    pub trying: bool,
+}
+
+impl OfflineDialog {
+    /// How many waiting requests the list shows at most.
+    pub const LISTED: usize = 5;
 }
 
 /// How the wallpaper is veiled, by what stands on the desktop. The later ones veil it
@@ -283,6 +309,37 @@ pub enum AmityLink {
     StandIn,
     Offline,
     SignedOut,
+}
+
+impl AmityLink {
+    /// What a provider's status says about the link.
+    pub fn of(status: &amityd::Status) -> AmityLink {
+        match (status.link, status.source) {
+            (amityd::Link::Offline, _) => AmityLink::Offline,
+            (amityd::Link::SignedOut, _) => AmityLink::SignedOut,
+            (amityd::Link::Connected, amityd::Source::StandIn) => AmityLink::StandIn,
+            (amityd::Link::Connected, amityd::Source::Cloud) => AmityLink::Cloud,
+        }
+    }
+
+    /// Whether a request would be answered.
+    pub fn answers(self) -> bool {
+        matches!(self, AmityLink::Cloud | AmityLink::StandIn)
+    }
+
+    /// How the taskbar shows it: the agent's state and the words after "amity ·".
+    pub fn agent(self) -> Agent {
+        let (kind, detail) = match self {
+            AmityLink::Cloud => (AgentKind::Ready, "cloud"),
+            AmityLink::StandIn => (AgentKind::StandIn, "stand-in"),
+            AmityLink::Offline => (AgentKind::Offline, "offline"),
+            AmityLink::SignedOut => (AgentKind::Stopped, "signed out"),
+        };
+        Agent {
+            kind,
+            detail: detail.to_owned(),
+        }
+    }
 }
 
 /// What the launcher's field is for.

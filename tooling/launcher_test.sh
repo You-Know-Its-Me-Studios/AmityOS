@@ -38,6 +38,7 @@ main() {
     record xdg-open "echo \"\$1\" >'$marks/opened'"
     record systemctl "echo \"\$*\" >'$marks/systemctl'"
     record loginctl "echo \"\$*\" >'$marks/loginctl'"
+    record amity-settings "echo \"\$*\" >'$marks/settings'"
     cat >"$home/.local/share/applications/test-terminal.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -56,9 +57,12 @@ EOF
 
     export LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
     export AMITY_WALLPAPER=/mnt/f/AmityOS/assets/wallpapers/amity-default.png
-    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_SESSION_ID -u AMITY_CLOUD_STAND_IN \
+    # The stand-in for Amity Cloud acts as the file says: the test takes it offline and
+    # brings it back. What waits for Amity meanwhile is kept in the test's own place.
+    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_SESSION_ID \
         HOME="$home" USER=tester PATH="$tools:$PATH" XDG_DATA_DIRS="$runtime/share" \
         XDG_RUNTIME_DIR="$runtime" AMITY_CONFIG_DIR="$runtime/config" \
+        AMITY_CLOUD_STAND_IN="file:$runtime/link" AMITY_STATE_DIR="$runtime/state" \
         AMITY_SHELL_STATE_FILE="$runtime/shell.json" \
         AMITY_COMP_HEADLESS_SIZE=1440x900 AMITY_COMP_HEADLESS_SCALE=1 \
         AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
@@ -129,6 +133,9 @@ PY
     # colour has two.
     check "the shell draws in a format with eight bits of opacity" \
         shows 'comp["outputs"][0]["layer_formats"] and all(f in ("Argb8888", "Abgr8888") for f in comp["outputs"][0]["layer_formats"])'
+
+    check "the taskbar says what answers for Amity: its stand-in" \
+        shows 'taskbar["amity"] == "stand-in" and not taskbar["offline"]'
 
     # --- the launcher asks Amity
     key super+space
@@ -243,6 +250,48 @@ PY
     open_launcher
     click 100,100
     check "a press beside the launcher closes it" shows 'launcher is None'
+
+    # --- Amity cannot be reached (design screenshot 15)
+    echo offline >"$runtime/link"
+    WAIT=20 check "within seconds the taskbar says that Amity is offline" \
+        shows 'taskbar["offline"] and taskbar["amity"] == "offline"'
+    key super+space
+    shows 'launcher and comp["keyboard_focus"] == "layer:amity-launcher"' >/dev/null
+    check "the launcher says so too" shows 'launcher["link"] == "offline"'
+    type_text 'Explain%20the%20build%20error'
+    key Return
+    check "a request made now waits, and the dialog that explains it takes the launcher's place" \
+        shows 'launcher is None and offline and offline["waiting"] == ["Explain the build error"] and comp["keyboard_focus"] == "layer:amity-offline"'
+    check "the waiting request is kept on the disk" [ -s "$runtime/state/amity-queue.json" ]
+    # Why: the stand-in acting offline, or no way to the internet where the test runs.
+    check "the dialog says why, and when Amity last answered ($(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("offline") or {}).get("detail"))' "$runtime/shell.json" 2>/dev/null))" \
+        shows '("stand-in" in offline["detail"] or "No internet" in offline["detail"]) and "last connected" in offline["detail"]'
+    sleep 0.5
+    # With one request waiting the dialog is where its reference has it: 560 by 416 at
+    # 440, 170. "View" is at the right of the card of waiting requests.
+    click 930,465
+    check "\"View\" lists what waits" shows 'offline["listed"]'
+    key Return
+    check "\"Try again\" while Amity is still away leaves the dialog and the request" \
+        shows 'offline and not offline["trying"] and len(offline["waiting"]) == 1'
+    key Escape
+    check "Escape closes the dialog and gives the keyboard back" \
+        shows 'offline is None and comp["keyboard_focus"] != "layer:amity-offline"'
+    # The field that says Amity is offline stands in the prompt's place, in the middle of
+    # the taskbar.
+    click 720,856
+    check "a press on the taskbar's offline field opens the dialog again" \
+        shows 'offline is not None and not offline["listed"]'
+    sleep 0.5
+    click 786,535
+    check "\"Network settings\" closes the dialog" shows 'offline is None'
+    sleep 0.5
+    check "Settings was started on its network page ($(mark settings))" [ "$(mark settings)" = "--page network" ]
+    # Amity is back.
+    echo connected >"$runtime/link"
+    WAIT=20 check "when Amity is back the taskbar says so, and what waited is sent and answered" \
+        shows 'not taskbar["offline"] and toasts == ["Amity answered"]'
+    check "nothing waits any more" [ ! -e "$runtime/state/amity-queue.json" ]
 
     # --- the power dialog
     key ctrl+alt+Delete

@@ -5,6 +5,7 @@
 
 use amity_ui::{
     controls::{dot, key_cap, ringed_dot},
+    dashed::dashed_outline,
     icon::{art, emblem, icon, icon_stroked, Icon},
     pressable::{pressable, Appearance},
     surfaces::{divider, panel},
@@ -186,19 +187,88 @@ fn prompt<'a>(sections: Sections) -> Element<'a, Message> {
         .into()
 }
 
+/// The prompt's place while Amity cannot be reached (screenshot 15): a field with a
+/// dashed outline that says so. A press opens the dialog that explains it.
+fn offline_field<'a>() -> Element<'a, Message> {
+    let fill = theme::tinted(amity_ui::tokens::text::TEXT, 3);
+    let edge = theme::tinted(amity_ui::tokens::text::TEXT, 18);
+    let content = row![
+        icon(Icon::CloudCut, 16.0, theme::muted()),
+        space().width(10),
+        label(
+            "Amity is offline · apps and commands still work",
+            typography::BODY.size(14.0, 17.0)
+        )
+        .color(theme::muted())
+        .wrapping(Wrapping::None),
+    ]
+    .align_y(Alignment::Center);
+    stack![
+        pressable(content)
+            .width(metric::PROMPT_WIDTH)
+            .height(metric::PROMPT_HEIGHT)
+            .padding(Padding {
+                left: 15.0,
+                right: 9.0,
+                ..Padding::ZERO
+            })
+            .on_press(Message::OpenOffline)
+            .style(move |status| {
+                let fill = if status.hovered {
+                    theme::tinted(amity_ui::tokens::text::TEXT, 5)
+                } else {
+                    fill
+                };
+                Appearance::filled(fill, radius::CARD)
+            }),
+        dashed_outline(metric::PROMPT_WIDTH, metric::PROMPT_HEIGHT, radius::CARD, edge),
+    ]
+    .into()
+}
+
+/// The dot of the agent's state, and the colour of the words beside it.
+fn agent_marker<'a>(kind: AgentKind) -> (Element<'a, Message>, Color) {
+    match kind {
+        AgentKind::Ready => (dot(theme::success(), 7.0).into(), theme::body()),
+        AgentKind::Working => (
+            ringed_dot(theme::color(state::WORKING), 7.0).into(),
+            theme::body(),
+        ),
+        AgentKind::Waiting | AgentKind::StandIn => (dot(theme::warning(), 7.0).into(), theme::body()),
+        AgentKind::Stopped => (dot(theme::danger(), 7.0).into(), theme::body()),
+        // Lighter than the dot, as in screenshot 15.
+        AgentKind::Offline => (
+            dot(theme::danger(), 7.0).into(),
+            Color::from_rgb8(0xFC, 0xA5, 0xA5),
+        ),
+    }
+}
+
 /// The agent's state: a dot in the state colour and "amity ·" over the detail.
 fn agent<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
-    let marker: Element<'a, Message> = match bar.agent.kind {
-        AgentKind::Ready => dot(theme::success(), 7.0).into(),
-        AgentKind::Working => ringed_dot(theme::color(state::WORKING), 7.0).into(),
-        AgentKind::Waiting => dot(theme::warning(), 7.0).into(),
-        AgentKind::Stopped => dot(theme::danger(), 7.0).into(),
-    };
-    let line = |content: String| label(content, typography::CODE.size(12.0, 16.5)).color(theme::body());
+    let (marker, color) = agent_marker(bar.agent.kind);
+    let line = move |content: String| label(content, typography::CODE.size(12.0, 16.5)).color(color);
     row![
         marker,
         space().width(27),
         column![line("amity ·".to_owned()), line(bar.agent.detail.clone())].align_x(Alignment::Center),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The agent's state in one line, as the taskbar without status icons and workspace
+/// has it (screenshot 15).
+fn agent_line<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
+    let (marker, color) = agent_marker(bar.agent.kind);
+    row![
+        marker,
+        space().width(8.5),
+        label(
+            format!("amity · {}", bar.agent.detail),
+            typography::CODE.size(12.0, 16.5)
+        )
+        .color(color),
     ]
     .align_y(Alignment::Center)
     .into()
@@ -280,7 +350,10 @@ fn clock<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
         ]
         .into()
     } else {
-        column![time.nudge(-1.0), date].align_x(Alignment::End).into()
+        // Both lines a pixel above where the column would put them (screenshots 07, 15).
+        column![time.nudge(-1.0), date.nudge(-1.0)]
+            .align_x(Alignment::End)
+            .into()
     }
 }
 
@@ -304,8 +377,14 @@ pub fn view(bar: &Taskbar) -> Element<'_, Message> {
     }
 
     let mut right = row![].align_y(Alignment::Center);
-    if sections.agent {
+    if sections.agent && sections.workspace {
         right = right.push(agent(bar)).push(space().width(43));
+    } else if sections.agent {
+        right = right
+            .push(agent_line(bar))
+            .push(space().width(14))
+            .push(divider(28.0))
+            .push(space().width(14.5));
     }
     let any_status = bar.status.wifi.is_some() || bar.status.volume.is_some() || bar.status.battery.is_some();
     if sections.status && any_status {
@@ -320,10 +399,19 @@ pub fn view(bar: &Taskbar) -> Element<'_, Message> {
     }
     right = right.push(clock(bar));
 
-    let right_inset = if sections.workspace { 22.5 } else { 20.5 };
-    // The full taskbar centres the prompt in the bar; the other forms centre it in the
-    // space between the two sides, as their references do.
-    let centred_in_bar = sections.prompt && sections.apps;
+    let right_inset = if sections.workspace { 22.5 } else { 21.0 };
+    // What stands in the prompt's place while Amity cannot be reached.
+    let prompt = |sections: Sections| -> Element<'_, Message> {
+        if bar.offline {
+            offline_field()
+        } else {
+            prompt(sections)
+        }
+    };
+    // The full taskbar centres the prompt in the bar, and so does every form while Amity
+    // is offline (screenshot 15); otherwise the other forms centre it in the space
+    // between the two sides, as their references do.
+    let centred_in_bar = sections.prompt && (sections.apps || bar.offline);
     let middle: Element<'_, Message> = if sections.prompt && !centred_in_bar {
         container(prompt(sections)).center_x(Length::Fill).into()
     } else {

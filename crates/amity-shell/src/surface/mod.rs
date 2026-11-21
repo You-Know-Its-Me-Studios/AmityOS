@@ -2,6 +2,7 @@
 
 pub mod background;
 pub mod launcher;
+pub mod offline;
 pub mod overlay;
 pub mod power;
 pub mod taskbar;
