@@ -28,6 +28,7 @@ pub mod layout;
 pub mod render;
 pub mod shell;
 pub mod shell_link;
+pub mod shortcuts;
 pub mod state;
 pub mod test_input;
 #[cfg(feature = "udev")]

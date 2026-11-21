@@ -6,6 +6,7 @@ use crate::{
     focus::{KeyboardFocusTarget, PointerFocusTarget},
     layout::Tiling,
     shell::FullscreenSurface,
+    shortcuts::Bindings,
     AmityState,
 };
 
@@ -112,6 +113,14 @@ impl<BackendData: Backend> AmityState<BackendData> {
                     self.set_tiling(&window, Tiling::Floating);
                 }
             }
+            // What the shell shows or starts: it is told, and does it.
+            KeyAction::ShortcutSheet => {
+                self.switcher_cancel();
+                self.shell_send(&CompositorMessage::ShortcutSheet);
+            }
+            KeyAction::OpenSettings => self.shell_send(&CompositorMessage::OpenSettings),
+            KeyAction::OpenTerminal => self.shell_send(&CompositorMessage::OpenTerminal),
+            KeyAction::Custom(index) => self.shell_send(&CompositorMessage::RunShortcut { index }),
         }
     }
 
@@ -159,6 +168,33 @@ impl<BackendData: Backend> AmityState<BackendData> {
         self.key_to_action(evt.key_code(), evt.state(), Event::time_msec(&evt))
     }
 
+    /// Applies the keyboard's settings (Settings > Keyboard & shortcuts) when they are
+    /// not the ones in use: the layout, how fast a held key repeats, and after how long.
+    /// A layout that xkb does not have leaves the keyboard as it is.
+    pub(crate) fn apply_keyboard_settings(&mut self) {
+        let Some(settings) = self.keyboard_settings.changed() else {
+            return;
+        };
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let (rate, delay) = settings.repeat();
+        keyboard.change_repeat_info(rate as i32, delay as i32);
+        let (layout, variant) = settings.layout();
+        let config = smithay::input::keyboard::XkbConfig {
+            layout,
+            variant: variant.unwrap_or(""),
+            ..Default::default()
+        };
+        if let Err(error) = keyboard.set_xkb_config(self, config) {
+            tracing::warn!(
+                layout,
+                ?error,
+                "the keyboard layout of the settings could not be used"
+            );
+        }
+    }
+
     /// Takes a key press or release: delivers it to the client that has the keyboard, or
     /// returns the shortcut it is.
     pub(crate) fn key_to_action(
@@ -180,6 +216,12 @@ impl<BackendData: Backend> AmityState<BackendData> {
         let pressed = state == KeyState::Pressed;
         let code = keycode.raw();
         let dev_keys = dev_keys_enabled();
+        // Settings > Keyboard & shortcuts: what was changed there holds from the next
+        // key on.
+        if pressed {
+            self.bindings.refresh();
+            self.apply_keyboard_settings();
+        }
         // Keys whose press was consumed here; their release is consumed too.
         let mut suppressed_keys = std::mem::take(&mut self.suppressed_keys);
         let mut commit_switcher = false;
@@ -223,8 +265,9 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 if pressed {
                     // Letter shortcuts also work on layouts without Latin letters.
                     let latin = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(keysym);
-                    let action = process_keyboard_shortcut(*modifiers, keysym, latin, dev_keys)
-                        .filter(|action| !shell_has_keyboard || action.allowed_over_shell_surface());
+                    let action =
+                        process_keyboard_shortcut(*modifiers, keysym, latin, dev_keys, &data.bindings)
+                            .filter(|action| !shell_has_keyboard || action.allowed_over_shell_surface());
                     if let Some(action) = action {
                         suppressed_keys.push(code);
                         return FilterResult::Intercept(action);
@@ -1190,6 +1233,14 @@ pub enum KeyAction {
     Snap(Tiling),
     /// Return the active window to its floating size and position.
     Restore,
+    /// Show the shortcut sheet, or close it.
+    ShortcutSheet,
+    /// Start Settings.
+    OpenSettings,
+    /// Start a terminal.
+    OpenTerminal,
+    /// Run one of the user's own shortcuts, by its place in the settings.
+    Custom(u32),
     /// Consume the key and do nothing.
     None,
 }
@@ -1218,13 +1269,16 @@ fn dev_keys_enabled() -> bool {
 /// current layout; `latin` is the Latin letter on the same key, so that letter
 /// shortcuts keep working on layouts without Latin letters.
 ///
-/// The shortcuts are the ones on the design's shortcut sheet that the
-/// compositor implements so far (windows and the launcher).
+/// A few keys are the system's whatever the settings say: the virtual terminals, the
+/// power key, and the window switcher, which also takes Shift and works for as long as
+/// Alt is held. The others are the shortcuts of the design's shortcut sheet that the
+/// system has so far, with the keys the user's settings give them (`bindings`).
 pub fn process_keyboard_shortcut(
     modifiers: ModifiersState,
     keysym: Keysym,
     latin: Keysym,
     dev_keys: bool,
+    bindings: &Bindings,
 ) -> Option<KeyAction> {
     let ModifiersState {
         ctrl,
@@ -1243,9 +1297,7 @@ pub fn process_keyboard_shortcut(
     if dev_keys && ctrl && alt && keysym == Keysym::BackSpace {
         return Some(KeyAction::Quit);
     }
-
-    // The power key, and Ctrl+Alt+Delete.
-    if keysym == Keysym::XF86_PowerOff || (ctrl && alt && !logo && !shift && keysym == Keysym::Delete) {
+    if keysym == Keysym::XF86_PowerOff {
         return Some(KeyAction::PowerDialog);
     }
 
@@ -1254,27 +1306,7 @@ pub fn process_keyboard_shortcut(
         // Alt+Tab, Alt+Shift+Tab
         return Some(KeyAction::Switcher { reverse: shift });
     }
-    if logo && !ctrl && !alt && !shift {
-        if keysym == Keysym::space {
-            return Some(KeyAction::ToggleLauncher);
-        }
-        if keysym == Keysym::Up {
-            return Some(KeyAction::ToggleMaximize);
-        }
-        if keysym == Keysym::Down {
-            return Some(KeyAction::Restore);
-        }
-        if keysym == Keysym::Left {
-            return Some(KeyAction::Snap(Tiling::Left));
-        }
-        if keysym == Keysym::Right {
-            return Some(KeyAction::Snap(Tiling::Right));
-        }
-    }
-    if ctrl && !alt && !logo && !shift && (latin == Keysym::q || latin == Keysym::Q) {
-        return Some(KeyAction::CloseWindow);
-    }
-    None
+    bindings.action(&modifiers, latin, keysym)
 }
 
 #[cfg(test)]
@@ -1291,8 +1323,9 @@ mod tests {
         }
     }
 
+    /// A key press with the shortcuts' own keys, as on a system without changed settings.
     fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Option<KeyAction> {
-        process_keyboard_shortcut(modifiers, keysym, keysym, false)
+        process_keyboard_shortcut(modifiers, keysym, keysym, false, &Bindings::default())
     }
 
     #[test]
@@ -1363,6 +1396,10 @@ mod tests {
         }
         for action in [
             KeyAction::ToggleLauncher,
+            KeyAction::ShortcutSheet,
+            KeyAction::OpenSettings,
+            KeyAction::OpenTerminal,
+            KeyAction::Custom(0),
             KeyAction::Switcher { reverse: false },
             KeyAction::SwitcherCancel,
             KeyAction::VtSwitch(2),
@@ -1376,7 +1413,13 @@ mod tests {
     fn close_works_on_a_layout_without_latin_letters() {
         let ctrl = mods(true, false, false, false);
         // Cyrillic "й" is on the Q key.
-        let action = process_keyboard_shortcut(ctrl, Keysym::Cyrillic_shorti, Keysym::q, false);
+        let action = process_keyboard_shortcut(
+            ctrl,
+            Keysym::Cyrillic_shorti,
+            Keysym::q,
+            false,
+            &Bindings::default(),
+        );
         assert_eq!(action, Some(KeyAction::CloseWindow));
     }
 
@@ -1390,8 +1433,41 @@ mod tests {
         );
         assert_eq!(shortcut(ctrl_alt, Keysym::BackSpace), None);
         assert_eq!(
-            process_keyboard_shortcut(ctrl_alt, Keysym::BackSpace, Keysym::BackSpace, true),
+            process_keyboard_shortcut(
+                ctrl_alt,
+                Keysym::BackSpace,
+                Keysym::BackSpace,
+                true,
+                &Bindings::default()
+            ),
             Some(KeyAction::Quit)
+        );
+    }
+
+    #[test]
+    fn the_power_key_and_the_switcher_keep_their_keys_whatever_the_settings_say() {
+        use amity_config::shortcuts::{Action, Chord, Shortcuts};
+
+        let mut changed = Shortcuts::default();
+        changed.set(Action::PowerDialog, Chord::parse("super+ctrl+p").unwrap());
+        changed.set(Action::AskAmity, Chord::parse("alt+Tab").unwrap());
+        let bindings = Bindings::of(&changed);
+        let press =
+            |modifiers, keysym| process_keyboard_shortcut(modifiers, keysym, keysym, false, &bindings);
+        assert_eq!(
+            press(mods(false, false, false, false), Keysym::XF86_PowerOff),
+            Some(KeyAction::PowerDialog)
+        );
+        // Ctrl+Alt+Delete is a shortcut like the others: it went with the change.
+        assert_eq!(press(mods(true, true, false, false), Keysym::Delete), None);
+        assert_eq!(
+            press(mods(true, false, false, true), Keysym::p),
+            Some(KeyAction::PowerDialog)
+        );
+        // Alt+Tab is the switcher's, even when something else was given the same keys.
+        assert_eq!(
+            press(mods(false, true, false, false), Keysym::Tab),
+            Some(KeyAction::Switcher { reverse: false })
         );
     }
 }

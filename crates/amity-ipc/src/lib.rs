@@ -12,8 +12,9 @@
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-/// Version of the shell channel protocol described in this crate.
-pub const SHELL_PROTOCOL_VERSION: u32 = 3;
+/// Version of the shell channel protocol described in this crate. Version 4 added the
+/// messages for the shortcut sheet, Settings, a terminal and the user's own shortcuts.
+pub const SHELL_PROTOCOL_VERSION: u32 = 4;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -97,6 +98,17 @@ pub enum CompositorMessage {
     Dismiss,
     /// The power key or its shortcut was pressed: show the power dialog.
     Power,
+    /// The shortcut of the shortcut sheet was pressed: show the sheet, or close it.
+    ShortcutSheet,
+    /// The shortcut for Settings was pressed: start Settings.
+    OpenSettings,
+    /// The shortcut for a terminal was pressed: start one.
+    OpenTerminal,
+    /// One of the user's own shortcuts was pressed: run its command. `index` is its
+    /// place among the custom shortcuts of the settings.
+    RunShortcut {
+        index: u32,
+    },
     #[serde(other)]
     Unknown,
 }

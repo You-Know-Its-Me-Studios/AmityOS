@@ -183,6 +183,10 @@ pub struct AmityState<BackendData: Backend + 'static> {
     // input-related fields
     /// Key codes whose press was consumed by a shortcut; their release is consumed too.
     pub suppressed_keys: Vec<u32>,
+    /// The keyboard shortcuts with the keys the user's settings give them, and the
+    /// keyboard's own settings as they were last applied.
+    pub bindings: crate::shortcuts::Bindings,
+    pub keyboard_settings: crate::shortcuts::KeyboardSettings,
     pub cursor_status: CursorImageStatus,
     pub seat_name: String,
     pub seat: Seat<AmityState<BackendData>>,
@@ -713,8 +717,23 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
         let mut seat = seat_state.new_wl_seat(&dh, seat_name.clone());
 
         let pointer = seat.add_pointer();
-        seat.add_keyboard(XkbConfig::default(), 200, 25)
-            .expect("Failed to initialize the keyboard");
+        // The keyboard as Settings > Keyboard & shortcuts has it. A layout xkb does not
+        // have must not keep the session from starting: the keyboard is then the usual
+        // one.
+        let mut keyboard_settings = crate::shortcuts::KeyboardSettings::default();
+        let keyboard = keyboard_settings.initial();
+        let (rate, delay) = keyboard.repeat();
+        let (layout, variant) = keyboard.layout();
+        let wanted = XkbConfig {
+            layout,
+            variant: variant.unwrap_or(""),
+            ..XkbConfig::default()
+        };
+        if seat.add_keyboard(wanted, delay as i32, rate as i32).is_err() {
+            warn!(layout, "the keyboard layout of the settings could not be used");
+            seat.add_keyboard(XkbConfig::default(), delay as i32, rate as i32)
+                .expect("Failed to initialize the keyboard");
+        }
 
         let keyboard_shortcuts_inhibit_state = KeyboardShortcutsInhibitState::new::<Self>(&dh);
 
@@ -753,6 +772,8 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             commit_timing_manager_state,
             dnd_icon: None,
             suppressed_keys: Vec::new(),
+            bindings: crate::shortcuts::Bindings::load(),
+            keyboard_settings,
             cursor_status: CursorImageStatus::default_named(),
             seat_name,
             seat,

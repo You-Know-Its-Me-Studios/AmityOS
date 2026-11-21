@@ -33,6 +33,7 @@ headless = ["smithay/backend_egl", "smithay/renderer_gl"]
 xwayland = ["smithay/xwayland", "x11rb", "smithay/x11rb_event_source", "xcursor"]
 
 [dependencies]
+amity-config = { path = "../amity-config" }
 amity-ipc = { path = "../amity-ipc" }
 bitflags = "2.2.1"
 profiling = "1.0"

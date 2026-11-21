@@ -60,6 +60,7 @@ version = "0.1.0"
 name = "amity-comp"
 version = "0.1.0"
 dependencies = [
+ "amity-config",
  "amity-ipc",
  "bitflags 2.13.2",
  "libdisplay-info",
