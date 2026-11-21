@@ -7,8 +7,9 @@ use amity_ui::{
     controls::{button, button_appearance, button_with, ButtonKind, ButtonSize},
     icon::{emblem, icon, Icon},
     pressable::{pressable, Appearance},
-    surfaces::{avatar, panel, shadow},
-    text::label,
+    shadow::cast,
+    surfaces::{avatar, panel},
+    text::{label, shifted},
     theme,
     tokens::{self, text as ink, typography},
 };
@@ -28,18 +29,15 @@ use crate::{
 /// The veil over the blurred desktop: its colour and opacity are fitted on the
 /// reference's backdrop.
 const SCRIM: Color = Color::from_rgb(4.0 / 255.0, 4.0 / 255.0, 18.0 / 255.0);
-const SCRIM_OPACITY: f32 = 0.614;
-/// The dialog's own fill is all but opaque.
-const PANEL_OPACITY: f32 = 0.96;
+const SCRIM_OPACITY: f32 = 0.597;
+/// The dialog's own colour and how much of what is behind it that covers: fitted on the
+/// reference, whose dialog is a little bluer where the backdrop glows.
+const PANEL: Color = Color::from_rgb(16.4 / 255.0, 14.2 / 255.0, 37.9 / 255.0);
+const PANEL_OPACITY: f32 = 0.90;
 const WIDTH: f32 = 640.0;
 /// The dialog's two buttons are rounder than large buttons elsewhere.
-const LARGE_RADIUS: f32 = 11.0;
+const LARGE_RADIUS: f32 = 10.0;
 const AMBER: Color = Color::from_rgb(252.0 / 255.0, 211.0 / 255.0, 77.0 / 255.0);
-
-/// The dialog's fill without what shows through it: what borders are mixed with.
-fn ground() -> Color {
-    theme::surface()
-}
 
 fn tile<'a>(choice: PowerChoice, selected: bool) -> Element<'a, Message> {
     // The round symbols are drawn larger than the others, as in the reference; all of
@@ -73,12 +71,12 @@ fn tile<'a>(choice: PowerChoice, selected: bool) -> Element<'a, Message> {
     .on_press(Message::PowerChoose(choice))
     .style(move |status| {
         if selected {
-            let fill = theme::over(theme::tinted(tokens::accent::VIOLET, 16), ground());
+            let fill = theme::tinted(tokens::accent::VIOLET, 16);
             Appearance::filled(fill, 16.0).border(theme::accent_color(), 2.0)
         } else {
             let tint = if status.hovered || status.pressed { 9 } else { 5 };
-            let fill = theme::over(theme::tinted(ink::TEXT, tint), ground());
-            Appearance::filled(fill, 16.0).border(theme::over(theme::control_border(), ground()), 1.0)
+            let fill = theme::tinted(ink::TEXT, tint);
+            Appearance::filled(fill, 16.0).border(theme::over(theme::control_border(), fill), 1.0)
         }
     })
     .into()
@@ -89,7 +87,10 @@ fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
     if dialog.unsaved.is_empty() && dialog.amity_tasks == 0 {
         return None;
     }
-    let amber_line = theme::over(theme::tinted(tokens::state::WARNING, 28), ground());
+    let amber_line = Color {
+        a: 0.198,
+        ..theme::color(tokens::state::WARNING)
+    };
     let mut content = column![];
     if !dialog.unsaved.is_empty() {
         let count = dialog.unsaved.len();
@@ -120,9 +121,10 @@ fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
             .on_press(Message::PowerSave(index));
             content = content.push(
                 row![
-                    space().width(1),
-                    picture(&app.picture, 16.0),
-                    space().width(11),
+                    space().width(2),
+                    // A pixel above the middle of its row, where the reference has it.
+                    shifted(picture(&app.picture, 16.0), 0.0, -1.0),
+                    space().width(10),
                     label(app.app.clone(), typography::LABEL.size(14.0, 20.0)).color(theme::text()),
                     space().width(10),
                     label(app.file.clone(), typography::CODE.size(13.0, 20.0)).color(theme::body()),
@@ -167,8 +169,9 @@ fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
             .height(20),
         );
     }
-    let fill = theme::over(theme::tinted(tokens::state::WARNING, 8), ground());
-    let edge = theme::over(theme::tinted(tokens::state::WARNING, 45), ground());
+    let warning = theme::color(tokens::state::WARNING);
+    let fill = Color { a: 0.075, ..warning };
+    let edge = Color { a: 0.40, ..warning };
     Some(
         container(content)
             .width(Length::Fill)
@@ -235,16 +238,14 @@ pub fn view(dialog: &PowerDialog) -> Element<'_, Message> {
 
     let fill = Color {
         a: PANEL_OPACITY,
-        ..ground()
+        ..PANEL
     };
-    let edge = theme::over(theme::tinted(ink::TEXT, 10), ground());
+    let edge = theme::tinted(ink::TEXT, 10);
     let panel = container(content)
         .width(WIDTH)
         .padding(29)
-        .style(move |_| container::Style {
-            shadow: shadow(tokens::shadow::OVERLAY),
-            ..panel(fill, edge, 24.0)
-        });
+        .style(move |_| panel(fill, edge, 24.0));
+    let panel = cast(panel, tokens::shadow::DIALOG, 24.0);
 
     // The dialog stands above the middle of the screen, as in the reference.
     let placed = column![
