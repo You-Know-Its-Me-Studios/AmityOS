@@ -103,6 +103,10 @@ dependencies = [
 [[package]]
 name = "amity-settings"
 version = "0.1.0"
+dependencies = [
+ "amity-ui",
+ "iced",
+]
 
 [[package]]
 name = "amity-shell"

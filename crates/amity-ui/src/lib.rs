@@ -11,13 +11,19 @@ pub mod controls;
 #[cfg(feature = "iced")]
 pub mod icon;
 #[cfg(feature = "iced")]
+pub mod popover;
+#[cfg(feature = "iced")]
 pub mod pressable;
+#[cfg(feature = "iced")]
+pub mod rows;
 #[cfg(feature = "iced")]
 pub mod surfaces;
 #[cfg(feature = "iced")]
 pub mod text;
 #[cfg(feature = "iced")]
 pub mod theme;
+#[cfg(feature = "iced")]
+pub mod window;
 
 #[cfg(feature = "iced")]
 pub use icon::Icon;

@@ -96,6 +96,10 @@ pub fn accent_mid() -> Color {
 pub fn success() -> Color {
     color(tokens::state::SUCCESS)
 }
+/// Text in the success colour.
+pub fn success_text() -> Color {
+    color(tokens::state::SUCCESS_TEXT)
+}
 pub fn warning() -> Color {
     color(tokens::state::WARNING)
 }

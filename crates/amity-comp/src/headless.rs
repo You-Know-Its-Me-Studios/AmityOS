@@ -47,6 +47,9 @@ use crate::{
 pub const OUTPUT_NAME: &str = "headless";
 pub const SIZE_ENV: &str = "AMITY_COMP_HEADLESS_SIZE";
 pub const SCALE_ENV: &str = "AMITY_COMP_HEADLESS_SCALE";
+/// Positions for the windows that open, in order: `X,Y;X,Y`. A capture needs a window
+/// where its reference has it.
+pub const PLACE_ENV: &str = "AMITY_COMP_HEADLESS_PLACE";
 
 /// A frame counts as settled when nothing was redrawn for this long.
 const SETTLE: Duration = Duration::from_millis(400);
@@ -81,6 +84,16 @@ pub fn parse_size(text: &str) -> Option<(i32, i32)> {
     let (w, h) = text.trim().split_once(['x', 'X'])?;
     let (w, h) = (w.parse::<i32>().ok()?, h.parse::<i32>().ok()?);
     ((320..=16384).contains(&w) && (200..=16384).contains(&h)).then_some((w, h))
+}
+
+/// Parses `X,Y;X,Y` into positions; malformed parts are skipped.
+pub fn parse_places(text: &str) -> Vec<(i32, i32)> {
+    text.split(';')
+        .filter_map(|part| {
+            let (x, y) = part.trim().split_once(',')?;
+            Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+        })
+        .collect()
 }
 
 /// Parses an output scale between 1 and 4.
@@ -177,6 +190,9 @@ pub fn run_headless() {
         .shm_state
         .update_formats(state.backend_data.renderer.shm_formats());
     state.space.map_output(&output, (0, 0));
+    if let Ok(places) = std::env::var(PLACE_ENV) {
+        state.wm.placements = parse_places(&places).into_iter().map(Into::into).collect();
+    }
     state.session_ready();
 
     info!(width, height, scale, "Headless output ready, starting the main loop.");
@@ -281,7 +297,15 @@ pub fn run_headless() {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_scale, parse_size};
+    use super::{parse_places, parse_scale, parse_size};
+
+    #[test]
+    fn places_are_pairs_separated_by_semicolons() {
+        assert_eq!(parse_places("120,40"), [(120, 40)]);
+        assert_eq!(parse_places("120,40; 61,28"), [(120, 40), (61, 28)]);
+        assert_eq!(parse_places("120;x,1;7,8"), [(7, 8)]);
+        assert!(parse_places("").is_empty());
+    }
 
     #[test]
     fn sizes_are_width_by_height_in_range() {

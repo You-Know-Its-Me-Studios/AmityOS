@@ -143,6 +143,9 @@ pub struct Wm {
     active: Option<WindowElement>,
     cascade: u32,
     switcher: Option<SwitcherState>,
+    /// Fixed positions for the next new windows, in order. Filled by the headless
+    /// backend for the design verification; empty in a session.
+    pub placements: std::collections::VecDeque<Point<i32, Logical>>,
 }
 
 impl Wm {
@@ -314,7 +317,10 @@ impl<BackendData: Backend> AmityState<BackendData> {
             let area = self.window_work_area(window);
             let asked = window.geometry().size;
             let size = layout::fit_new_size(asked, area.size);
-            let location = layout::place_new(record.slot, size, area);
+            let location = match self.wm.placements.pop_front() {
+                Some(fixed) => fixed,
+                None => layout::place_new(record.slot, size, area),
+            };
             if size == asked {
                 self.space.map_element(window.clone(), location, false);
                 self.sync_x11_geometry(window);

@@ -151,7 +151,8 @@ fn prompt<'a>(sections: Sections) -> Element<'a, Message> {
             .push(space().width(4))
             .push(key_cap("Space"));
     } else {
-        content = content.push(placeholder);
+        // One line: it sits 1.2 px below the middle, as in screenshot 07.
+        content = content.push(column![space().height(2.4), placeholder]);
     }
     let fill = theme::tinted(amity_ui::tokens::text::TEXT, 6);
     let edge = theme::tinted(theme::accent().soft(), tint::PROMPT_BORDER);

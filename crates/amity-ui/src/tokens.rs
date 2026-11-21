@@ -195,6 +195,8 @@ impl Accent {
 pub mod state {
     use super::Color;
     pub const SUCCESS: Color = Color::rgb(0x4ADE80);
+    /// Text in the success colour ("Connected"): lighter than the dot beside it.
+    pub const SUCCESS_TEXT: Color = Color::rgb(0x86EFAC);
     pub const WORKING: Color = Color::rgb(0xA78BFA);
     pub const WARNING: Color = Color::rgb(0xFBBF24);
     pub const DANGER: Color = Color::rgb(0xF87171);
@@ -408,7 +410,7 @@ pub mod typography {
     pub const WINDOW_TITLE: TypeStyle = TypeStyle::new(family::TEXT, 500, 13.0, 18.0);
     /// Section labels: upper case, widely spaced.
     pub const OVERLINE: TypeStyle = TypeStyle {
-        letter_spacing: 0.04,
+        letter_spacing: 0.06,
         uppercase: true,
         ..TypeStyle::new(family::TEXT, 600, 13.0, 16.0)
     };

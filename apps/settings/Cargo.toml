@@ -1,5 +1,6 @@
 [package]
 name = "amity-settings"
+description = "AmityOS Settings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,3 +8,5 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
+iced = { version = "0.14", default-features = false }
