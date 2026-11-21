@@ -51,9 +51,16 @@
   "28": {
     "reference": "28 - Settings - Appearance.png",
     "comparison": "28-settings-appearance.jpg",
-    "mean_difference": 1.375,
-    "percent_over_8": 1.81,
-    "percent_over_32": 1.21
+    "mean_difference": 0.939,
+    "percent_over_8": 1.27,
+    "percent_over_32": 0.67
+  },
+  "33": {
+    "reference": "33 - Settings - Keyboard & Shortcuts.png",
+    "comparison": "33-settings-keyboard-shortcuts.jpg",
+    "mean_difference": 0.742,
+    "percent_over_8": 1.04,
+    "percent_over_32": 0.53
   },
   "35": {
     "reference": "35 - Settings - Storage.png",

@@ -50,6 +50,10 @@ entry says so and is marked **owner decision**.
 | 1.21 | The taskbar's shadow | On the bare desktop the taskbar casts a shadow (01); where the desktop is veiled, behind a window or a dialog, there is none around it (07, 15, 17). | As measured: a shadow on the bare desktop only. |
 | 1.22 | A terminal by keys | "New terminal: Ctrl `" on the shortcut sheet (27), under "Terminal"; "Open Terminal: Ctrl Alt T" in Settings > Keyboard & shortcuts (33). | Both: Ctrl+Alt+T starts a terminal from anywhere (33). The sheet's "Terminal" and "Files" cards list the shortcuts of those applications, which they will have when they are built; in the launcher Ctrl+` opens a terminal in the highlighted project (02). |
 | 1.23 | Key caps | Outlined and 23 high in the sheet's rows; filled, 20 high and without outline in the line under its title (27); 19 high in the launcher's footer (02). | Each as its own screenshot has it. |
+| 1.24 | The names of two shortcuts | "Ask Amity" and "Overview" on the shortcut sheet (27); "Open Amity" and "Workspace overview" in Settings (33). | Each as its own screenshot has it. |
+| 1.25 | Slider tracks | 6 high in Appearance (28) and on the sheet (04); 8 high, with the filled part in `violet_soft` and a white knob, in Keyboard & shortcuts (33). | Each as its own screenshot has it. |
+| 1.26 | The text of key caps | Weight 500 on the shortcut sheet (27); weight 400 in Keyboard & shortcuts (33), where the caps are also 25 high instead of 23. | Each as its own screenshot has it. |
+| 1.27 | The space under a page's last card | 33 ends 18 under its last card, at the window's lower edge. 28's page is longer than its window; no other page shows where one ends. | 18 for every page of Settings. |
 
 ## 2. Screenshots that contradict the brief
 
@@ -80,6 +84,12 @@ phase that builds the feature.
 | 2.18 | "Network settings" | A button of the dialog (15). | Settings > Network & Wi-Fi is screenshot 31. | Starts Settings on that page. The page itself is not built yet. |
 | 2.19 | Shortcuts for what is not built | The sheet (27) lists 30 shortcuts; 33 lets them be changed. | The lock screen, the control centre, screenshots, the overview, workspaces, snap layouts and Amity's requests do not exist yet. | Their keys are reserved (they cannot be given to something else) and do nothing: the key goes to the application as before. On the sheet they are shown fainter. Working now: Ask Amity, Settings, the shortcut sheet, a terminal, snapping left and right, maximize and restore, switching and closing windows, the power dialog. |
 | 2.20 | Which shortcuts can be changed | 33 shows one being changed ("Press new keys…"). | Whether every shortcut can be is not said. | All but four: "Switch windows" (it works for as long as its modifier is held and steps on its key), and Amity's "Approve request", "Deny request" and "Ask about selection", which belong to the surface that shows a request. The power key always opens the power dialog. |
+| 2.21 | Which shortcuts Settings lists | Five rows (33): Open Amity, Workspace overview, Snap layouts, Screenshot, Open Terminal. | The sheet (27) has many more. | All that can be changed, those five first; one whose screen is not built says "Not available yet" under its name. The page scrolls. |
+| 2.22 | New keys for a shortcut | "Press new keys…" beside the outlined keys of one row (33). | How the wait begins and ends, and what happens with keys that are taken, is not shown. | A press on a shortcut's keys begins the wait; the keys pressed next are its new ones. Refused, with the reason in place of "Press new keys…": keys another shortcut has (it is named), keys without Super, Ctrl or Alt (typing), keys of the number pad, and the keys the compositor keeps (Alt+Tab with and without Shift, Ctrl+Alt with a function key). Escape, a second press, leaving the page, the keyboard going to another window, the window's close button, and 20 seconds end the wait. While it lasts the system's shortcuts are off, so that the keys reach Settings (the window switcher, the virtual terminals and the power key stay on). |
+| 2.23 | "Switch layouts with Super + Shift + Space" | One layout can be chosen (33). | What there is to switch to is not said. | The chosen layout and English (US), which stays available beside any other layout: commands and code are written for it. With English (US) chosen there is nothing to switch to. The layouts offered are the ones the system has (xkb), about a hundred; variants of a layout cannot be chosen yet. |
+| 2.24 | "Talk to Amity" | "Hold this key and speak. Release to send.", key "Right Alt", switch on (33). | Speech goes to Amity, which is its stand-in (decision 0006); nothing can listen. | Outside the comparison the switch is off and cannot be turned on, and the row says "Not available yet: Amity cannot listen." |
+| 2.25 | "Add custom shortcut" | A button (33). | What a custom shortcut is made of is not shown. | A name, a command to run and keys. It is started like an application from the launcher. At most 24. |
+| 2.26 | The ranges of the two sliders | "Slow" to "Fast" at 70%, "Short" to "Long" at 35% (33). | No numbers. | 2 to 42 repeats a second and 200 to 700 ms; the knobs of the reference are then 30 a second and 375 ms, which are the defaults. The reference's first knob stands 0.7 px right of 70%. |
 
 ## 3. Needed but not in the screenshots
 
@@ -96,7 +106,7 @@ model and is open to review.
 | 3.6 | First-run setup steps 1 to 3 and 5 to 7 (06 shows step 4) | 06 |
 | 3.7 | Title bar for windows of other applications | 07 |
 | 3.8 | Hover, pressed and disabled states of every control | sheet (04) shows default and focus only |
-| 3.9 | Scroll bars | slider track (28) |
+| 3.9 | Scroll bars: a thumb 6 wide and round, without a rail, 3 from the edge; shown while the pointer is over what scrolls, lighter while it is on the bar. Nothing is drawn at a window's edge otherwise: 28's page is longer than its window and its reference shows no bar | slider track (28) |
 | 3.10 | Tooltips | menu (20) |
 | 3.11 | Text selection and caret | selection in 19 |
 | 3.12 | Taskbar with more applications than fit; taskbar on a second monitor | 01 |
@@ -131,6 +141,9 @@ model and is open to review.
 | 3.41 | Shortcut sheet: a search under way; nothing found | Only the cards with a matching row are shown, with those rows (all rows of a card whose title matches), in the same grid. "No shortcut matches “…”" in `muted` where the cards were. |
 | 3.42 | Shortcut sheet: a shortcut whose screen is not built | The row's label and key caps at 45% of their colour. |
 | 3.43 | A program that could not be started by its keys | A notification as in 01: the failure symbol, "… could not be started", the reason in the code face, "Dismiss". |
+| 3.44 | Keyboard & shortcuts: keys that were refused | In place of "Press new keys…", in `warning`: "Super + Space is used by “Open Amity”", or "… is typing. Add Super, Ctrl or Alt." |
+| 3.45 | Keyboard & shortcuts: a shortcut the user added | A row of the list with two fields in place of the name ("Name", "Command to run"), the keys or "Set keys" in `violet_soft`, and a small × that removes it. |
+| 3.46 | Keyboard & shortcuts: the list of layouts | The menu of the dropdown, ten rows at a time, with a scroll bar (3.9). It opens at its top, not at the chosen layout. |
 
 ## 4. Accessibility changes and technical limits
 

@@ -311,7 +311,7 @@ The waiting requests are kept in the user's state directory (`~/.local/state/ami
 
 ### 3.8 Keyboard shortcuts and the shortcut sheet
 
-Design screenshots 27 and 33. Checked by `tooling/launcher_test.sh` and by unit tests of `amity-config` and `amity-comp`.
+Design screenshots 27 and 33. Checked by `tooling/launcher_test.sh`, by `tooling/settings_test.sh` (Settings under presses and keys) and by unit tests of `amity-config`, `amity-comp` and `amity-settings`.
 
 **One table.** What each shortcut does, and the keys it has unless the user gave it others, is in `amity_config::shortcuts`. The compositor acts on it, the shortcut sheet lists it, and Settings > Keyboard & shortcuts changes it. The user's keys and the user's own shortcuts are stored in `~/.config/amityos/shortcuts.json`; the compositor looks at the file when a key is pressed, at most once a second, so a change holds from the next key on.
 
@@ -326,11 +326,20 @@ Design screenshots 27 and 33. Checked by `tooling/launcher_test.sh` and by unit 
 | Switch windows | Alt+Tab, with Shift backwards | works (§4); cannot be changed |
 | Close window | Ctrl+Q | works |
 | Shut down or restart | Ctrl+Alt+Delete; the power key always | works |
+| Switch keyboard layout | Super+Shift+Space | works; with one layout there is nothing to switch to |
 | Lock screen, Control center, Screenshot, Overview, workspaces, Snap layouts, Amity's requests | as on the sheet | not built: the keys are reserved and do nothing |
 
 **Matching.** A shortcut is matched by the key itself, not by what the key types with the modifiers held: Ctrl+Shift+/ is the key `/` with Ctrl and Shift, though it types `?`. Letters are matched by the Latin letter on the key, so they work on a layout without Latin letters. Where a shortcut's key is typed with Shift on the layout in use (`/` on a German keyboard), the shortcut is matched by what is typed. Keys without Super, Ctrl or Alt are never a shortcut of the system. While one of the shell's dialogs has the keyboard, the shortcuts that act on the window behind it do not apply (§3.1).
 
-**The user's own shortcuts** run a command. They are started like an application from the launcher (§3.5). Where one has the keys of a shortcut of the system, the system's applies.
+**Changing keys** is done in Settings > Keyboard & shortcuts: a press on a shortcut's keys, then the new keys. Keys that another shortcut has, built or not, are refused; so are keys without Super, Ctrl or Alt, keys of the number pad (the compositor does not take them for the keys of the same name), and the keys the compositor keeps. While Settings waits, at most 20 seconds, the shortcuts of the table are off (the file says until when; the compositor believes no more than 30 seconds, so a Settings that stopped cannot leave them off), so that keys that are taken reach Settings instead of doing what they do. The window switcher, the virtual terminals and the power key stay on. Escape, the keyboard going to another window and the window's close button end the wait at once; a window closed in another way leaves the shortcuts off until the wait would have run out.
+
+**How a key is written.** Settings writes a pressed key as the compositor will match it: the key itself, without what Shift makes of it; a key that gives a character outside ASCII on the layout in use (a Cyrillic letter, `é`, `ë`) as the key English (US) has at that place. Where Shift makes another key of a key (`/` is Shift+7 on a German keyboard), keys that are the same press as a shortcut that has that other key are refused.
+
+**The file.** Settings changes what is stored at the time of the change, not what it read when its window opened: two windows of Settings do not undo each other's changes on this page. A file that cannot be read (one entry that is no keys is enough) is not taken for the defaults and written over: Settings moves it aside as `shortcuts.json.bad` and says so; the compositor and the shell use the defaults meanwhile. At most 24 shortcuts of the user's own are used, with names of up to 40 and commands of up to 300 characters, whatever the file holds.
+
+**The keyboard itself** is set on the same page and stored in `~/.config/amityos/keyboard.json`: the layout (one of the system's xkb layouts), how fast a held key repeats (2 to 42 times a second) and after how long (200 to 700 ms). The compositor applies a change at the next key. English (US) stays available beside any other layout, and "Switch keyboard layout" (Super+Shift+Space) goes from one to the other. A layout the system does not have leaves the keyboard as it is.
+
+**The user's own shortcuts** run a command. The compositor tells the shell the keys that were pressed, and the shell runs the shortcut that has them in the settings as they are then: one that was removed or given other keys since the compositor last read the file does not run. They are started like an application from the launcher (§3.5). Where one has the keys of a shortcut of the system, the system's applies.
 
 **The shortcut sheet** covers the screen. Its keys toggle it; Escape and its close button close it; it takes the place of the launcher, the power dialog and the offline dialog, and they take its place. The keyboard is in its search field: typing shows only the rows whose label or keys contain the text, whatever the case, and all rows of a card whose title does. Shortcuts whose screens are not built are shown fainter.
 

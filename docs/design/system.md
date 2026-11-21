@@ -397,6 +397,20 @@ applications get the title bar above from the compositor.
   gaps of 2, `amity_ui::dashed`), the cut cloud symbol at 16 and 14 px text in `muted`,
   centred in the bar. Amity's state: a 7 px dot in `danger` and the label in `#FCA5A5`.
   Without status icons and workspace the state is one line, followed by a separator.
+- **Keyboard & shortcuts (33):** rows of the keyboard card 63 (with a description) and
+  45 high. A slider between the words for its ends (12 px, `muted`), 12 apart and 604
+  wide with them: track 8 high, filled part `violet_soft`, knob 18 and white. Rows of the
+  list of shortcuts 57 high, names 14 px in weight 400. Key caps 25 high, radius 5.5,
+  `text` at 8%, border `text` at 12.5%, 12 px in weight 400, 9 at each side of the text
+  with the border, 4 apart. The keys of a row stand in a box that reaches 5 beyond them;
+  while new keys are waited for it has a 1 px `violet_mid` border, radius 8, and a 3 px
+  halo of the accent at 20%, the row is filled with the accent at 7.5%, and "Press new
+  keys…" stands 13 left of the halo in 12 px `violet_soft`. The button of the heading:
+  174 x 34, radius 8, `control_border`, a 14 px plus in `violet_soft`, 13 px label.
+  "Talk to Amity": a card 65 high with a border of `violet_mid` at 30%, the emblem 25.
+- **Scroll bar:** a thumb 6 wide and round, 3 from the edge, no rail: `text` at 18%
+  while the pointer is over what scrolls, at 36% while it is on the bar or drags it,
+  not drawn otherwise (no reference shows one; gaps.md 3.9).
 - **Shortcut sheet (27):** the whole screen on a scrim (veil `#050412` at 75%), content
   64 from the sides and 41 from the top.
   - Title `display` (32 px); under it a line of 14 px in `body` with filled key caps (20
