@@ -41,6 +41,13 @@
     "percent_over_8": 0.68,
     "percent_over_32": 0.38
   },
+  "25": {
+    "reference": "25 - Calendar Popover.png",
+    "comparison": "25-calendar-popover.jpg",
+    "mean_difference": 1.093,
+    "percent_over_8": 0.8,
+    "percent_over_32": 0.39
+  },
   "27": {
     "reference": "27 - Keyboard Shortcuts.png",
     "comparison": "27-keyboard-shortcuts.jpg",

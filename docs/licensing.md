@@ -60,6 +60,7 @@ remove it from that set; the gate then fails until the crates that need it are r
 | iced_layershell | MIT | `amity-shell` | layer-shell surfaces for iced |
 | image (PNG and JPEG decoders only) | MIT OR Apache-2.0 | `amity-shell` | the wallpaper |
 | chrono | MIT OR Apache-2.0 | `amity-shell` | the clock |
+| tz-rs | MIT OR Apache-2.0 | `amity-shell` | the clocks of other places: reads the system's zone files for the calendar's events and world clocks |
 | serde, serde_json | MIT OR Apache-2.0 | `amity-ipc`, `amity-comp` | shell channel messages |
 
 ### Patched third-party code in this repository
@@ -88,6 +89,7 @@ LGPL libraries are linked dynamically only, as the rules require.
 | `crates/amity-ui/assets/icons/feather/*.svg` | MIT (`feather/LICENSE`) | a subset of Feather 4.29.0, unmodified; compiled into the shell and the Amity apps |
 | `crates/amity-ui/assets/icons/own/*.svg`, `crates/amity-ui/assets/apps/*.svg` | the repository's licence | AmityOS drawings: symbols Feather lacks or draws in other proportions, and the application icons |
 | `crates/amity-ui/assets/fonts/SpaceGrotesk-Variable.ttf` | OFL-1.1 (`SpaceGrotesk-OFL.txt` beside it) | Space Grotesk 2.0.0, unmodified; compiled into the shell and the Amity apps as the display face |
+| `crates/amity-ui/assets/fonts/AmityDigits-Regular.otf`, `-Medium.otf`, `-SemiBold.otf` | OFL-1.1 (`Inter-OFL.txt` beside them) | a modified version of Inter 4.1 (The Inter Project Authors), made by `tooling/fonts/tabular_digits.py`: only the ten digits, the colon and the space, the digits and the colon in the forms of Inter's tabular-figures feature. Named "Amity Digits", as the licence asks of a modified version (Inter has no reserved font name); compiled into the shell and the Amity apps |
 | `crates/amity-ui/assets/emblem/*.png` | owner-supplied artwork | the emblem at four sizes, cut by `tooling/brand_assets.py` from the wallpaper |
 
 ## Operating system image

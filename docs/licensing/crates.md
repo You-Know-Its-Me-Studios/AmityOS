@@ -5,8 +5,8 @@ versions). Do not edit by hand: run `.\AmityOS.ps1 licenses`. The rules are in
 [licensing.md](../licensing.md).
 
 - Programs built from this workspace: `amity-comp`, `amity-gallery`, `amity-settings`, `amity-shell`.
-- Third-party crates linked into them: **289**. Used only at build time (build scripts, procedural macros): 53.
-- Linked crates under a licence named in the brief: 285; under another permissive licence: 4; not allowed: **0**.
+- Third-party crates linked into them: **290**. Used only at build time (build scripts, procedural macros): 53.
+- Linked crates under a licence named in the brief: 286; under another permissive licence: 4; not allowed: **0**.
 
 For a crate offered under several licences, "Used under" is the one AmityOS takes.
 
@@ -14,7 +14,7 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 
 | Used under | Crates | Status |
 |---|---|---|
-| MIT | 231 | named in the brief |
+| MIT | 232 | named in the brief |
 | Apache-2.0 | 39 | named in the brief |
 | Zlib | 5 | named in the brief |
 | BSD-2-Clause | 4 | named in the brief |
@@ -266,6 +266,7 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 | tracing-subscriber | 0.3.23 | MIT | MIT | named in the brief | amity-comp |  |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
 | typenum | 1.20.1 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp |  |
+| tz-rs | 0.7.3 | MIT OR Apache-2.0 | MIT | named in the brief | amity-shell |  |
 | udev | 0.9.3 | MIT | MIT | named in the brief | amity-comp |  |
 | unicode-bidi | 0.3.18 | MIT OR Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | unicode-bidi-mirroring | 0.4.0 | MIT/Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |

@@ -143,6 +143,12 @@ Styles. "Line" is the line height. Sizes and weights are measured unless marked.
 Numbers in tables and meters use the text face; paths, file names, versions, IP
 addresses and commands use the code face (16, 21, 24, 31, 35).
 
+Digits. Inter draws each digit as wide as it is. Where numbers stand under each other
+(the days of the calendar, the times of its world clocks, 25) the reference has Inter's
+tabular digits: all equally wide, the 1 with a foot. Those are drawn with
+`family::DIGITS`, the face "Amity Digits": the digits and the colon of Inter 4.1 in
+their tabular forms, in the weights 400, 500 and 600 (gaps.md 4.7).
+
 ## 3. Spacing
 
 A 4 px grid with 2 px and 6 px for small insets:
@@ -191,12 +197,17 @@ of the four are fitted that way; a blur is twice the Gaussian's deviation, as in
 |---|---|---|---|---|---|
 | `shadow_window` | 36 | 96 | black at 60% | application windows; a dialog on the desktop | fitted on 07 and 17; fits 15 |
 | `shadow_overlay` | 20 | 56 | black at 50% | popups, menus | **(inferred)** |
+| `shadow_popup` | 24 | 96 | black at 50% | a popup above the taskbar (the calendar) | fitted on 25 |
 | `shadow_toast` | 12 | 48 | black at 50% | notifications, the taskbar | fitted on 01 |
 | `shadow_dialog` | 36 | 110 | black at 85% | a dialog or the launcher on its scrim | fitted on 02 and 14 |
 
 The taskbar casts its shadow on the bare desktop only (01). Where the desktop is veiled,
 by a window or a dialog, the wallpaper around the taskbar is as bright as the veil alone
 leaves it (07, 15, 17): no shadow.
+
+A popup's shadow falls on the desktop, not on the taskbar it stands above: in 25 the
+taskbar under the calendar is as bright as beside it. The popup is drawn in the room the
+taskbar leaves, and its shadow ends there.
 
 `shadow_dialog` was fitted on the backdrops of 02 and 14, where a panel stands on a scrim
 (with the shadow the fit leaves a mean error of 2.6 levels of 255, without it 3.2 to
@@ -365,15 +376,40 @@ applications get the title bar above from the compositor.
   - Prompt 440 x 44, radius 14, fill `text` at 6%, border `prompt_border`, placeholder
     `body` in `muted`, key caps at the right 8 from the edge.
   - Agent state: 7 px dot in the state colour and a code-face label.
-  - Status icons 20, 40 apart. A pressed status button or clock has `selection` fill
-    and radius 12 (24, 25).
-  - Clock: `clock` over `micro`, right-aligned.
+  - Status icons 20, 40 apart. A pressed status button has `selection` fill and radius
+    12 (24; not measured yet).
+  - Clock: `clock` over `micro`, right-aligned. It is a button 82 x 48 with radius 12
+    that reaches 18 left and 10 right of its text: clear, `text` at 6% under the
+    pointer, and the accent at 29% while the calendar is open, when the text stands 4
+    further left and the date is in `body` (25).
   - Separators: 1 px `hairline`, 28 high.
 - **Toast:** 344 wide, radius 16, glass, border `hairline`, padding 16, 20 from the
   screen edges; icon tile 36; title `label_strong`, detail in the code face, time
   `caption`; compact buttons (01).
-- **Popup:** radius 22, glass, border `control_border`, `shadow_overlay`; opens above
-  its taskbar button with a gap of 16 (24, 25).
+- **Popup:** radius 22, border `text` at 12%, `shadow_popup`; 16 above the taskbar and
+  16 from the screen's side, over its taskbar button. Its panel is `#0E0C22` at 92%
+  over what the compositor blurs behind it (25; 24 is not measured yet).
+- **Calendar (25):** 720 x 430; padding 21 at the sides and 20.5 at the top; a column
+  of 320 for the month and one of 338 for the rest, 20 apart.
+  - Today: the weekday in 13 px `violet_soft`; the date in the display face, 26 px in
+    weight 600.
+  - The month's name 14 px in weight 600; two buttons 32 x 32, radius 8, 4 apart, fill
+    `text` at 6% (11% under the pointer), chevrons 14 in `#E4E1F7`. Weekdays 13 px in
+    `muted`. Days in boxes 42.3 x 36, 4 apart: numbers 13 px in weight 500 in
+    `#E4E1F7`, tabular. Today's box is filled with the accent, radius 10, its number
+    white in weight 600. A day with an event has a line of 2 in `violet_mid` along its
+    box's lower edge that follows the box's corners.
+  - Headings of the right column: `overline` at 12 px in `muted`.
+  - Event cards 54 high, 8 apart, radius 12, fill `text` at 5%; a bar 3 x 33 in the
+    calendar's colour 12 from the card's left; title 14 px in weight 500, the line
+    under it 12 px in `muted`. Calendar colours in order: `#A78BFA`, `#60A5FA`,
+    `#F0ABFC`, `#34D399`, `#FBBF24`.
+  - World clocks: tiles 107, 108 and 107 wide, 57 high, 8 apart, radius 11, fill `text`
+    at 5%; the city 12 px in `muted`; the time 16 px in weight 600, tabular.
+  - Focus timer: a card 75 high, radius 14, the accent at 12%, border `violet_mid` at
+    34%; symbol 22 in `violet_soft`; title 14 px in weight 600; two lines of 12 px in
+    `body`; the time in the display face, 20 px in weight 500; a primary button 59 x
+    34, radius 9, label 13 px in weight 600.
 - **Dialog:** radius 22 to 24, nearly opaque on a scrim (5.2), border `text` at 10%,
   `shadow_dialog`, padding 28, large buttons right-aligned in the footer (14, 15, 23).
   The power dialog (14): 640 wide, radius 24, 150 from the top of a 900 high screen;

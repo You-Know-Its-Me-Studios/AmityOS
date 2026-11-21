@@ -193,6 +193,22 @@ These are behavioural states. Their visual form is free.
 - **Desktop selector button**. Opens the Desktop menu (§5).
 - **Clock**. Displays UTC HH:MM and repaints on the minute. Its tooltip is the long date "Weekday, D Month YYYY · UTC".
 
+### 2.10 The clock and the calendar above it (redesign)
+
+Design screenshot 25. Checked by `tooling/calendar_test.sh` on the headless compositor.
+
+**The clock** shows the time and the date on the user's own clock ("23:49", "Fri 20 Nov"; changed from 2.9, which records a clock in UTC with a tooltip) and is a button. A press opens the calendar above it; a second press, a press beside the calendar, and Escape close it. The calendar is one of the shell's dialogs: it has the keyboard while it is open, and it and the launcher, the power dialog, the shortcut sheet and the offline dialog take each other's place.
+
+**What it shows.** Today's weekday and date; a month in weeks that begin on Monday, with today filled and the days that have an event underlined; today's events and the next ones, three in all; the clocks of up to three other places; the focus timer. It opens on this month. Its two arrows and the Left and Right keys go to the month before and after. Days cannot be pressed.
+
+**Events** are read from the iCalendar files of `~/.local/share/amityos/calendars`: each `.ics` file there is a calendar, and so is each folder of `.ics` files. They are read every time the calendar opens, off the interface's thread; until then it shows what was read the time before. Nothing is written. Times are shown on the user's clock wherever they were written: in UTC, on a named place's clock (looked up in the system's `/usr/share/zoneinfo`), or without a place, which is the user's own. An event of today says its start and end and its location ("10:00 – 10:45 · amity-web"), a later one its day ("Tomorrow 11:00"), a whole day "All day". Of more than three events today, those that are over make way first. Events are looked for 60 days ahead. What repeats and what is read at most: gaps.md 4.8.
+
+**The clocks of other places** are named in `~/.config/amityos/clocks.json` (`places`, each a `city` and a `zone`); without the file they are San Francisco, New York and Tokyo. They, the events and the day are brought up to date by the minute.
+
+**The focus timer** runs 25 minutes from "Start" and can be stopped. It goes on while the calendar is closed. While it runs the shell shows no notification: they are kept back, the newest 20, and shown together when it ends or is stopped, the newest first. When its time is over a notification says "Focus time is over". Of Amity's answers no more are kept back than are ever offered at once (three). Applications cannot send notifications yet; when they can, the timer has to keep theirs back too.
+
+**Keys** belong to the dialog that is open, whatever surface the toolkit says they came from. The toolkit gives a key to the surface of the shell that was made or pressed last, not to the one that has the keyboard, and a notification that appears while a dialog is open is a newer surface. The shell therefore takes Escape, the arrows, Tab and Enter for the open dialog wherever they are said to come from. Found with the calendar on 2026-11-21: Escape did nothing in it once a notification had appeared; the launcher, the power dialog, the sheet and the offline dialog take their keys by the same code. **Not solved:** what is typed into a dialog's field (the launcher's, the sheet's) is lost in that case until the dialog is pressed, because the toolkit hands typed text to the surface it names. Seen on the headless compositor: with the launcher open and "ab" typed, a notification appeared, and "cd" typed after it did not arrive.
+
 ---
 
 ## 3. Launcher
