@@ -17,6 +17,8 @@ pub mod pressable;
 #[cfg(feature = "iced")]
 pub mod rows;
 #[cfg(feature = "iced")]
+pub mod shadow;
+#[cfg(feature = "iced")]
 pub mod slider;
 #[cfg(feature = "iced")]
 pub mod surfaces;

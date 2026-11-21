@@ -145,8 +145,13 @@ icons! {
     WifiOff => "feather/wifi-off",
     X => "feather/x",
     Zap => "feather/zap",
+    AppWindow => "own/app-window",
     ArrowDownToLine => "own/arrow-down-to-line",
+    Gamepad => "own/gamepad",
+    Palette => "own/palette",
+    Phone => "own/phone",
     BatteryFull => "own/battery-full",
+    CommandLine => "own/command-line",
     Contrast => "own/contrast",
     Folder => "own/folder",
     GridPlus => "own/grid-plus",
@@ -158,6 +163,7 @@ icons! {
     Restart => "own/restart",
     SignOut => "own/sign-out",
     Timer => "own/timer",
+    VolumeLoud => "own/volume-loud",
     WifiOn => "own/wifi",
     Window => "own/window",
 }
@@ -216,9 +222,28 @@ art! {
     Document => "document",
 }
 
+/// Up to this size a drawing's simpler form is used, where it has one.
+pub const SMALL_ART: f32 = 20.0;
+
+impl Art {
+    /// The drawing without its fine parts, for sizes at which they would blur: the
+    /// references draw these icons that way in lists (screenshot 14).
+    pub fn small_source(self) -> Option<&'static [u8]> {
+        match self {
+            Art::Code => Some(include_bytes!("../assets/apps/code-small.svg")),
+            Art::Document => Some(include_bytes!("../assets/apps/document-small.svg")),
+            _ => None,
+        }
+    }
+}
+
 /// A multi-colour drawing at `size` logical pixels, in its own colours.
 pub fn art<'a>(art: Art, size: f32) -> Svg<'a> {
-    svg(svg::Handle::from_memory(art.source()))
+    let source = art
+        .small_source()
+        .filter(|_| size <= SMALL_ART)
+        .unwrap_or_else(|| art.source());
+    svg(svg::Handle::from_memory(source))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
 }

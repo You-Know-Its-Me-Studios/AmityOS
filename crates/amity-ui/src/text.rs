@@ -71,10 +71,13 @@ pub fn label<'a>(content: impl Into<String>, style: TypeStyle) -> Label<'a> {
         content
     };
     Label {
+        // Full shaping: with the basic kind, letters are not kerned, and text is a pixel
+        // or two wider than the references' browser sets it ("Yesterday", "Tools").
         text: iced::widget::text(content)
             .font(font(style))
             .size(Pixels(style.size))
-            .line_height(LineHeight::Absolute(Pixels(style.line_height))),
+            .line_height(LineHeight::Absolute(Pixels(style.line_height)))
+            .shaping(iced::widget::text::Shaping::Advanced),
         shift: browser_shift(style),
     }
 }

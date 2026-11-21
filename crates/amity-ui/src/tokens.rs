@@ -299,6 +299,14 @@ pub mod shadow {
         blur: 56.0,
         color: Color::BLACK.at(50),
     };
+    /// A dialog or the launcher on its scrim: a wide, deep shadow below it, drawn by
+    /// `amity_ui::shadow::cast`. Fitted on the backdrops of screenshots 02 and 14: a
+    /// Gaussian of 55 px (the blur is twice that, as in CSS), 36 px down, 85 %.
+    pub const DIALOG: Shadow = Shadow {
+        offset_y: 36.0,
+        blur: 110.0,
+        color: Color::BLACK.at(85),
+    };
     pub const TOAST: Shadow = Shadow {
         offset_y: 12.0,
         blur: 32.0,

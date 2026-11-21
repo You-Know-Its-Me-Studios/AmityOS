@@ -544,6 +544,7 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
             super::outlined("Review", 36.0).on_press(Message::Review),
             space().width(14),
             button(format!("Free {size}"), ButtonKind::Primary, ButtonSize::Default)
+                .padding(Padding::from([0.0, 14.75]))
                 .on_press_maybe((!model.cleaning).then_some(Message::FreeIdleCaches)),
         ]
         .align_y(Alignment::Center),
@@ -593,7 +594,7 @@ fn folder_row<'a>(folder: &'a Folder, index: usize, cleaning: bool) -> Element<'
                 typography::LABEL_STRONG.size(14.0, 20.0)
             )
             .color(theme::text()),
-            space().width(16.5),
+            space().width(15.5),
             // Half a pixel below the middle of its row, where the reference has it.
             column![space().height(1), clean_up],
         ]
@@ -648,13 +649,12 @@ pub fn view(model: &Model) -> Element<'_, Message> {
                         column![
                             label("Empty Trash automatically", typography::LABEL.size(14.0, 19.6))
                                 .color(theme::text()),
-                            // A size smaller than other descriptions (0.92 of the title's).
                             label(
                                 format!(
                                     "Deletes items that have been in Trash for {} days",
                                     model.settings.trash_days
                                 ),
-                                typography::SMALL.size(12.88, 18.2)
+                                typography::SMALL.size(13.0, 18.2)
                             )
                             .color(theme::muted()),
                         ],

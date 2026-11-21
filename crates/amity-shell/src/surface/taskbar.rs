@@ -221,7 +221,8 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
         } else if volume < 0.5 {
             Icon::Volume1
         } else {
-            Icon::Volume2
+            // Feather's loud speaker is wider than the reference's.
+            Icon::VolumeLoud
         };
         icons =
             icons

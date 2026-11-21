@@ -96,7 +96,7 @@ where
 pub fn outlined<'a, Message: Clone + 'a>(text: impl Into<String>, height: f32) -> Pressable<'a, Message> {
     // The smallest ones, inside rows of a list, have a smaller label too.
     let (corner, padding, size) = if height >= 36.0 {
-        (radius::CONTROL, 15.4, 13.0)
+        (radius::CONTROL, 15.0, 13.0)
     } else if height >= 32.0 {
         (radius::SMALL, 12.8, 13.0)
     } else {
