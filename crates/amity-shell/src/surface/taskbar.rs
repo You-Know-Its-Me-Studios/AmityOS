@@ -80,7 +80,7 @@ fn amity_button<'a>() -> Element<'a, Message> {
         .into()
 }
 
-fn app_button<'a>(button: &'a AppButton, index: usize) -> Element<'a, Message> {
+fn app_button<'a>(button: &'a AppButton, index: usize, icon_scale: f32) -> Element<'a, Message> {
     let mark: Element<'a, Message> = match button.mark {
         Mark::None => space().into(),
         Mark::Running => container("")
@@ -104,7 +104,7 @@ fn app_button<'a>(button: &'a AppButton, index: usize) -> Element<'a, Message> {
     };
     let active = button.mark == Mark::Active;
     pressable(stack![
-        container(picture(&button.picture, 32.0)).center(Length::Fill),
+        container(picture(&button.picture, (32.0 * icon_scale).round().min(40.0))).center(Length::Fill),
         container(mark)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -264,7 +264,12 @@ pub fn view(bar: &Taskbar) -> Element<'_, Message> {
     if sections.apps && !bar.apps.is_empty() {
         left = left.push(space().width(12)).push(divider(28.0)).push(space().width(12));
         left = left.push(
-            row(bar.apps.iter().enumerate().map(|(index, button)| app_button(button, index))).spacing(4),
+            row(bar
+                .apps
+                .iter()
+                .enumerate()
+                .map(|(index, button)| app_button(button, index, bar.icon_scale)))
+            .spacing(4),
         );
     }
 

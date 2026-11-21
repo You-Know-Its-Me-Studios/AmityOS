@@ -119,6 +119,8 @@ pub struct Taskbar {
     pub time: String,
     /// "Fri 20 Nov"
     pub date: String,
+    /// Factor on the size of application icons (Settings > Appearance, "Icon size").
+    pub icon_scale: f32,
 }
 
 /// An item on the desktop.

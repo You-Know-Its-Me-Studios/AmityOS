@@ -22,6 +22,13 @@ pub const COLUMN_PITCH: f32 = 112.0;
 /// Distance of the first cell from the top and left edges of the screen.
 pub const MARGIN: f32 = 20.0;
 
+/// What is behind the desktop's items.
+#[derive(Clone, Debug)]
+pub enum Backdrop {
+    Image(image::Handle),
+    Color(Color),
+}
+
 /// Characters of a label that fit on one line of a cell (13 px text in 96 px).
 const LABEL_LINE: usize = 13;
 
@@ -40,10 +47,10 @@ pub fn rows_for(height: f32) -> usize {
     (((height - MARGIN) / CELL).floor() as usize).max(1)
 }
 
-fn cell<'a>(item: &'a DesktopItem, index: usize) -> Element<'a, Message> {
+fn cell<'a>(item: &'a DesktopItem, index: usize, icon_scale: f32) -> Element<'a, Message> {
     // A label of two lines leaves less room: the picture gives way, as in the reference.
     let two_lines = item.name.chars().count() > LABEL_LINE;
-    let side = if two_lines { 44.0 } else { 48.0 };
+    let side = (if two_lines { 44.0 } else { 48.0 } * icon_scale).round().min(56.0);
     let name = label(item.name.clone(), typography::SMALL.weight(500).size(13.0, 16.0))
         .color(theme::text())
         .width(Length::Fill)
@@ -79,28 +86,34 @@ fn cell<'a>(item: &'a DesktopItem, index: usize) -> Element<'a, Message> {
     .into()
 }
 
-/// The background surface of one screen.
+/// The background surface of one screen. `top_inset` keeps the items clear of a taskbar
+/// at the top of the screen.
 pub fn view<'a>(
-    wallpaper: Option<&image::Handle>,
+    backdrop: &Backdrop,
     items: &'a [DesktopItem],
     rows: usize,
     dimmed: bool,
+    icon_scale: f32,
+    top_inset: f32,
 ) -> Element<'a, Message> {
-    let backdrop: Element<'a, Message> = match wallpaper {
-        Some(handle) => image(handle.clone())
+    let backdrop: Element<'a, Message> = match backdrop {
+        Backdrop::Image(handle) => image(handle.clone())
             .content_fit(ContentFit::Cover)
             .filter_method(image::FilterMethod::Linear)
             .width(Length::Fill)
             .height(Length::Fill)
             .into(),
-        None => container(space())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(theme::ground())),
-                ..container::Style::default()
-            })
-            .into(),
+        Backdrop::Color(color) => {
+            let color = *color;
+            container(space())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(color)),
+                    ..container::Style::default()
+                })
+                .into()
+        }
     };
 
     let mut layers: Stack<'a, Message> = stack![backdrop];
@@ -118,7 +131,7 @@ pub fn view<'a>(
     }
     for (index, item) in items.iter().enumerate() {
         let (x, y) = cell_position(index, rows);
-        layers = layers.push(pin(cell(item, index)).x(x).y(y));
+        layers = layers.push(pin(cell(item, index, icon_scale)).x(x).y(y + top_inset));
     }
     layers.into()
 }

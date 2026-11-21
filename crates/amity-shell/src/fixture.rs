@@ -53,6 +53,7 @@ fn taskbar(sections: Sections, time: &str) -> Taskbar {
         workspace: "Personal".to_owned(),
         time: time.to_owned(),
         date: "Fri 20 Nov".to_owned(),
+        icon_scale: 1.0,
     }
 }
 

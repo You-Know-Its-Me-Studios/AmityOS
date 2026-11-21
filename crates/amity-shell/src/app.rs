@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use amity_apps::{DesktopEntry, Launcher};
+use amity_config::{Appearance, Settings as _, TaskbarPosition, Wallpaper};
 use amity_ipc::{CompositorMessage, GlassRegion, GlassShadow, ShellMessage, SwitcherState, WindowInfo};
 use amity_ui::theme;
 use chrono::{DateTime, Local};
@@ -10,7 +11,7 @@ use iced::{
     event,
     futures::{channel::mpsc, SinkExt, Stream, StreamExt},
     keyboard::{self, key::Named, Key},
-    widget::{image, responsive},
+    widget::{image, mouse_area, responsive, space},
     window, Color, Element, Subscription, Task, Theme,
 };
 use iced_layershell::{
@@ -23,7 +24,10 @@ use crate::{
     fixture::{self, Fixture},
     logic::{application_name, initials, move_selection, task_action, task_order},
     model::{Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, Press, Sections, Status, Taskbar, Toast},
-    surface::{background, overlay, taskbar, toast},
+    surface::{
+        background::{self, Backdrop},
+        overlay, taskbar, toast,
+    },
 };
 
 /// Launcher results shown at once (shell-behaviour.md §3.4).
@@ -45,6 +49,12 @@ pub enum Message {
     Channel(channel::Event),
     /// The minute changed.
     Tick,
+    /// Time to look whether the settings changed.
+    SettingsTick,
+    /// The pointer reached the screen edge behind which the taskbar hides.
+    RevealTaskbar,
+    /// The pointer left the taskbar.
+    TaskbarLeft,
     SurfaceOpened(window::Id),
     SurfaceClosed(window::Id),
     /// A taskbar application button was pressed, by its position.
@@ -88,7 +98,16 @@ pub struct Shell {
     app_launcher: Launcher,
 
     pub now: DateTime<Local>,
-    pub wallpaper: Option<image::Handle>,
+    backdrop: Backdrop,
+    /// Settings > Appearance, and when its file was last seen to change.
+    appearance: Appearance,
+    appearance_stamp: Option<std::time::SystemTime>,
+    /// The taskbar is off screen (auto-hide).
+    taskbar_hidden: bool,
+    /// The pointer brought the hidden taskbar back and is still on it.
+    taskbar_revealed: bool,
+    /// The strip at the screen edge that brings the hidden taskbar back.
+    reveal_strip: Option<window::Id>,
     /// The state of a design reference, shown instead of the system's (verification only).
     fixture: Option<Fixture>,
     /// The taskbar as shown: rebuilt whenever something it shows changes.
@@ -97,11 +116,50 @@ pub struct Shell {
     toasts: Vec<Toast>,
 }
 
-fn wallpaper() -> Option<image::Handle> {
-    let path = std::env::var_os("AMITY_WALLPAPER")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_WALLPAPER));
-    path.is_file().then(|| image::Handle::from_path(path))
+/// What a wallpaper setting shows. A missing image file falls back to the ground colour.
+fn backdrop_for(wallpaper: &Wallpaper) -> Backdrop {
+    let image = |path: PathBuf| {
+        if path.is_file() {
+            Backdrop::Image(image::Handle::from_path(path))
+        } else {
+            Backdrop::Color(theme::ground())
+        }
+    };
+    match wallpaper {
+        Wallpaper::Default => image(
+            std::env::var_os("AMITY_WALLPAPER")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_WALLPAPER)),
+        ),
+        Wallpaper::Image { path } => image(path.clone()),
+        Wallpaper::Solid { color } => {
+            let value = u32::from_str_radix(color.trim_start_matches('#'), 16).unwrap_or(0x07071A);
+            Backdrop::Color(Color::from_rgb8((value >> 16) as u8, (value >> 8) as u8, value as u8))
+        }
+    }
+}
+
+/// Whether the taskbar hides: the setting is on and the focused window is maximized.
+pub fn should_hide_taskbar(auto_hide: bool, windows: &[WindowInfo], focused: Option<u64>) -> bool {
+    auto_hide
+        && windows
+            .iter()
+            .any(|window| Some(window.id) == focused && window.maximized && !window.minimized)
+}
+
+/// Where the taskbar surface sits: anchor, margin (top, right, bottom, left) and the
+/// space it reserves. Hidden, it is moved beyond its edge and reserves nothing.
+pub fn taskbar_placement(position: TaskbarPosition, hidden: bool) -> (Anchor, (i32, i32, i32, i32), i32) {
+    let side = TASKBAR_SIDE_MARGIN;
+    let (edge, zone) = if hidden {
+        (-(taskbar::HEIGHT as i32) - 8, 0)
+    } else {
+        (TASKBAR_BOTTOM_MARGIN, taskbar::HEIGHT as i32)
+    };
+    match position {
+        TaskbarPosition::Bottom => (Anchor::Bottom | Anchor::Left | Anchor::Right, (0, side, edge, side), zone),
+        TaskbarPosition::Top => (Anchor::Top | Anchor::Left | Anchor::Right, (edge, side, 0, side), zone),
+    }
 }
 
 /// A tick at every minute boundary, for the clock.
@@ -164,6 +222,7 @@ pub fn session_taskbar(
     focused: Option<u64>,
     catalogue: &[DesktopEntry],
     now: DateTime<Local>,
+    appearance: &Appearance,
 ) -> Taskbar {
     let apps = task_order(windows)
         .into_iter()
@@ -184,6 +243,7 @@ pub fn session_taskbar(
             agent: false,
             status: false,
             workspace: false,
+            prompt: appearance.show_prompt,
             ..Sections::FULL
         },
         apps,
@@ -195,6 +255,7 @@ pub fn session_taskbar(
         workspace: "Personal".to_owned(),
         time: now.format("%H:%M").to_string(),
         date: now.format("%a %-d %b").to_string(),
+        icon_scale: appearance.icon_size.factor(),
     }
 }
 
@@ -206,6 +267,14 @@ impl Shell {
         let taskbar = window::Id::unique();
         let catalogue = amity_apps::installed_applications();
         let now = Local::now();
+        // A design fixture is shown with the default settings, whatever the user's are.
+        let (appearance, appearance_stamp) = if fixture.is_some() {
+            (Appearance::default(), None)
+        } else {
+            (Appearance::load(), Appearance::stamp())
+        };
+        theme::set_accent(amity_ui::tokens::Accent::from_name(&appearance.accent).unwrap_or_default());
+        theme::set_glass_opacity(appearance.glass_opacity());
         let mut shell = Shell {
             connected,
             windows: Vec::new(),
@@ -215,7 +284,7 @@ impl Shell {
             launcher: None,
             switcher_surface: None,
             toast_surface: None,
-            bar: session_taskbar(&[], None, &catalogue, now),
+            bar: session_taskbar(&[], None, &catalogue, now, &appearance),
             catalogue,
             query: String::new(),
             results: Vec::new(),
@@ -223,7 +292,12 @@ impl Shell {
             launch_error: None,
             app_launcher: Launcher::detect(),
             now,
-            wallpaper: wallpaper(),
+            backdrop: backdrop_for(&appearance.wallpaper),
+            appearance,
+            appearance_stamp,
+            taskbar_hidden: false,
+            taskbar_revealed: false,
+            reveal_strip: None,
             desktop: Vec::new(),
             toasts: Vec::new(),
             fixture,
@@ -233,13 +307,14 @@ impl Shell {
             shell.desktop = fixture.desktop.clone();
             shell.toasts = fixture.toasts.clone();
         }
+        let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
             settings: NewLayerShellSettings {
                 size: Some((0, taskbar::HEIGHT)),
                 layer: Layer::Top,
-                anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
-                exclusive_zone: Some(taskbar::HEIGHT as i32),
-                margin: Some((0, TASKBAR_SIDE_MARGIN, TASKBAR_BOTTOM_MARGIN, TASKBAR_SIDE_MARGIN)),
+                anchor,
+                exclusive_zone: Some(zone),
+                margin: Some(margin),
                 keyboard_interactivity: KeyboardInteractivity::None,
                 output_option: OutputOption::Active,
                 events_transparent: false,
@@ -278,6 +353,7 @@ impl Shell {
         Subscription::batch([
             Subscription::run(channel::events).map(Message::Channel),
             Subscription::run(minute_ticks),
+            iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::SettingsTick),
             window::open_events().map(Message::SurfaceOpened),
             window::close_events().map(Message::SurfaceClosed),
             event::listen_with(surface_keys),
@@ -286,7 +362,11 @@ impl Shell {
 
     pub fn view(&self, id: window::Id) -> Element<'_, Message> {
         if id == self.taskbar {
-            taskbar::view(&self.bar)
+            mouse_area(taskbar::view(&self.bar)).on_exit(Message::TaskbarLeft).into()
+        } else if Some(id) == self.reveal_strip {
+            mouse_area(space().width(iced::Length::Fill).height(iced::Length::Fill))
+                .on_enter(Message::RevealTaskbar)
+                .into()
         } else if Some(id) == self.launcher {
             overlay::launcher(self)
         } else if Some(id) == self.switcher_surface {
@@ -299,11 +379,16 @@ impl Shell {
                 None => self.windows.iter().any(|window| !window.minimized),
             };
             let fixed_rows = self.fixture.is_some().then_some(6);
+            let icon_scale = self.appearance.icon_size.factor();
+            // The taskbar and its margin are not part of the desktop's grid.
+            let reserved = (taskbar::HEIGHT as i32 + TASKBAR_BOTTOM_MARGIN) as f32;
+            let top_inset = match self.appearance.taskbar_position {
+                TaskbarPosition::Top => reserved,
+                TaskbarPosition::Bottom => 0.0,
+            };
             responsive(move |size| {
-                // The taskbar and its margin are not part of the desktop's grid.
-                let reserved = (taskbar::HEIGHT as i32 + TASKBAR_BOTTOM_MARGIN) as f32;
                 let rows = fixed_rows.unwrap_or_else(|| background::rows_for(size.height - reserved));
-                background::view(self.wallpaper.as_ref(), &self.desktop, rows, dimmed)
+                background::view(&self.backdrop, &self.desktop, rows, dimmed, icon_scale, top_inset)
             })
             .into()
         }
@@ -317,8 +402,66 @@ impl Shell {
     /// Rebuilds the taskbar from the session's state. A fixture keeps its own.
     fn refresh_taskbar(&mut self) {
         if self.fixture.is_none() {
-            self.bar = session_taskbar(&self.windows, self.focused, &self.catalogue, self.now);
+            self.bar = session_taskbar(&self.windows, self.focused, &self.catalogue, self.now, &self.appearance);
         }
+    }
+
+    /// Applies the appearance settings after they were loaded or changed.
+    fn apply_appearance(&mut self) -> Task<Message> {
+        theme::set_accent(amity_ui::tokens::Accent::from_name(&self.appearance.accent).unwrap_or_default());
+        theme::set_glass_opacity(self.appearance.glass_opacity());
+        self.backdrop = backdrop_for(&self.appearance.wallpaper);
+        self.refresh_taskbar();
+        Task::batch([self.place_taskbar(true), self.sync_toast_surface()])
+    }
+
+    /// Shows or hides the taskbar as the settings and the focused window ask, and puts
+    /// it at its edge. `force` sends the placement even when nothing changed here.
+    fn place_taskbar(&mut self, force: bool) -> Task<Message> {
+        let wanted =
+            should_hide_taskbar(self.appearance.taskbar_auto_hide, &self.windows, self.focused) && !self.taskbar_revealed;
+        if wanted == self.taskbar_hidden && !force {
+            return Task::none();
+        }
+        self.taskbar_hidden = wanted;
+        let position = self.appearance.taskbar_position;
+        let (anchor, margin, zone) = taskbar_placement(position, wanted);
+        // Brought back over a maximized window, the bar must not push the window aside.
+        let zone = if self.taskbar_revealed { 0 } else { zone };
+        let id = self.taskbar;
+        let mut tasks = vec![
+            Task::done(Message::AnchorChange { id, anchor }),
+            Task::done(Message::MarginChange { id, margin }),
+            Task::done(Message::ExclusiveZoneChange { id, zone_size: zone }),
+        ];
+        // While the bar is hidden, a strip at its edge waits for the pointer.
+        let needs_strip = wanted || self.taskbar_revealed;
+        match (needs_strip, self.reveal_strip) {
+            (true, None) => {
+                let strip = window::Id::unique();
+                self.reveal_strip = Some(strip);
+                tasks.push(Task::done(Message::NewLayerShell {
+                    settings: NewLayerShellSettings {
+                        size: Some((0, 2)),
+                        layer: Layer::Overlay,
+                        anchor,
+                        exclusive_zone: Some(0),
+                        margin: None,
+                        keyboard_interactivity: KeyboardInteractivity::None,
+                        output_option: OutputOption::Active,
+                        events_transparent: false,
+                        namespace: Some("amity-taskbar-edge".to_owned()),
+                    },
+                    id: strip,
+                }));
+            }
+            (false, Some(strip)) => {
+                self.reveal_strip = None;
+                tasks.push(Task::done(Message::RemoveWindow(strip)));
+            }
+            _ => {}
+        }
+        Task::batch(tasks)
     }
 
     /// Opens, resizes or closes the notification surface to fit the toasts.
@@ -351,13 +494,18 @@ impl Shell {
                 let id = window::Id::unique();
                 self.toast_surface = Some(id);
                 let margin = toast::MARGIN as i32;
+                // Below a taskbar at the top of the screen.
+                let top = match self.appearance.taskbar_position {
+                    TaskbarPosition::Top => margin + taskbar::HEIGHT as i32 + TASKBAR_BOTTOM_MARGIN,
+                    TaskbarPosition::Bottom => margin,
+                };
                 Task::done(Message::NewLayerShell {
                     settings: NewLayerShellSettings {
                         size: Some((toast::WIDTH as u32, height)),
                         layer: Layer::Overlay,
                         anchor: Anchor::Top | Anchor::Right,
                         exclusive_zone: Some(0),
-                        margin: Some((margin, margin, 0, 0)),
+                        margin: Some((top, margin, 0, 0)),
                         keyboard_interactivity: KeyboardInteractivity::None,
                         output_option: OutputOption::Active,
                         events_transparent: false,
@@ -482,7 +630,7 @@ impl Shell {
                     self.windows = windows;
                     self.focused = focused;
                     self.refresh_taskbar();
-                    Task::none()
+                    self.place_taskbar(false)
                 }
                 CompositorMessage::Switcher { state } => self.set_switcher(state),
                 CompositorMessage::ToggleLauncher => self.update(Message::ToggleLauncher),
@@ -500,6 +648,32 @@ impl Shell {
                 self.now = Local::now();
                 self.refresh_taskbar();
                 Task::none()
+            }
+            Message::SettingsTick => {
+                if self.fixture.is_some() {
+                    return Task::none();
+                }
+                let stamp = Appearance::stamp();
+                if stamp == self.appearance_stamp {
+                    return Task::none();
+                }
+                self.appearance_stamp = stamp;
+                self.appearance = Appearance::load();
+                self.apply_appearance()
+            }
+            Message::RevealTaskbar => {
+                if !self.taskbar_hidden {
+                    return Task::none();
+                }
+                self.taskbar_revealed = true;
+                self.place_taskbar(true)
+            }
+            Message::TaskbarLeft => {
+                if !self.taskbar_revealed {
+                    return Task::none();
+                }
+                self.taskbar_revealed = false;
+                self.place_taskbar(true)
             }
             Message::SurfaceOpened(id) => {
                 if Some(id) == self.launcher {
@@ -608,7 +782,7 @@ mod tests {
     fn a_session_taskbar_has_one_button_per_window_in_creation_order() {
         let now = Local::now();
         let windows = [window(2, "foot", false), window(1, "org.example.Editor", true)];
-        let bar = session_taskbar(&windows, Some(2), &[], now);
+        let bar = session_taskbar(&windows, Some(2), &[], now, &Appearance::default());
         let names: Vec<&str> = bar.apps.iter().map(|button| button.name.as_str()).collect();
         assert_eq!(names, ["Editor", "Foot"]);
         assert_eq!(bar.apps[0].mark, Mark::Running);
@@ -619,14 +793,48 @@ mod tests {
 
     #[test]
     fn a_minimized_window_is_not_the_active_one() {
-        let bar = session_taskbar(&[window(1, "foot", true)], Some(1), &[], Local::now());
+        let bar = session_taskbar(&[window(1, "foot", true)], Some(1), &[], Local::now(), &Appearance::default());
         assert_eq!(bar.apps[0].mark, Mark::Running);
     }
 
     #[test]
     fn parts_without_a_service_are_hidden_in_a_session() {
-        let bar = session_taskbar(&[], None, &[], Local::now());
+        let bar = session_taskbar(&[], None, &[], Local::now(), &Appearance::default());
         assert!(bar.sections.apps && bar.sections.prompt && bar.sections.key_caps);
         assert!(!bar.sections.agent && !bar.sections.status && !bar.sections.workspace);
+    }
+
+    #[test]
+    fn the_taskbar_follows_the_appearance_settings() {
+        let appearance = Appearance {
+            show_prompt: false,
+            icon_size: amity_config::IconSize::Large,
+            ..Appearance::default()
+        };
+        let bar = session_taskbar(&[], None, &[], Local::now(), &appearance);
+        assert!(!bar.sections.prompt);
+        assert!(bar.icon_scale > 1.0);
+    }
+
+    #[test]
+    fn the_taskbar_hides_only_for_a_focused_maximized_window() {
+        let mut maximized = window(1, "foot", false);
+        maximized.maximized = true;
+        let other = window(2, "foot", false);
+        let windows = [maximized, other];
+        assert!(should_hide_taskbar(true, &windows, Some(1)));
+        assert!(!should_hide_taskbar(true, &windows, Some(2)));
+        assert!(!should_hide_taskbar(true, &windows, None));
+        assert!(!should_hide_taskbar(false, &windows, Some(1)));
+    }
+
+    #[test]
+    fn a_hidden_taskbar_is_off_screen_and_reserves_nothing() {
+        let (_, margin, zone) = taskbar_placement(TaskbarPosition::Bottom, false);
+        assert_eq!((margin, zone), ((0, 16, 12, 16), 64));
+        let (_, margin, zone) = taskbar_placement(TaskbarPosition::Bottom, true);
+        assert!(margin.2 <= -64 && zone == 0);
+        let (anchor, margin, _) = taskbar_placement(TaskbarPosition::Top, false);
+        assert!(anchor.contains(Anchor::Top) && margin.0 == 12 && margin.2 == 0);
     }
 }

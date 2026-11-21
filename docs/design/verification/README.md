@@ -1,0 +1,48 @@
+# Design verification
+
+One comparison per design reference: the reference at the left, a capture of the running
+interface at the right, both at half size. `results.json` has the pixel differences.
+
+## How a comparison is made
+
+1. The compositor runs with its headless backend at the reference's size
+   (2880 x 1800, scale 2) with software rendering, so the result is the same on every
+   machine. It starts the shell as in a session.
+2. The shell (`AMITY_SHELL_FIXTURE=NN`) and the applications (`AMITY_FIXTURE=NN`) show the
+   content of reference NN in place of the system's state. Nothing else differs from a
+   session: the same programs draw the same components.
+3. The compositor writes the frame it rendered (`GET /capture` on its debug socket).
+4. `tooling/design/compare.py` compares the frame with the reference: the difference of
+   every pixel, and for a list of measured parts (`tooling/design/probes/NN.txt`) how far
+   each is from its place in the reference.
+
+Run all of it with `tooling\design\screens.ps1 -Save`.
+
+"Largest offset" below is the furthest any measured part is from its place in the
+reference, in logical pixels. The mean difference is over all pixels, on a scale of 0 to
+255; text anti-aliasing and the wallpaper's scaling account for about 1.
+
+## Status
+
+"Works" says what the screen does in a running system and how that was checked.
+"Fixture only" marks content that exists only for the comparison, because the system
+behind it is not built yet.
+
+| # | Screen | Comparison | Largest offset | Mean difference | Works |
+|---|---|---|---|---|---|
+| 01 | Desktop | [01-desktop.jpg](01-desktop.jpg) | 1.0 | 1.06 | Taskbar buttons for open windows, clock, launcher, window switcher: carried over from Phase 3 (tested there in the VM; not re-run on this build). Wallpaper, taskbar position, prompt on/off follow Settings: `tooling/shell_test.sh`, 8 of 8 checks. Desktop items, the notification, agent state, status icons and workspace: fixture only. |
+| 04 | Shell design language | [04-shell-design-language.jpg](04-shell-design-language.jpg) | 1.0 | 1.76 | `amity-gallery` draws the sheet with the real tokens and components. |
+| 07 | Settings: Amity | [07-settings.jpg](07-settings.jpg) | 1.0 | 2.19 | Window, sidebar, page switching, search of pages. The account and the permission values: fixture only (no Amity service yet); changes are not stored. |
+| 28 | Settings: Appearance | [28-settings-appearance.jpg](28-settings-appearance.jpg) | 1.5 | 1.98 | Every control stores its setting (`~/.config/amityos/appearance.json`) and the shell follows within a second: wallpaper, taskbar position, prompt (checked by `tooling/shell_test.sh`); accent, glass transparency, icon size and auto-hide are applied by the same path but not checked by a test. "Add..." needs the file dialog (screen 21). |
+
+Not yet implemented: 02, 03, 05, 06, 08 to 27, 29 to 38.
+
+## Known differences
+
+- **Glass and shadows in a session.** The comparisons use the headless backend, which
+  draws blur and shadows. The DRM/KMS and nested backends do not draw them yet, so in the
+  VM the taskbar is translucent without blur.
+- **Text rendering.** Glyph shapes come from the same fonts; anti-aliasing differs
+  slightly from the browser that drew the references.
+- Deliberate deviations (button fill for contrast, focus ring) are in
+  [gaps.md](../gaps.md) section 4.
