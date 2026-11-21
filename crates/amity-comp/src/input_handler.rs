@@ -156,11 +156,19 @@ impl<BackendData: Backend> AmityState<BackendData> {
     }
 
     fn keyboard_key_to_action<B: InputBackend>(&mut self, evt: B::KeyboardKeyEvent) -> KeyAction {
-        let keycode = evt.key_code();
-        let state = evt.state();
+        self.key_to_action(evt.key_code(), evt.state(), Event::time_msec(&evt))
+    }
+
+    /// Takes a key press or release: delivers it to the client that has the keyboard, or
+    /// returns the shortcut it is.
+    pub(crate) fn key_to_action(
+        &mut self,
+        keycode: smithay::input::keyboard::Keycode,
+        state: KeyState,
+        time: u32,
+    ) -> KeyAction {
         debug!(?keycode, ?state, "key");
         let serial = SCOUNTER.next_serial();
-        let time = Event::time_msec(&evt);
         let keyboard = self.seat.get_keyboard().unwrap();
 
         // The launcher takes all typing while it is open. Shortcuts that act on
@@ -239,11 +247,13 @@ impl<BackendData: Backend> AmityState<BackendData> {
     }
 
     fn on_pointer_button<B: InputBackend>(&mut self, evt: B::PointerButtonEvent) {
-        let serial = SCOUNTER.next_serial();
-        let button = evt.button_code();
-
         let state = wl_pointer::ButtonState::from(evt.state());
+        self.pointer_button(evt.button_code(), state, evt.time_msec());
+    }
 
+    /// Takes a press or release of a pointer button where the pointer is.
+    pub(crate) fn pointer_button(&mut self, button: u32, state: wl_pointer::ButtonState, time: u32) {
+        let serial = SCOUNTER.next_serial();
         if wl_pointer::ButtonState::Pressed == state {
             self.update_keyboard_focus(self.pointer.current_location(), serial);
         };
@@ -254,10 +264,31 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 button,
                 state: state.try_into().unwrap(),
                 serial,
-                time: evt.time_msec(),
+                time,
             },
         );
         pointer.frame(self);
+    }
+
+    /// Moves the pointer to a place in the global space.
+    pub(crate) fn pointer_move_to(&mut self, location: Point<f64, Logical>, time: u32) {
+        let pointer = self.pointer.clone();
+        let under = self.surface_under(location);
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location,
+                serial: SCOUNTER.next_serial(),
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    /// Carries out a shortcut on a backend without virtual terminals.
+    pub(crate) fn process_key_action(&mut self, action: KeyAction) {
+        self.process_common_key_action(action);
     }
 
     /// Click to focus: moves keyboard focus to what was pressed on.

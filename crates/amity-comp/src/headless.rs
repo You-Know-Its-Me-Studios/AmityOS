@@ -68,6 +68,7 @@ pub struct HeadlessData {
 
 impl Backend for HeadlessData {
     const CAN_CAPTURE: bool = true;
+    const TAKES_TEST_INPUT: bool = true;
 
     fn seat_name(&self) -> String {
         String::from("headless")
@@ -189,9 +190,8 @@ pub fn run_headless() {
         full_redraw: 2,
     };
     let mut state = AmityState::init(display, event_loop.handle(), data, true);
-    state
-        .shm_state
-        .update_formats(state.backend_data.renderer.shm_formats());
+    let shm_formats = crate::formats::shm_formats(state.backend_data.renderer.shm_formats());
+    state.shm_state.update_formats(shm_formats);
     state.space.map_output(&output, (0, 0));
     if let Ok(places) = std::env::var(PLACE_ENV) {
         state.wm.placements = parse_places(&places).into_iter().map(Into::into).collect();

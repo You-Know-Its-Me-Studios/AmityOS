@@ -1259,6 +1259,9 @@ pub trait Backend {
     const HAS_RELATIVE_MOTION: bool = false;
     /// True when the backend can write a frame to a file (`AmityState::capture_request`).
     const CAN_CAPTURE: bool = false;
+    /// True when the backend has no input devices and takes keys and pointer input from
+    /// the debug socket instead (`test_input`).
+    const TAKES_TEST_INPUT: bool = false;
     const HAS_GESTURES: bool = false;
     fn seat_name(&self) -> String;
     fn reset_buffers(&mut self, output: &Output);

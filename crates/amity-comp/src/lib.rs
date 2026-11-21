@@ -20,6 +20,7 @@ pub mod drawing;
 #[cfg(any(feature = "headless", feature = "winit"))]
 pub mod effects;
 pub mod focus;
+pub mod formats;
 #[cfg(feature = "headless")]
 pub mod headless;
 pub mod input_handler;
@@ -28,6 +29,7 @@ pub mod render;
 pub mod shell;
 pub mod shell_link;
 pub mod state;
+pub mod test_input;
 #[cfg(feature = "udev")]
 pub mod udev;
 #[cfg(feature = "winit")]

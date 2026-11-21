@@ -11,8 +11,13 @@
 //! `GET /capture?PATH` asks the headless backend to write the next settled frame to
 //! `PATH` as a binary PPM image; other backends answer 501.
 //!
+//! `GET /key?...`, `/type?...`, `/pointer?X,Y` and `/click?X,Y` give the headless
+//! backend, which has no input devices, keys and pointer input for tests (see
+//! `test_input`); other backends answer 501.
+//!
 //! The variable is set only in the development image. The socket is readable
-//! by its owner only and offers no actions on windows. A request is answered on the
+//! by its owner only and, in a session with real devices, offers no actions: it cannot
+//! type or press there. A request is answered on the
 //! compositor's own thread, which it can hold up for a few tens of
 //! milliseconds: another reason this is not for release images. When the
 //! variable names a path, put it in a directory only the user can enter.
@@ -68,6 +73,8 @@ struct DebugOutput {
     covered_by: Option<u64>,
     /// Namespaces of the shell surfaces on this output that have drawn something.
     layers: Vec<String>,
+    /// The pixel formats of those surfaces' buffers, in the same order.
+    layer_formats: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -87,6 +94,22 @@ struct DebugState {
 fn has_buffer(surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface) -> bool {
     smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| state.buffer().is_some())
         .unwrap_or(false)
+}
+
+/// The pixel format of the buffer a surface shows: "Argb8888". Glass and shadows need a
+/// format with eight bits of opacity (see `formats`).
+fn buffer_format(
+    surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+) -> Option<String> {
+    let buffer = smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+        state.buffer().cloned()
+    })
+    .flatten()?;
+    if let Ok(dmabuf) = smithay::wayland::dmabuf::get_dmabuf(&buffer) {
+        use smithay::backend::allocator::Buffer as _;
+        return Some(format!("{:?}", dmabuf.format().code));
+    }
+    smithay::wayland::shm::with_buffer_contents(&buffer, |_, _, data| format!("{:?}", data.format)).ok()
 }
 
 fn socket_path() -> Option<PathBuf> {
@@ -149,12 +172,18 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
         stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(Duration::from_millis(50)))?;
         stream.set_write_timeout(Some(Duration::from_millis(50)))?;
-        let mut request = [0u8; 1024];
+        let mut request = [0u8; 8192];
         let read = stream.read(&mut request)?;
+        // A request line that did not fit is not acted on in part.
+        let whole = request[..read].contains(&b'\n');
         let request = String::from_utf8_lossy(&request[..read]);
         let mut words = request.split_whitespace();
         let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
         let (status, body) = match (method, target) {
+            _ if !whole => (
+                "414 URI Too Long",
+                "{\"error\":\"the request is too long\"}".to_string(),
+            ),
             ("GET", target) if target.starts_with("/capture?") => {
                 let path = PathBuf::from(&target["/capture?".len()..]);
                 if !BackendData::CAN_CAPTURE {
@@ -176,6 +205,13 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 "200 OK",
                 serde_json::to_string(&self.debug_state()).unwrap_or_else(|_| "{}".into()),
             ),
+            ("GET", target)
+                if ["/key?", "/type?", "/pointer?", "/click?"]
+                    .iter()
+                    .any(|request| target.starts_with(request)) =>
+            {
+                self.debug_input(target)
+            }
             _ => ("404 Not Found", "{\"error\":\"unknown request\"}".to_string()),
         };
         write!(
@@ -184,6 +220,45 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             body.len()
         )?;
         stream.flush()
+    }
+
+    /// Input for tests (see `test_input`): only on a backend without input devices.
+    fn debug_input(&mut self, target: &str) -> (&'static str, String) {
+        use crate::test_input::{chord, decode, place};
+
+        let bad = |what: &str| ("400 Bad Request", format!("{{\"error\":\"{what}\"}}"));
+        if !BackendData::TAKES_TEST_INPUT {
+            return (
+                "501 Not Implemented",
+                "{\"error\":\"this backend takes input from its devices only\"}".to_string(),
+            );
+        }
+        let (request, argument) = target.split_once('?').unwrap_or((target, ""));
+        let argument = decode(argument);
+        match request {
+            "/key" => match chord(&argument) {
+                Some(codes) => self.test_press(&codes),
+                None => return bad("unknown key"),
+            },
+            "/type" => {
+                let missing = self.test_type(&argument);
+                if !missing.is_empty() {
+                    return bad("no key for some of the characters");
+                }
+            }
+            "/pointer" | "/click" => {
+                let Some((x, y, word)) = place(&argument) else {
+                    return bad("a place is X,Y");
+                };
+                if request == "/pointer" {
+                    self.test_pointer(x, y);
+                } else {
+                    self.test_click(x, y, word == Some("right"));
+                }
+            }
+            _ => return ("404 Not Found", "{\"error\":\"unknown request\"}".to_string()),
+        }
+        ("200 OK", "{\"done\":true}".to_string())
     }
 
     fn debug_state(&self) -> DebugState {
@@ -232,10 +307,28 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             Some(KeyboardFocusTarget::Popup(_)) => "popup".into(),
             None => "none".into(),
         };
+        // The shell surfaces of an output that have drawn something, and the formats of
+        // their buffers. The map of an output's layers is behind a lock that cannot be
+        // taken twice: it is taken once here and let go before anything else is asked.
+        let drawn_layers = |output: &smithay::output::Output| {
+            let map = smithay::desktop::layer_map_for_output(output);
+            let (names, formats): (Vec<String>, Vec<String>) = map
+                .layers()
+                .filter(|layer| has_buffer(layer.wl_surface()))
+                .map(|layer| {
+                    (
+                        layer.namespace().to_string(),
+                        buffer_format(layer.wl_surface()).unwrap_or_else(|| "unknown".into()),
+                    )
+                })
+                .unzip();
+            (names, formats)
+        };
         let outputs = self
             .space
             .outputs()
-            .map(|output| DebugOutput {
+            .map(|output| (output, drawn_layers(output)))
+            .map(|(output, (layers, layer_formats))| DebugOutput {
                 name: output.name(),
                 geometry: rectangle(self.space.output_geometry(output).unwrap_or_default()),
                 work_area: rectangle(self.work_area(output)),
@@ -245,11 +338,8 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                     .get::<crate::shell::FullscreenSurface>()
                     .and_then(|slot| slot.covering())
                     .and_then(|window| window.id()),
-                layers: smithay::desktop::layer_map_for_output(output)
-                    .layers()
-                    .filter(|layer| has_buffer(layer.wl_surface()))
-                    .map(|layer| layer.namespace().to_string())
-                    .collect(),
+                layers,
+                layer_formats,
             })
             .collect();
         DebugState {

@@ -149,7 +149,7 @@ pub fn run_winit() {
 
     let dmabuf_default_feedback = match render_node {
         Ok(Some(node)) => {
-            let dmabuf_formats = backend.renderer().dmabuf_formats();
+            let dmabuf_formats = crate::formats::dmabuf_formats(backend.renderer().dmabuf_formats());
             let dmabuf_default_feedback = DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats)
                 .build()
                 .unwrap();
@@ -175,7 +175,7 @@ pub fn run_winit() {
         );
         (dmabuf_state, dmabuf_global, Some(default_feedback))
     } else {
-        let dmabuf_formats = backend.renderer().dmabuf_formats();
+        let dmabuf_formats = crate::formats::dmabuf_formats(backend.renderer().dmabuf_formats());
         let mut dmabuf_state = DmabufState::new();
         let dmabuf_global =
             dmabuf_state.create_global::<AmityState<WinitData>>(&display.handle(), dmabuf_formats);
@@ -200,9 +200,8 @@ pub fn run_winit() {
         }
     };
     let mut state = AmityState::init(display, event_loop.handle(), data, true);
-    state
-        .shm_state
-        .update_formats(state.backend_data.backend.renderer().shm_formats());
+    let shm_formats = crate::formats::shm_formats(state.backend_data.backend.renderer().shm_formats());
+    state.shm_state.update_formats(shm_formats);
     state.space.map_output(&output, (0, 0));
 
     #[cfg(feature = "xwayland")]

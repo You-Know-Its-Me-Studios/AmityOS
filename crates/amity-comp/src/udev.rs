@@ -395,7 +395,7 @@ pub fn run_udev() {
             error!("Skipping device {device_id}: {err}");
         }
     }
-    state.shm_state.update_formats(
+    let shm_formats = crate::formats::shm_formats(
         state
             .backend_data
             .gpus
@@ -403,6 +403,7 @@ pub fn run_udev() {
             .unwrap()
             .shm_formats(),
     );
+    state.shm_state.update_formats(shm_formats);
 
     #[cfg_attr(not(feature = "egl"), allow(unused_mut))]
     let mut renderer = state.backend_data.gpus.single_renderer(&primary_gpu).unwrap();
@@ -441,7 +442,7 @@ pub fn run_udev() {
     }
 
     // init dmabuf support with format list from our primary gpu
-    let dmabuf_formats = renderer.dmabuf_formats();
+    let dmabuf_formats = crate::formats::dmabuf_formats(renderer.dmabuf_formats());
     let default_feedback = DmabufFeedbackBuilder::new(primary_gpu.dev_id(), dmabuf_formats)
         .build()
         .unwrap();
@@ -726,11 +727,14 @@ fn get_surface_dmabuf_feedback(
         .copied()
         .collect::<FormatSet>();
 
-    let builder = DmabufFeedbackBuilder::new(primary_gpu.dev_id(), primary_formats);
+    // Every list a client may read first has the eight-bit formats first (`formats`):
+    // the tranches it is asked to prefer as much as the main one.
+    let ordered = crate::formats::dmabuf_formats;
+    let builder = DmabufFeedbackBuilder::new(primary_gpu.dev_id(), ordered(primary_formats));
     let render_feedback = if let Some(render_node) = render_node {
         builder
             .clone()
-            .add_preference_tranche(render_node.dev_id(), None, render_formats.clone())
+            .add_preference_tranche(render_node.dev_id(), None, ordered(render_formats.clone()))
             .build()
             .unwrap()
     } else {
@@ -741,9 +745,9 @@ fn get_surface_dmabuf_feedback(
         .add_preference_tranche(
             surface.device_fd().dev_id().unwrap(),
             Some(zwp_linux_dmabuf_feedback_v1::TrancheFlags::Scanout),
-            planes_formats,
+            ordered(planes_formats),
         )
-        .add_preference_tranche(scanout_node.dev_id(), None, render_formats)
+        .add_preference_tranche(scanout_node.dev_id(), None, ordered(render_formats))
         .build()
         .unwrap();
 
