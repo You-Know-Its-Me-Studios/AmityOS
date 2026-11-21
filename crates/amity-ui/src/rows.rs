@@ -272,8 +272,19 @@ where
             }),
         );
     }
+    // A long list (the keyboard layouts) shows ten of its rows at a time.
+    let list: Element<'a, Message> = if options.len() > LONG_MENU {
+        crate::scroll::scroll(list)
+            .height(LONG_MENU as f32 * (metric::MENU_ROW + 1.0))
+            .into()
+    } else {
+        list.into()
+    };
     crate::popover::popover(anchor, menu_panel(list)).into()
 }
+
+/// How many rows a menu shows before it scrolls.
+const LONG_MENU: usize = 10;
 
 /// The panel of a menu inside a window: 6 px padding around its rows, radius 10.
 /// Inside a window nothing can be blurred behind it, so its fill is opaque.

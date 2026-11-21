@@ -32,6 +32,8 @@ pub struct Slider<'a, Message> {
     width: Length,
     step: f32,
     fill: Option<Color>,
+    thickness: f32,
+    knob: Option<Color>,
     status: Option<bool>,
 }
 
@@ -43,6 +45,8 @@ pub fn slider<'a, Message>(fraction: f32, on_change: impl Fn(f32) -> Message + '
         width: Length::Fill,
         step: 0.05,
         fill: None,
+        thickness: metric::SLIDER_TRACK,
+        knob: None,
         status: None,
     }
 }
@@ -62,6 +66,18 @@ impl<'a, Message> Slider<'a, Message> {
     /// The colour of the filled part instead of the accent.
     pub fn fill(mut self, color: Color) -> Self {
         self.fill = Some(color);
+        self
+    }
+
+    /// The height of the track instead of the usual 6 (screenshot 33 has 8).
+    pub fn thickness(mut self, thickness: f32) -> Self {
+        self.thickness = thickness.clamp(1.0, KNOB);
+        self
+    }
+
+    /// The colour of the knob instead of the text colour.
+    pub fn knob(mut self, color: Color) -> Self {
+        self.knob = Some(color);
         self
     }
 }
@@ -211,12 +227,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         let bounds = layout.bounds();
         let track = Rectangle {
             x: bounds.x,
-            y: bounds.y + (bounds.height - metric::SLIDER_TRACK) / 2.0,
+            y: bounds.y + (bounds.height - self.thickness) / 2.0,
             width: bounds.width,
-            height: metric::SLIDER_TRACK,
+            height: self.thickness,
         };
         let centre = bounds.x + bounds.width * self.fraction;
-        let rounded = border::rounded(metric::SLIDER_TRACK / 2.0);
+        let rounded = border::rounded(self.thickness / 2.0);
         renderer.fill_quad(
             renderer::Quad {
                 bounds: track,
@@ -249,7 +265,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
                 border: border::rounded(KNOB / 2.0),
                 ..renderer::Quad::default()
             },
-            Background::Color(if hovered { Color::WHITE } else { theme::text() }),
+            Background::Color(if hovered {
+                Color::WHITE
+            } else {
+                self.knob.unwrap_or_else(theme::text)
+            }),
         );
         if tree.state.downcast_ref::<State>().is_focused {
             draw_focus_ring(renderer, knob, (KNOB / 2.0).into());
