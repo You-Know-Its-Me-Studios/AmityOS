@@ -17,6 +17,8 @@ pub mod debug;
 #[cfg(feature = "udev")]
 pub mod display_info;
 pub mod drawing;
+#[cfg(any(feature = "headless", feature = "winit"))]
+pub mod effects;
 pub mod focus;
 #[cfg(feature = "headless")]
 pub mod headless;

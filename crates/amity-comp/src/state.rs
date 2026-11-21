@@ -201,6 +201,8 @@ pub struct AmityState<BackendData: Backend + 'static> {
 
     /// Where the next settled frame is to be written (debug socket, headless backend).
     pub capture_request: Option<std::path::PathBuf>,
+    /// Glass rectangles the shell declared, by layer-shell namespace.
+    pub glass: HashMap<String, Vec<amity_ipc::GlassRegion>>,
 
     /// Window management policy state.
     pub wm: Wm,
@@ -767,6 +769,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             renderdoc: renderdoc::RenderDoc::new().ok(),
             show_window_preview: false,
             capture_request: None,
+            glass: HashMap::new(),
             wm: Wm::default(),
             shell: ShellLink::default(),
             session_owner: false,

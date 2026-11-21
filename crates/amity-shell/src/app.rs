@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use amity_apps::{DesktopEntry, Launcher};
-use amity_ipc::{CompositorMessage, SwitcherState, WindowInfo};
+use amity_ipc::{CompositorMessage, GlassRegion, GlassShadow, ShellMessage, SwitcherState, WindowInfo};
 use amity_ui::theme;
 use chrono::{DateTime, Local};
 use iced::{
@@ -247,6 +247,18 @@ impl Shell {
             },
             id: taskbar,
         });
+        // The bar is glass over its whole surface.
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-taskbar".to_owned(),
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: amity_ui::tokens::radius::TASKBAR as u16,
+                shadow: GlassShadow::Toast,
+            }],
+        });
         let toasts = shell.sync_toast_surface();
         (shell, Task::batch([open_taskbar, toasts]))
     }
@@ -312,6 +324,28 @@ impl Shell {
     /// Opens, resizes or closes the notification surface to fit the toasts.
     fn sync_toast_surface(&mut self) -> Task<Message> {
         let height = toast::stack_height(&self.toasts).ceil() as u32;
+        // Each card is a glass rectangle of the surface.
+        let mut top = 0.0;
+        let regions = self
+            .toasts
+            .iter()
+            .map(|card| {
+                let region = GlassRegion {
+                    x: 0,
+                    y: top as i32,
+                    width: toast::WIDTH as i32,
+                    height: toast::height_of(card) as i32,
+                    radius: amity_ui::tokens::radius::WINDOW as u16,
+                    shadow: GlassShadow::Toast,
+                };
+                top += toast::height_of(card) + toast::GAP;
+                region
+            })
+            .collect();
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-toasts".to_owned(),
+            regions,
+        });
         match (self.toasts.is_empty(), self.toast_surface) {
             (false, None) => {
                 let id = window::Id::unique();

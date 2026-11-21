@@ -39,7 +39,8 @@ use smithay::{
 use tracing::{error, info, warn};
 
 use crate::{
-    render::{render_output, CustomRenderElements},
+    effects::Effects,
+    render::{render_output_gles, CustomRenderElements},
     state::{take_presentation_feedback, AmityState, Backend},
 };
 
@@ -58,6 +59,7 @@ pub struct HeadlessData {
     target: GlesTexture,
     size: Size<i32, Physical>,
     damage_tracker: OutputDamageTracker,
+    effects: Effects,
     full_redraw: u8,
 }
 
@@ -155,11 +157,19 @@ pub fn run_headless() {
     );
     output.set_preferred(mode);
 
+    let effects = match Effects::new(&mut renderer) {
+        Ok(effects) => effects,
+        Err(err) => {
+            error!("Failed to compile the effect shaders: {}", err);
+            return;
+        }
+    };
     let data = HeadlessData {
         renderer,
         target,
         size,
         damage_tracker: OutputDamageTracker::from_output(&output),
+        effects,
         full_redraw: 2,
     };
     let mut state = AmityState::init(display, event_loop.handle(), data, true);
@@ -184,8 +194,8 @@ pub fn run_headless() {
         let frame_target = state.clock.now() + FRAME;
         state.pre_repaint(&output, frame_target);
 
-        let show_window_preview = state.show_window_preview;
         let space = &state.space;
+        let glass = &state.glass;
         let data = &mut state.backend_data;
         data.full_redraw = data.full_redraw.saturating_sub(1);
         let age = if data.full_redraw > 0 { 0 } else { 1 };
@@ -193,7 +203,7 @@ pub fn run_headless() {
 
         let rendered = match data.renderer.bind(&mut data.target) {
             Ok(mut framebuffer) => {
-                match render_output(
+                match render_output_gles(
                     &output,
                     space,
                     Vec::<CustomRenderElements<GlesRenderer>>::new(),
@@ -201,7 +211,8 @@ pub fn run_headless() {
                     &mut framebuffer,
                     &mut data.damage_tracker,
                     age,
-                    show_window_preview,
+                    &mut data.effects,
+                    glass,
                 ) {
                     Ok(result) => {
                         let damaged = result.damage.is_some();

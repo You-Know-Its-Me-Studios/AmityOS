@@ -261,6 +261,19 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                     self.close_window(&window);
                 }
             }
+            ShellMessage::Glass { namespace, mut regions } => {
+                let namespace = amity_ipc::bounded_text(&namespace);
+                regions.truncate(amity_ipc::MAX_GLASS_REGIONS);
+                if regions.is_empty() {
+                    self.glass.remove(&namespace);
+                } else {
+                    self.glass.insert(namespace, regions);
+                }
+                // The frame changes although no surface committed.
+                for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+                    self.backend_data.reset_buffers(&output);
+                }
+            }
             ShellMessage::Unknown => {}
         }
     }
@@ -353,6 +366,8 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 }
             }
         }
+        // Its surfaces are gone, and with them their glass.
+        self.glass.clear();
         if !self.running.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }

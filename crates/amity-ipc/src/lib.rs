@@ -1,6 +1,6 @@
 //! Message types for the private channels between AmityOS components.
 //!
-//! # Shell channel (version 1)
+//! # Shell channel (version 2)
 //!
 //! `amity-comp` starts `amity-shell` and hands it one end of a connected Unix
 //! socket pair; the file descriptor number is in the [`SHELL_FD_ENV`]
@@ -13,7 +13,10 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate.
-pub const SHELL_PROTOCOL_VERSION: u32 = 1;
+pub const SHELL_PROTOCOL_VERSION: u32 = 2;
+
+/// Most glass rectangles one shell surface may declare.
+pub const MAX_GLASS_REGIONS: usize = 16;
 
 /// Environment variable holding the shell channel's file descriptor number.
 pub const SHELL_FD_ENV: &str = "AMITY_SHELL_FD";
@@ -96,6 +99,42 @@ pub enum CompositorMessage {
     Unknown,
 }
 
+/// The shadow a glass rectangle casts (design system 5.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlassShadow {
+    #[default]
+    None,
+    /// Toasts and the taskbar.
+    Toast,
+    /// Popups, menus, dialogs, the launcher.
+    Overlay,
+}
+
+/// A rounded rectangle of a shell surface behind which the compositor shows the blurred
+/// backdrop. Coordinates are logical pixels of the surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GlassRegion {
+    pub x: i32,
+    pub y: i32,
+    /// 0 or less: up to the surface's right edge, minus this much.
+    pub width: i32,
+    /// 0 or less: up to the surface's bottom edge, minus this much.
+    pub height: i32,
+    pub radius: u16,
+    #[serde(default)]
+    pub shadow: GlassShadow,
+}
+
+impl GlassRegion {
+    /// The rectangle on a surface of the given size, or `None` when it is empty.
+    pub fn resolve(&self, surface_width: i32, surface_height: i32) -> Option<(i32, i32, i32, i32)> {
+        let width = if self.width > 0 { self.width } else { surface_width - self.x + self.width };
+        let height = if self.height > 0 { self.height } else { surface_height - self.y + self.height };
+        (width > 0 && height > 0).then_some((self.x, self.y, width, height))
+    }
+}
+
 /// Messages from the shell to the compositor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -113,6 +152,13 @@ pub enum ShellMessage {
     /// Ask the application to close a window; it may refuse.
     Close {
         id: u64,
+    },
+    /// The glass rectangles of the shell surface with this layer-shell namespace. They
+    /// replace the ones declared before; an empty list removes them. At most
+    /// [`MAX_GLASS_REGIONS`] are used.
+    Glass {
+        namespace: String,
+        regions: Vec<GlassRegion>,
     },
     #[serde(other)]
     Unknown,
@@ -176,6 +222,33 @@ impl LineBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glass_regions_resolve_against_the_surface() {
+        let whole = GlassRegion { x: 0, y: 0, width: 0, height: 0, radius: 20, shadow: GlassShadow::Toast };
+        assert_eq!(whole.resolve(1408, 64), Some((0, 0, 1408, 64)));
+        let inset = GlassRegion { x: 10, y: 4, width: -10, height: -4, radius: 8, shadow: GlassShadow::None };
+        assert_eq!(inset.resolve(100, 50), Some((10, 4, 80, 42)));
+        let fixed = GlassRegion { x: 0, y: 128, width: 344, height: 72, radius: 16, shadow: GlassShadow::Toast };
+        assert_eq!(fixed.resolve(344, 200), Some((0, 128, 344, 72)));
+        // A rectangle that leaves nothing is no rectangle.
+        assert_eq!(inset.resolve(15, 50), None);
+    }
+
+    #[test]
+    fn glass_messages_round_trip_and_default_to_no_shadow() {
+        let message = ShellMessage::Glass {
+            namespace: "amity-taskbar".into(),
+            regions: vec![GlassRegion { x: 0, y: 0, width: 0, height: 0, radius: 20, shadow: GlassShadow::Overlay }],
+        };
+        let line = encode(&message);
+        assert_eq!(decode::<ShellMessage>(&line[..line.len() - 1]).unwrap(), message);
+        let bare = br#"{"type":"glass","namespace":"n","regions":[{"x":1,"y":2,"width":3,"height":4,"radius":5}]}"#;
+        match decode::<ShellMessage>(bare).unwrap() {
+            ShellMessage::Glass { regions, .. } => assert_eq!(regions[0].shadow, GlassShadow::None),
+            other => panic!("{other:?}"),
+        }
+    }
 
     fn window(id: u64) -> WindowInfo {
         WindowInfo {

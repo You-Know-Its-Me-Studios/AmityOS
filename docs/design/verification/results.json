@@ -2,7 +2,7 @@
   "01": {
     "reference": "01 - Desktop.png",
     "comparison": "01-desktop.jpg",
-    "mean_difference": 1.303,
+    "mean_difference": 1.27,
     "percent_over_8": 1.02,
     "percent_over_32": 0.52
   },

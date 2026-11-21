@@ -189,6 +189,233 @@ where
     }
 }
 
+#[cfg(any(feature = "headless", feature = "winit"))]
+pub use gles::render_output_gles;
+
+/// The OpenGL ES render path: the same content as [`output_elements`], with window
+/// shadows, and shadows and blurred backdrops for the shell's glass rectangles.
+#[cfg(any(feature = "headless", feature = "winit"))]
+mod gles {
+    use smithay::{
+        backend::renderer::{
+            damage::{Error as OutputDamageTrackerError, OutputDamageTracker, RenderOutputResult},
+            element::{surface::WaylandSurfaceRenderElement, AsRenderElements, Wrap},
+            gles::{GlesError, GlesRenderer, GlesTarget},
+        },
+        desktop::{layer_map_for_output, space::Space, LayerSurface},
+        output::Output,
+        utils::{Logical, Point, Rectangle, Scale, Size},
+        wayland::shell::wlr_layer::Layer,
+    };
+
+    use super::CustomRenderElements;
+    use crate::{
+        drawing::{CLEAR_COLOR, CLEAR_COLOR_FULLSCREEN},
+        effects::{BackdropElement, Effects, GlassMap, ShadowElement, ShadowSpec},
+        shell::{FullscreenSurface, WindowElement, WindowRenderElement},
+    };
+
+    /// Corner radius of a window in logical pixels (design system: 16).
+    const WINDOW_RADIUS: f32 = 16.0;
+
+    smithay::backend::renderer::element::render_elements! {
+        pub GlesOutputElements<=GlesRenderer>;
+        Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+        Window=Wrap<WindowRenderElement<GlesRenderer>>,
+        Custom=CustomRenderElements<GlesRenderer>,
+        Shadow=ShadowElement,
+        Backdrop=BackdropElement,
+    }
+
+    /// Windows from the top down, each with its shadow below it, then the layers below
+    /// the windows. This is what glass blurs.
+    fn below_the_panels(
+        output: &Output,
+        space: &Space<WindowElement>,
+        renderer: &mut GlesRenderer,
+        effects: &mut Effects,
+        lower: &[(Point<i32, Logical>, LayerSurface)],
+    ) -> Vec<GlesOutputElements> {
+        let scale = output.current_scale().fractional_scale();
+        let origin = space.output_geometry(output).map(|geometry| geometry.loc).unwrap_or_default();
+        let mut elements = Vec::new();
+        let windows: Vec<WindowElement> = space.elements_for_output(output).cloned().collect();
+        for window in windows.iter().rev() {
+            let Some(location) = space.element_location(window) else {
+                continue;
+            };
+            let geometry = smithay::desktop::space::SpaceElement::geometry(window);
+            let render_location = location - geometry.loc - origin;
+            elements.extend(
+                AsRenderElements::<GlesRenderer>::render_elements::<WindowRenderElement<GlesRenderer>>(
+                    window,
+                    renderer,
+                    render_location.to_physical_precise_round(scale),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(|element| GlesOutputElements::Window(Wrap::from(element))),
+            );
+            let caster = Rectangle::new(location - origin, geometry.size);
+            let key = format!("window:{}", window.id().unwrap_or(0));
+            elements.push(GlesOutputElements::Shadow(effects.shadow_element(
+                key,
+                caster,
+                WINDOW_RADIUS,
+                ShadowSpec::WINDOW,
+                scale,
+            )));
+        }
+        for (location, surface) in lower {
+            elements.extend(
+                AsRenderElements::<GlesRenderer>::render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
+                    surface,
+                    renderer,
+                    location.to_physical_precise_round(scale),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(GlesOutputElements::Surface),
+            );
+        }
+        elements
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_output_gles<'d>(
+        output: &Output,
+        space: &Space<WindowElement>,
+        custom_elements: Vec<CustomRenderElements<GlesRenderer>>,
+        renderer: &mut GlesRenderer,
+        framebuffer: &mut GlesTarget<'_>,
+        damage_tracker: &'d mut OutputDamageTracker,
+        age: usize,
+        effects: &mut Effects,
+        glass: &GlassMap,
+    ) -> Result<RenderOutputResult<'d>, OutputDamageTrackerError<GlesError>> {
+        let scale = output.current_scale().fractional_scale();
+        let mut elements: Vec<GlesOutputElements> =
+            custom_elements.into_iter().map(GlesOutputElements::Custom).collect();
+
+        if let Some(window) = output
+            .user_data()
+            .get::<FullscreenSurface>()
+            .and_then(|fullscreen| fullscreen.covering())
+        {
+            elements.extend(
+                AsRenderElements::<GlesRenderer>::render_elements::<WindowRenderElement<GlesRenderer>>(
+                    &window,
+                    renderer,
+                    (0, 0).into(),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(|element| GlesOutputElements::Window(Wrap::from(element))),
+            );
+            return damage_tracker.render_output(renderer, framebuffer, age, &elements, CLEAR_COLOR_FULLSCREEN);
+        }
+
+        // The shell's surfaces: those above the windows from the top down, and those below.
+        let layer_map = layer_map_for_output(output);
+        let (mut upper, mut lower) = (Vec::new(), Vec::new());
+        for surface in layer_map.layers().rev() {
+            let Some(geometry) = layer_map.layer_geometry(surface) else {
+                continue;
+            };
+            if matches!(surface.layer(), Layer::Background | Layer::Bottom) {
+                lower.push((geometry.loc, surface.clone()));
+            } else {
+                upper.push((geometry, surface.clone()));
+            }
+        }
+        drop(layer_map);
+
+        // Glass rectangles in output coordinates, by surface.
+        let regions_of = |geometry: Rectangle<i32, Logical>, surface: &LayerSurface| {
+            glass
+                .get(surface.namespace())
+                .map(|regions| {
+                    regions
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, region)| {
+                            let (x, y, w, h) = region.resolve(geometry.size.w, geometry.size.h)?;
+                            let rectangle =
+                                Rectangle::new(geometry.loc + Point::from((x, y)), Size::from((w, h)));
+                            Some((index, rectangle, f32::from(region.radius), region.shadow))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        let any_glass = upper.iter().any(|(geometry, surface)| !regions_of(*geometry, surface).is_empty());
+
+        // What the glass blurs is rendered and blurred first.
+        let blurred = any_glass && {
+            let below = below_the_panels(output, space, renderer, effects, &lower);
+            effects.update_backdrop(renderer, output, &below, CLEAR_COLOR)
+        };
+
+        let mut live = Vec::new();
+        for (geometry, surface) in &upper {
+            elements.extend(
+                AsRenderElements::<GlesRenderer>::render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
+                    surface,
+                    renderer,
+                    geometry.loc.to_physical_precise_round(scale),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(GlesOutputElements::Surface),
+            );
+            for (index, rectangle, radius, shadow) in regions_of(*geometry, surface) {
+                let key = format!("glass:{}:{}:{index}", output.name(), surface.namespace());
+                if blurred {
+                    if let Some(backdrop) =
+                        effects.backdrop_element(renderer, format!("{key}:blur"), output, rectangle, radius)
+                    {
+                        elements.push(GlesOutputElements::Backdrop(backdrop));
+                    }
+                    live.push(format!("{key}:blur"));
+                }
+                if let Some(spec) = ShadowSpec::of(shadow) {
+                    elements.push(GlesOutputElements::Shadow(effects.shadow_element(
+                        format!("{key}:shadow"),
+                        rectangle,
+                        radius,
+                        spec,
+                        scale,
+                    )));
+                    live.push(format!("{key}:shadow"));
+                }
+            }
+        }
+        elements.extend(below_the_panels(output, space, renderer, effects, &lower));
+
+        // Elements of surfaces and windows that are gone are forgotten.
+        let windows: Vec<String> = space
+            .elements()
+            .map(|window| format!("window:{}", window.id().unwrap_or(0)))
+            .collect();
+        let this_output = format!("glass:{}:", output.name());
+        effects.retain(|key| {
+            if key.starts_with("window:") {
+                windows.iter().any(|window| window == key)
+            } else if key.starts_with(&this_output) {
+                live.iter().any(|name| name == key)
+            } else {
+                true
+            }
+        });
+
+        damage_tracker.render_output(renderer, framebuffer, age, &elements, CLEAR_COLOR)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_output<'a, 'd, R>(
     output: &'a Output,
