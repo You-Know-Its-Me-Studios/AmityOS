@@ -36,10 +36,7 @@ const LABEL_LINE: usize = 13;
 pub fn cell_position(index: usize, rows: usize) -> (f32, f32) {
     let rows = rows.max(1);
     let (column, row) = (index / rows, index % rows);
-    (
-        MARGIN + column as f32 * COLUMN_PITCH,
-        MARGIN + row as f32 * CELL,
-    )
+    (MARGIN + column as f32 * COLUMN_PITCH, MARGIN + row as f32 * CELL)
 }
 
 /// How many items fit in a column on a screen whose work area is `height` high.
@@ -50,7 +47,9 @@ pub fn rows_for(height: f32) -> usize {
 fn cell<'a>(item: &'a DesktopItem, index: usize, icon_scale: f32) -> Element<'a, Message> {
     // A label of two lines leaves less room: the picture gives way, as in the reference.
     let two_lines = item.name.chars().count() > LABEL_LINE;
-    let side = (if two_lines { 44.0 } else { 48.0 } * icon_scale).round().min(56.0);
+    let side = (if two_lines { 44.0 } else { 48.0 } * icon_scale)
+        .round()
+        .min(56.0);
     let name = label(item.name.clone(), typography::SMALL.weight(500).size(13.0, 16.0))
         .color(theme::text())
         .width(Length::Fill)
@@ -124,7 +123,10 @@ pub fn view<'a>(
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(Color { a: shade, ..Color::BLACK })),
+                    background: Some(Background::Color(Color {
+                        a: shade,
+                        ..Color::BLACK
+                    })),
                     ..container::Style::default()
                 }),
         );

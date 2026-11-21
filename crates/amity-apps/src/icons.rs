@@ -27,8 +27,15 @@ pub fn data_dirs(home: Option<&Path>, data_home: Option<&str>, data_dirs: Option
         dirs.push(home.join(".local/share/flatpak/exports/share"));
     }
     dirs.push(PathBuf::from("/var/lib/flatpak/exports/share"));
-    let system = data_dirs.filter(|value| !value.is_empty()).unwrap_or("/usr/local/share:/usr/share");
-    dirs.extend(system.split(':').filter(|part| !part.is_empty()).map(PathBuf::from));
+    let system = data_dirs
+        .filter(|value| !value.is_empty())
+        .unwrap_or("/usr/local/share:/usr/share");
+    dirs.extend(
+        system
+            .split(':')
+            .filter(|part| !part.is_empty())
+            .map(PathBuf::from),
+    );
     dirs.dedup();
     dirs
 }
@@ -75,7 +82,10 @@ pub fn find_icon(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let data_home = std::env::var("XDG_DATA_HOME").ok();
     let system = std::env::var("XDG_DATA_DIRS").ok();
-    find_icon_in(name, &data_dirs(home.as_deref(), data_home.as_deref(), system.as_deref()))
+    find_icon_in(
+        name,
+        &data_dirs(home.as_deref(), data_home.as_deref(), system.as_deref()),
+    )
 }
 
 #[cfg(test)]
@@ -144,6 +154,9 @@ mod tests {
         assert!(dirs.contains(&PathBuf::from("/usr/share")));
         let dirs = data_dirs(Some(Path::new("/home/u")), Some("/d"), Some("/a:/b"));
         assert_eq!(dirs[0], PathBuf::from("/d"));
-        assert_eq!(&dirs[dirs.len() - 2..], [PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(
+            &dirs[dirs.len() - 2..],
+            [PathBuf::from("/a"), PathBuf::from("/b")]
+        );
     }
 }

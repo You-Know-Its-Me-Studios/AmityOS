@@ -84,13 +84,20 @@ fn fixture() -> Scan {
                 21,
                 FolderKind::AppCaches(PathBuf::new()),
             ),
-            folder("Downloads", "~/Downloads", 14, FolderKind::Downloads(PathBuf::new())),
+            folder(
+                "Downloads",
+                "~/Downloads",
+                14,
+                FolderKind::Downloads(PathBuf::new()),
+            ),
         ],
     }
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 impl Model {
@@ -132,12 +139,22 @@ impl Model {
                 let paths: Vec<PathBuf> = self
                     .scan
                     .as_ref()
-                    .map(|scan| scan.idle_caches().iter().map(|cache| cache.path.clone()).collect())
+                    .map(|scan| {
+                        scan.idle_caches()
+                            .iter()
+                            .map(|cache| cache.path.clone())
+                            .collect()
+                    })
                     .unwrap_or_default();
                 return self.delete(paths);
             }
             Message::CleanUp(index) => {
-                let Some(folder) = self.scan.as_ref().and_then(|scan| scan.folders.get(index)).cloned() else {
+                let Some(folder) = self
+                    .scan
+                    .as_ref()
+                    .and_then(|scan| scan.folders.get(index))
+                    .cloned()
+                else {
                     return Task::none();
                 };
                 if !self.live {
@@ -187,7 +204,11 @@ impl Model {
         self.notice = Some(if failures.is_empty() {
             format!("Freed {}.", size_label(freed))
         } else {
-            format!("Freed {}; {} folders could not be deleted.", size_label(freed), failures.len())
+            format!(
+                "Freed {}; {} folders could not be deleted.",
+                size_label(freed),
+                failures.len()
+            )
         });
         self.reviewing = false;
         self.scan = None;
@@ -237,21 +258,29 @@ fn usage_bar<'a>(breakdown: &Breakdown) -> Element<'a, Message> {
     const ROUND: f32 = HEIGHT / 2.0;
 
     let part = |width: f32, height: f32, color: Color, left: f32, right: f32| {
-        container(space()).width(width).height(height).style(move |_| container::Style {
-            background: Some(iced::Background::Color(color)),
-            border: iced::Border {
-                radius: iced::border::Radius {
-                    top_left: left,
-                    bottom_left: left,
-                    top_right: right,
-                    bottom_right: right,
+        container(space())
+            .width(width)
+            .height(height)
+            .style(move |_| container::Style {
+                background: Some(iced::Background::Color(color)),
+                border: iced::Border {
+                    radius: iced::border::Radius {
+                        top_left: left,
+                        bottom_left: left,
+                        top_right: right,
+                        bottom_right: right,
+                    },
+                    ..iced::Border::default()
                 },
-                ..iced::Border::default()
-            },
-            ..container::Style::default()
-        })
+                ..container::Style::default()
+            })
     };
-    let groups = [breakdown.system, breakdown.apps, breakdown.projects, breakdown.caches];
+    let groups = [
+        breakdown.system,
+        breakdown.apps,
+        breakdown.projects,
+        breakdown.caches,
+    ];
     let ends = group_ends(groups, breakdown.total, WIDTH);
     let mut layers = stack![part(WIDTH, HEIGHT, theme::color(line::TRACK), ROUND, ROUND)];
     // The last group is drawn first. A group that begins inside the round end of the bar
@@ -299,13 +328,17 @@ fn legend<'a>(breakdown: &Breakdown) -> Element<'a, Message> {
     for (name, bytes, color) in entries {
         legend = legend.push(
             row![
-                container(space())
-                    .width(10)
-                    .height(10)
-                    .style(move |_| panel(color, if name == "Free" { free_edge } else { color }, 2.5)),
-                label(format!("{name} {}", size_label(bytes)), typography::SMALL.size(13.0, 19.5))
-                    .color(theme::body())
-                    .nudge(-0.75),
+                container(space()).width(10).height(10).style(move |_| panel(
+                    color,
+                    if name == "Free" { free_edge } else { color },
+                    2.5
+                )),
+                label(
+                    format!("{name} {}", size_label(bytes)),
+                    typography::SMALL.size(13.0, 19.5)
+                )
+                .color(theme::body())
+                .nudge(-0.75),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -335,7 +368,12 @@ fn disk<'a>(model: &Model) -> Element<'a, Message> {
     ]
     .align_y(Alignment::Center);
     let details: Element<'a, Message> = match &model.scan {
-        Some(scan) => column![usage_bar(&scan.breakdown), space().height(12.25), legend(&scan.breakdown)].into(),
+        Some(scan) => column![
+            usage_bar(&scan.breakdown),
+            space().height(12.25),
+            legend(&scan.breakdown)
+        ]
+        .into(),
         None => column![
             usage_bar(&Breakdown {
                 total,
@@ -343,7 +381,11 @@ fn disk<'a>(model: &Model) -> Element<'a, Message> {
                 ..Breakdown::default()
             }),
             space().height(12.25),
-            label("Measuring what uses the disk…", typography::SMALL.size(13.0, 19.5)).color(theme::muted()),
+            label(
+                "Measuring what uses the disk…",
+                typography::SMALL.size(13.0, 19.5)
+            )
+            .color(theme::muted()),
         ]
         .into(),
     };
@@ -369,8 +411,11 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
     }
     let size = size_label(bytes);
     let mut text = column![
-        label(format!("Amity found {size} you can free"), typography::LABEL_STRONG.size(14.0, 20.0))
-            .color(theme::text()),
+        label(
+            format!("Amity found {size} you can free"),
+            typography::LABEL_STRONG.size(14.0, 20.0)
+        )
+        .color(theme::text()),
         label(
             format!(
                 "Build caches and node_modules folders older than {} days in projects you haven't opened.",
@@ -384,7 +429,11 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
         for cache in &idle {
             text = text.push(
                 label(
-                    format!("{}  ·  {}", usage::tilde(&cache.path, &model.home), size_label(cache.bytes)),
+                    format!(
+                        "{}  ·  {}",
+                        usage::tilde(&cache.path, &model.home),
+                        size_label(cache.bytes)
+                    ),
                     typography::CODE.size(12.0, 18.0),
                 )
                 .color(theme::muted()),
@@ -399,7 +448,8 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
             space().width(Length::Fill),
             super::outlined("Review", 36.0).on_press(Message::Review),
             space().width(14),
-            button(format!("Free {size}"), ButtonKind::Primary, ButtonSize::Default).on_press(Message::FreeIdleCaches),
+            button(format!("Free {size}"), ButtonKind::Primary, ButtonSize::Default)
+                .on_press(Message::FreeIdleCaches),
         ]
         .align_y(Alignment::Center),
     )
@@ -411,7 +461,11 @@ fn suggestion<'a>(model: &'a Model, scan: &'a Scan) -> Option<Element<'a, Messag
         left: 20.0,
     })
     .align_y(Vertical::Center);
-    Some(if model.reviewing { card.into() } else { card.height(70).into() })
+    Some(if model.reviewing {
+        card.into()
+    } else {
+        card.height(70).into()
+    })
 }
 
 fn folder_row<'a>(folder: &'a Folder, index: usize) -> Element<'a, Message> {
@@ -438,7 +492,11 @@ fn folder_row<'a>(folder: &'a Folder, index: usize) -> Element<'a, Message> {
                 label(folder.location.clone(), typography::CODE.size(12.0, 17.0)).color(theme::muted()),
             ],
             space().width(Length::Fill),
-            label(size_label(folder.bytes), typography::LABEL_STRONG.size(14.0, 20.0)).color(theme::text()),
+            label(
+                size_label(folder.bytes),
+                typography::LABEL_STRONG.size(14.0, 20.0)
+            )
+            .color(theme::text()),
             space().width(16.5),
             // Half a pixel below the middle of its row, where the reference has it.
             column![space().height(1), clean_up],
@@ -505,7 +563,8 @@ pub fn view(model: &Model) -> Element<'_, Message> {
                             .color(theme::muted()),
                         ],
                         space().width(Length::Fill),
-                        switch(model.settings.empty_trash_automatically).on_press(Message::EmptyTrashAutomatically),
+                        switch(model.settings.empty_trash_automatically)
+                            .on_press(Message::EmptyTrashAutomatically),
                     ]
                     .align_y(Alignment::Center),
                 )
@@ -563,7 +622,12 @@ mod tests {
         let home = scratch("free");
         for project in ["old", "new"] {
             file(home.join("projects").join(project).join("package.json"), 10);
-            file(home.join("projects").join(project).join("node_modules/a/index.js"), 200_000);
+            file(
+                home.join("projects")
+                    .join(project)
+                    .join("node_modules/a/index.js"),
+                200_000,
+            );
         }
         let then = SystemTime::now() - Duration::from_secs(45 * 86_400);
         fs::File::open(home.join("projects/old/package.json"))
@@ -577,7 +641,10 @@ mod tests {
         assert!(!home.join("projects/old/node_modules").exists());
         assert!(home.join("projects/old/package.json").exists());
         assert!(home.join("projects/new/node_modules/a/index.js").exists());
-        assert!(model.notice.as_deref().is_some_and(|notice| notice.starts_with("Freed ")));
+        assert!(model
+            .notice
+            .as_deref()
+            .is_some_and(|notice| notice.starts_with("Freed ")));
         assert!(model.scan.is_none(), "the disk is measured again");
         fs::remove_dir_all(home).unwrap();
     }
@@ -609,7 +676,10 @@ mod tests {
 
         assert!(!trash.join("files/old.txt").exists());
         assert!(home.join("Downloads/setup.bin").exists());
-        assert!(model.notice.as_deref().is_some_and(|notice| notice.contains("1 items")));
+        assert!(model
+            .notice
+            .as_deref()
+            .is_some_and(|notice| notice.contains("1 items")));
         fs::remove_dir_all(home).unwrap();
     }
 

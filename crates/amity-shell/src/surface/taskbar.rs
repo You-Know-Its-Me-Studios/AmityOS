@@ -36,16 +36,24 @@ pub fn picture<'a, Message: 'a>(picture: &Picture, size: f32) -> Element<'a, Mes
     match picture {
         Picture::Art(drawing) => art(*drawing, size).into(),
         Picture::File(path) => {
-            let is_svg = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
+            let is_svg = path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
             if is_svg {
                 svg(svg::Handle::from_path(path)).width(size).height(size).into()
             } else {
-                image(image::Handle::from_path(path)).width(size).height(size).into()
+                image(image::Handle::from_path(path))
+                    .width(size)
+                    .height(size)
+                    .into()
             }
         }
         Picture::Initials(letters) => container(
-            label(letters.clone(), typography::LABEL_STRONG.size((size * 0.38).round(), size * 0.5))
-                .color(theme::text()),
+            label(
+                letters.clone(),
+                typography::LABEL_STRONG.size((size * 0.38).round(), size * 0.5),
+            )
+            .color(theme::text()),
         )
         .width(size)
         .height(size)
@@ -87,7 +95,10 @@ fn app_button<'a>(button: &'a AppButton, index: usize, icon_scale: f32) -> Eleme
             .width(5.5)
             .height(3)
             .style(|_| container::Style {
-                background: Some(Background::Color(Color { a: 0.78, ..theme::muted() })),
+                background: Some(Background::Color(Color {
+                    a: 0.78,
+                    ..theme::muted()
+                })),
                 border: border::rounded(1.5),
                 ..container::Style::default()
             })
@@ -165,7 +176,11 @@ fn prompt<'a>(sections: Sections) -> Element<'a, Message> {
         })
         .on_press(Message::ToggleLauncher)
         .style(move |status| {
-            let fill = if status.hovered { theme::tinted(amity_ui::tokens::text::TEXT, 8) } else { fill };
+            let fill = if status.hovered {
+                theme::tinted(amity_ui::tokens::text::TEXT, 8)
+            } else {
+                fill
+            };
             Appearance::filled(fill, radius::CARD).border(theme::over(edge, fill), 1.0)
         })
         .into()
@@ -208,16 +223,22 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
         } else {
             Icon::Volume2
         };
-        icons = icons
-            .push(space().width(gap))
-            .push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
+        icons =
+            icons
+                .push(space().width(gap))
+                .push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
         gap = 21.0;
     }
     if let Some((_, charging)) = bar.status.battery {
-        let symbol = if charging { Icon::BatteryCharging } else { Icon::BatteryFull };
-        icons = icons
-            .push(space().width(gap))
-            .push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
+        let symbol = if charging {
+            Icon::BatteryCharging
+        } else {
+            Icon::BatteryFull
+        };
+        icons =
+            icons
+                .push(space().width(gap))
+                .push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
     }
     icons
 }
@@ -246,7 +267,12 @@ fn clock<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
         column![
             container(time).width(50.5).align_x(Horizontal::Right),
             // The date's two lines are centred 1.5 px left of the column's centre.
-            container(date.width(49).align_x(Horizontal::Center).wrapping(Wrapping::Word)).padding(Padding {
+            container(
+                date.width(49)
+                    .align_x(Horizontal::Center)
+                    .wrapping(Wrapping::Word)
+            )
+            .padding(Padding {
                 right: 1.5,
                 ..Padding::ZERO
             }),
@@ -262,7 +288,10 @@ pub fn view(bar: &Taskbar) -> Element<'_, Message> {
 
     let mut left = row![amity_button()].align_y(Alignment::Center);
     if sections.apps && !bar.apps.is_empty() {
-        left = left.push(space().width(12)).push(divider(28.0)).push(space().width(12));
+        left = left
+            .push(space().width(12))
+            .push(divider(28.0))
+            .push(space().width(12));
         left = left.push(
             row(bar
                 .apps

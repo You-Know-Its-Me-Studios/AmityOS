@@ -111,11 +111,12 @@ fn cache_kind(path: &Path) -> Option<CacheKind> {
         "node_modules" => Some(CacheKind::NodeModules),
         // A Cargo target directory says so itself, or sits next to a manifest.
         "target" => (path.join("CACHEDIR.TAG").is_file()
-            || path.parent().is_some_and(|project| project.join("Cargo.toml").is_file()))
+            || path
+                .parent()
+                .is_some_and(|project| project.join("Cargo.toml").is_file()))
         .then_some(CacheKind::RustTarget),
-        "__pycache__" | ".gradle" | ".next" | ".turbo" | ".parcel-cache" | ".pytest_cache" | ".mypy_cache" => {
-            Some(CacheKind::Other)
-        }
+        "__pycache__" | ".gradle" | ".next" | ".turbo" | ".parcel-cache" | ".pytest_cache"
+        | ".mypy_cache" => Some(CacheKind::Other),
         _ => None,
     }
 }
@@ -253,7 +254,11 @@ pub fn scan(home: &Path, now: SystemTime) -> Scan {
         (CacheKind::RustTarget, "Rust build output", "target"),
         (CacheKind::Other, "Other build caches", "*"),
     ] {
-        let of_kind: Vec<&BuildCache> = walk.build_caches.iter().filter(|cache| cache.kind == kind).collect();
+        let of_kind: Vec<&BuildCache> = walk
+            .build_caches
+            .iter()
+            .filter(|cache| cache.kind == kind)
+            .collect();
         let paths: Vec<PathBuf> = of_kind.iter().map(|cache| cache.path.clone()).collect();
         if !paths.is_empty() {
             folders.push(Folder {
@@ -303,7 +308,10 @@ pub fn delete_build_caches(paths: &[PathBuf], home: &Path) -> (u64, Vec<(PathBuf
         if !path.starts_with(home) || cache_kind(path).is_none() || path.is_symlink() {
             failures.push((
                 path.clone(),
-                io::Error::new(io::ErrorKind::InvalidInput, "not a build cache in the home directory"),
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "not a build cache in the home directory",
+                ),
             ));
             continue;
         }
@@ -372,7 +380,11 @@ mod tests {
         let kinds: Vec<(CacheKind, u64)> = scan.build_caches.iter().map(|c| (c.kind, c.idle_days)).collect();
         assert_eq!(kinds, [(CacheKind::NodeModules, 45), (CacheKind::RustTarget, 0)]);
         // Only the idle project's cache is offered in one step.
-        let idle: Vec<&Path> = scan.idle_caches().iter().map(|cache| cache.path.as_path()).collect();
+        let idle: Vec<&Path> = scan
+            .idle_caches()
+            .iter()
+            .map(|cache| cache.path.as_path())
+            .collect();
         assert_eq!(idle, [home.join("projects/web/node_modules")]);
 
         let breakdown = scan.breakdown;
@@ -386,7 +398,15 @@ mod tests {
         );
 
         let titles: Vec<&str> = scan.folders.iter().map(|folder| folder.title.as_str()).collect();
-        assert_eq!(titles, ["node_modules caches", "Rust build output", "Downloads", "App caches"]);
+        assert_eq!(
+            titles,
+            [
+                "node_modules caches",
+                "Rust build output",
+                "Downloads",
+                "App caches"
+            ]
+        );
         assert_eq!(scan.folders[0].location, "~/projects/web/node_modules");
         fs::remove_dir_all(home).unwrap();
     }
@@ -430,9 +450,15 @@ mod tests {
     #[test]
     fn locations_are_written_as_patterns() {
         let home = Path::new("/home/u");
-        let two = [home.join("projects/a/node_modules"), home.join("projects/b/node_modules")];
+        let two = [
+            home.join("projects/a/node_modules"),
+            home.join("projects/b/node_modules"),
+        ];
         assert_eq!(pattern(&two, "node_modules", home), "~/projects/*/node_modules");
-        let apart = [home.join("projects/a/node_modules"), home.join("games/b/node_modules")];
+        let apart = [
+            home.join("projects/a/node_modules"),
+            home.join("games/b/node_modules"),
+        ];
         assert_eq!(pattern(&apart, "node_modules", home), "~/**/node_modules");
         assert_eq!(tilde(home, home), "~");
         assert_eq!(tilde(Path::new("/opt/x"), home), "/opt/x");

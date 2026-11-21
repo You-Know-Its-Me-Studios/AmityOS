@@ -261,7 +261,10 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                     self.close_window(&window);
                 }
             }
-            ShellMessage::Glass { namespace, mut regions } => {
+            ShellMessage::Glass {
+                namespace,
+                mut regions,
+            } => {
                 let namespace = amity_ipc::bounded_text(&namespace);
                 regions.truncate(amity_ipc::MAX_GLASS_REGIONS);
                 if regions.is_empty() {

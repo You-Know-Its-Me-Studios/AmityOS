@@ -458,7 +458,15 @@ mod tests {
 
     #[test]
     fn hex_and_opacity() {
-        assert_eq!(surface::GROUND, Color { r: 0x07, g: 0x07, b: 0x1A, a: 255 });
+        assert_eq!(
+            surface::GROUND,
+            Color {
+                r: 0x07,
+                g: 0x07,
+                b: 0x1A,
+                a: 255
+            }
+        );
         assert_eq!(surface::GLASS.a, 189); // round(0.74 * 255)
         assert_eq!(Color::WHITE.at(100).a, 255);
         assert_eq!(Color::WHITE.at(0).a, 0);
@@ -481,9 +489,15 @@ mod tests {
         assert!(close(line::HAIRLINE.over(surface::RAISED), Color::rgb(0x252440)));
         assert!(close(line::SEPARATOR.over(surface::RAISED), Color::rgb(0x201F3C)));
         // Selected sidebar row (07) and active segment (28).
-        assert!(close(accent::VIOLET.at(tint::SELECTION).over(surface::SUNKEN), Color::rgb(0x241A47)));
+        assert!(close(
+            accent::VIOLET.at(tint::SELECTION).over(surface::SUNKEN),
+            Color::rgb(0x241A47)
+        ));
         // Secondary button border on the sheet (04).
-        assert!(close(line::CONTROL_BORDER.over(surface::SUNKEN), Color::rgb(0x323140)));
+        assert!(close(
+            line::CONTROL_BORDER.over(surface::SUNKEN),
+            Color::rgb(0x323140)
+        ));
     }
 
     /// WCAG AA (4.5:1) for every text colour on every surface it is used on.
@@ -537,7 +551,12 @@ mod tests {
     #[test]
     fn focus_ring_is_visible() {
         for accent in Accent::ALL {
-            for background in [surface::SUNKEN, surface::SURFACE, surface::RAISED, surface::GLASS_TINT] {
+            for background in [
+                surface::SUNKEN,
+                surface::SURFACE,
+                surface::RAISED,
+                surface::GLASS_TINT,
+            ] {
                 assert!(contrast_ratio(accent.soft(), background) >= 3.0);
             }
         }

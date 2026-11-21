@@ -319,13 +319,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                     }
                 }
                 Event::Touch(touch::Event::FingerLost { .. }) => state.is_pressed = false,
-                Event::Keyboard(keyboard::Event::KeyPressed { key, repeat: false, .. })
-                    if state.is_focused =>
-                {
-                    let activates = matches!(
-                        key,
-                        keyboard::Key::Named(key::Named::Enter | key::Named::Space)
-                    );
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key, repeat: false, ..
+                }) if state.is_focused => {
+                    let activates =
+                        matches!(key, keyboard::Key::Named(key::Named::Enter | key::Named::Space));
                     if let (Some(message), true) = (&self.on_press, activates) {
                         shell.publish(message.clone());
                         shell.capture_event();
@@ -370,7 +368,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         let appearance = (self.style)(status);
         let opacity = appearance.opacity;
 
-        if appearance.background.is_some() || appearance.border.width > 0.0 || appearance.shadow.color.a > 0.0 {
+        if appearance.background.is_some() || appearance.border.width > 0.0 || appearance.shadow.color.a > 0.0
+        {
             let background = match appearance.background {
                 Some(Background::Color(color)) => Background::Color(scale_alpha(color, opacity)),
                 Some(other) => other,

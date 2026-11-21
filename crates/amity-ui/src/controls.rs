@@ -117,7 +117,13 @@ pub fn button_appearance(kind: ButtonKind, corner: f32, status: Status) -> Appea
         ButtonKind::DangerOutline => Appearance {
             background: wash(),
             ..Appearance::clear(corner)
-                .border(Color { a: 0.6, ..theme::danger() }, 1.0)
+                .border(
+                    Color {
+                        a: 0.6,
+                        ..theme::danger()
+                    },
+                    1.0,
+                )
                 .text(theme::danger())
         },
         ButtonKind::DangerText => Appearance {
@@ -239,7 +245,11 @@ pub fn switch<'a, Message: Clone + 'a>(is_on: bool) -> Pressable<'a, Message> {
             } else {
                 theme::color(crate::tokens::line::SWITCH_OFF)
             };
-            let track = if status.hovered { theme::shade(track, 0.06) } else { track };
+            let track = if status.hovered {
+                theme::shade(track, 0.06)
+            } else {
+                track
+            };
             let mut appearance = Appearance::filled(track, metric::SWITCH_HEIGHT / 2.0);
             if status.disabled {
                 appearance.opacity = 0.45;
@@ -263,7 +273,11 @@ pub fn checkbox<'a, Message: Clone + 'a>(is_checked: bool) -> Pressable<'a, Mess
             if is_checked {
                 Appearance::filled(theme::accent_color(), radius::CHECKBOX)
             } else {
-                let edge = if status.hovered { theme::body() } else { theme::muted() };
+                let edge = if status.hovered {
+                    theme::body()
+                } else {
+                    theme::muted()
+                };
                 Appearance::clear(radius::CHECKBOX).border(edge, 1.5)
             }
         })
@@ -312,21 +326,24 @@ pub fn segmented<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let segments = options.iter().enumerate().map(|(index, option)| {
         let active = index == selected;
-        pressable(label(*option, typography::BUTTON.weight(if active { 500 } else { 400 })))
-            .height(30.0)
-            .padding(Padding::from([0.0, 12.0]))
-            .center()
-            .on_press(on_select(index))
-            .style(move |status| {
-                if active {
-                    Appearance::filled(theme::selection_strong(), radius::SMALL).text(theme::text())
-                } else if status.hovered {
-                    Appearance::filled(theme::hover_fill(), radius::SMALL).text(theme::text())
-                } else {
-                    Appearance::clear(radius::SMALL).text(theme::body())
-                }
-            })
-            .into()
+        pressable(label(
+            *option,
+            typography::BUTTON.weight(if active { 500 } else { 400 }),
+        ))
+        .height(30.0)
+        .padding(Padding::from([0.0, 12.0]))
+        .center()
+        .on_press(on_select(index))
+        .style(move |status| {
+            if active {
+                Appearance::filled(theme::selection_strong(), radius::SMALL).text(theme::text())
+            } else if status.hovered {
+                Appearance::filled(theme::hover_fill(), radius::SMALL).text(theme::text())
+            } else {
+                Appearance::clear(radius::SMALL).text(theme::body())
+            }
+        })
+        .into()
     });
     container(row(segments))
         .padding(3)

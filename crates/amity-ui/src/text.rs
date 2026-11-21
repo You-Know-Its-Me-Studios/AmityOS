@@ -65,7 +65,11 @@ pub fn browser_shift(style: TypeStyle) -> f32 {
 /// `.color()` is called. Styles with letter spacing are drawn by [`tracked`].
 pub fn label<'a>(content: impl Into<String>, style: TypeStyle) -> Label<'a> {
     let content: String = content.into();
-    let content = if style.uppercase { content.to_uppercase() } else { content };
+    let content = if style.uppercase {
+        content.to_uppercase()
+    } else {
+        content
+    };
     Label {
         text: iced::widget::text(content)
             .font(font(style))
@@ -139,7 +143,9 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Nudge<'a, Message> {
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
-        self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn draw(
@@ -155,16 +161,24 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Nudge<'a, Message> {
         use iced::advanced::Renderer as _;
 
         renderer.with_translation(iced::Vector::new(0.0, self.dy), |renderer| {
-            self.content
-                .as_widget()
-                .draw(&tree.children[0], renderer, theme, defaults, layout, cursor, viewport);
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                defaults,
+                layout,
+                cursor,
+                viewport,
+            );
         });
     }
 }
 
 /// A section label: upper case, widely spaced, muted.
 pub fn overline<'a, Message: 'a>(content: impl Into<String>) -> Element<'a, Message> {
-    tracked(content, typography::OVERLINE).color(crate::theme::muted()).into()
+    tracked(content, typography::OVERLINE)
+        .color(crate::theme::muted())
+        .into()
 }
 
 /// Single-line text with the letter spacing of its style, which iced's own text widget
@@ -172,7 +186,11 @@ pub fn overline<'a, Message: 'a>(content: impl Into<String>) -> Element<'a, Mess
 pub fn tracked(content: impl Into<String>, style: TypeStyle) -> Tracked {
     let content: String = content.into();
     Tracked {
-        content: if style.uppercase { content.to_uppercase() } else { content },
+        content: if style.uppercase {
+            content.to_uppercase()
+        } else {
+            content
+        },
         style,
         color: None,
     }
@@ -209,14 +227,22 @@ impl TrackedState {
         }
         let mut font_system = graphics_text::font_system().write().expect("font system lock");
         let font_system = font_system.raw();
-        let mut buffer =
-            cosmic_text::Buffer::new(font_system, cosmic_text::Metrics::new(style.size, style.line_height));
+        let mut buffer = cosmic_text::Buffer::new(
+            font_system,
+            cosmic_text::Metrics::new(style.size, style.line_height),
+        );
         buffer.set_size(font_system, None, None);
         let attributes = cosmic_text::Attrs::new()
             .family(cosmic_text::Family::Name(style.family))
             .weight(cosmic_text::Weight(style.weight))
             .letter_spacing(style.letter_spacing);
-        buffer.set_text(font_system, content, &attributes, cosmic_text::Shaping::Advanced, None);
+        buffer.set_text(
+            font_system,
+            content,
+            &attributes,
+            cosmic_text::Shaping::Advanced,
+            None,
+        );
         buffer.shape_until_scroll(font_system, false);
         let (size, _) = graphics_text::measure(&buffer);
         // The spacing after the last letter is not part of the visible text.

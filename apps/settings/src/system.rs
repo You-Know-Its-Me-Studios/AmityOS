@@ -26,7 +26,9 @@ pub fn os_version(os_release: &str) -> Option<String> {
             (name.trim() == key).then(|| value.trim().trim_matches('"').to_owned())
         })
     };
-    value("VERSION_ID").or_else(|| value("VERSION")).filter(|version| !version.is_empty())
+    value("VERSION_ID")
+        .or_else(|| value("VERSION"))
+        .filter(|version| !version.is_empty())
 }
 
 /// The processor's model name and its number of cores, from `/proc/cpuinfo`. Cores are
@@ -51,7 +53,10 @@ pub fn processor(cpuinfo: &str) -> (String, usize) {
         }
     }
     let count = if cores.is_empty() { logical } else { cores.len() };
-    (model.unwrap_or_else(|| "Unknown processor".to_owned()), count.max(1))
+    (
+        model.unwrap_or_else(|| "Unknown processor".to_owned()),
+        count.max(1),
+    )
 }
 
 /// A processor's model name as people say it: without trademark signs, the words
@@ -172,7 +177,8 @@ fn graphics() -> String {
     cards.sort();
     for card in cards {
         let device = card.join("device");
-        if let (Some(vendor), Some(id)) = (hex(read(device.join("vendor"))), hex(read(device.join("device")))) {
+        if let (Some(vendor), Some(id)) = (hex(read(device.join("vendor"))), hex(read(device.join("device"))))
+        {
             for database in ["/usr/share/misc/pci.ids", "/usr/share/hwdata/pci.ids"] {
                 if let Some(name) = pci_name(&read(database), vendor, id) {
                     return name;
@@ -199,14 +205,21 @@ pub fn facts() -> Facts {
     let device_name = read("/proc/sys/kernel/hostname").trim().to_owned();
     Facts {
         os_version: os_version(&os_release).unwrap_or_else(|| "unknown".to_owned()),
-        device_name: if device_name.is_empty() { "localhost".to_owned() } else { device_name },
+        device_name: if device_name.is_empty() {
+            "localhost".to_owned()
+        } else {
+            device_name
+        },
         processor: short_processor_name(&processor),
         cores,
         memory_bytes: memory_bytes(&read("/proc/meminfo")).unwrap_or(0),
         storage_bytes,
         storage_free_bytes,
         graphics: graphics(),
-        kernel: format!("Linux {}", short_kernel_release(&read("/proc/sys/kernel/osrelease"))),
+        kernel: format!(
+            "Linux {}",
+            short_kernel_release(&read("/proc/sys/kernel/osrelease"))
+        ),
     }
 }
 
@@ -224,7 +237,11 @@ pub fn set_device_name(name: &str) -> Result<(), String> {
         Ok(())
     } else {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        Err(if message.is_empty() { "The name was not accepted.".to_owned() } else { message })
+        Err(if message.is_empty() {
+            "The name was not accepted.".to_owned()
+        } else {
+            message
+        })
     }
 }
 
@@ -251,26 +268,38 @@ mod tests {
         }
         assert_eq!(processor(&text), ("Example CPU 9000".to_owned(), 2));
         // Without core ids (some virtual machines): one per processor.
-        assert_eq!(processor("processor : 0\nprocessor : 1\n"), ("Unknown processor".to_owned(), 2));
+        assert_eq!(
+            processor("processor : 0\nprocessor : 1\n"),
+            ("Unknown processor".to_owned(), 2)
+        );
         assert_eq!(processor("").1, 1);
     }
 
     #[test]
     fn names_are_shortened_for_display() {
-        assert_eq!(short_processor_name("AMD Ryzen 9 9900X 12-Core Processor"), "AMD Ryzen 9 9900X");
+        assert_eq!(
+            short_processor_name("AMD Ryzen 9 9900X 12-Core Processor"),
+            "AMD Ryzen 9 9900X"
+        );
         assert_eq!(
             short_processor_name("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"),
             "Intel Core i7-9700K"
         );
         assert_eq!(short_processor_name("Processor"), "Processor");
-        assert_eq!(short_kernel_release("6.6.87.2-microsoft-standard-WSL2\n"), "6.6.87.2");
+        assert_eq!(
+            short_kernel_release("6.6.87.2-microsoft-standard-WSL2\n"),
+            "6.6.87.2"
+        );
         assert_eq!(short_kernel_release("7.0.0-44-generic"), "7.0.0");
         assert_eq!(short_kernel_release(""), "");
     }
 
     #[test]
     fn memory_and_storage_labels() {
-        assert_eq!(memory_bytes("MemTotal:       32758420 kB\nMemFree: 1 kB\n"), Some(32758420 * 1024));
+        assert_eq!(
+            memory_bytes("MemTotal:       32758420 kB\nMemFree: 1 kB\n"),
+            Some(32758420 * 1024)
+        );
         assert_eq!(memory_label(32758420 * 1024), "31 GB");
         assert_eq!(memory_label(34_359_738_368), "32 GB");
         assert_eq!(memory_label(4 * (1 << 30) - (1 << 28)), "3.8 GB");
@@ -283,10 +312,19 @@ mod tests {
     #[test]
     fn pci_names_come_from_the_database() {
         let database = "# comment\n1af4  Red Hat, Inc.\n\t1050  Virtio 1.0 GPU\n\t\t1af4 1100  QEMU\n8086  Intel Corporation\n\t1050  Other\n";
-        assert_eq!(pci_name(database, 0x1af4, 0x1050).as_deref(), Some("Red Hat, Inc. Virtio 1.0 GPU"));
-        assert_eq!(pci_name(database, 0x8086, 0x1050).as_deref(), Some("Intel Corporation Other"));
+        assert_eq!(
+            pci_name(database, 0x1af4, 0x1050).as_deref(),
+            Some("Red Hat, Inc. Virtio 1.0 GPU")
+        );
+        assert_eq!(
+            pci_name(database, 0x8086, 0x1050).as_deref(),
+            Some("Intel Corporation Other")
+        );
         // A known vendor with an unknown device gives the vendor.
-        assert_eq!(pci_name(database, 0x1af4, 0xffff).as_deref(), Some("Red Hat, Inc."));
+        assert_eq!(
+            pci_name(database, 0x1af4, 0xffff).as_deref(),
+            Some("Red Hat, Inc.")
+        );
         assert_eq!(pci_name(database, 0x1234, 0x0001), None);
     }
 

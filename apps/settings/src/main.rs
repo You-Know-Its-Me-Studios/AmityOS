@@ -107,7 +107,8 @@ impl Settings {
                 Some(symbol) => icon(symbol, 16.0, theme::accent_soft()).into(),
                 None => emblem(17.0).into(),
             };
-            rows = rows.push(sidebar_row(symbol, page.title(), page == self.page).on_press(Message::Go(page)));
+            rows =
+                rows.push(sidebar_row(symbol, page.title(), page == self.page).on_press(Message::Go(page)));
         }
         container(
             column![
@@ -150,16 +151,12 @@ impl Settings {
             Page::Storage => pages::storage::view(&self.storage).map(Message::Storage),
             other => pages::placeholder(other),
         };
-        let content = scrollable(
-            container(page)
-                .width(Length::Fill)
-                .padding(Padding {
-                    top: 32.0,
-                    right: 40.0,
-                    bottom: 28.0,
-                    left: 40.0,
-                }),
-        )
+        let content = scrollable(container(page).width(Length::Fill).padding(Padding {
+            top: 32.0,
+            right: 40.0,
+            bottom: 28.0,
+            left: 40.0,
+        }))
         .height(Length::Fill);
         // 1 px between the sidebar and the page.
         let divider = container(space())

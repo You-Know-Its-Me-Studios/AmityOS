@@ -28,7 +28,9 @@ use crate::{
 const PANEL_WIDTH: f32 = 672.0;
 
 fn caption<'a>(content: impl Into<String>) -> amity_ui::text::Label<'a> {
-    label(content, typography::CAPTION).color(theme::muted()).wrapping(Wrapping::None)
+    label(content, typography::CAPTION)
+        .color(theme::muted())
+        .wrapping(Wrapping::None)
 }
 
 fn overlay_panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -60,7 +62,11 @@ pub fn launcher(shell: &Shell) -> Element<'_, Message> {
             text_input::Style {
                 background: Background::Color(theme::field_fill()),
                 border: border::Border {
-                    color: if focused { theme::accent_soft() } else { theme::hairline() },
+                    color: if focused {
+                        theme::accent_soft()
+                    } else {
+                        theme::hairline()
+                    },
                     width: 1.0,
                     radius: radius::CARD.into(),
                 },
@@ -84,25 +90,28 @@ pub fn launcher(shell: &Shell) -> Element<'_, Message> {
             continue;
         };
         let selected = row_index == shell.selected;
-        let mut names =
-            column![label(ellipsize(&entry.name, 60), typography::LABEL).color(theme::text())];
+        let mut names = column![label(ellipsize(&entry.name, 60), typography::LABEL).color(theme::text())];
         if let Some(description) = entry.generic_name.as_ref().or(entry.comment.as_ref()) {
             names = names.push(caption(ellipsize(description, 80)));
         }
         results = results.push(
-            pressable(row![tile(&entry.name), names].spacing(12).align_y(Alignment::Center))
-                .width(Length::Fill)
-                .padding(Padding::from([8.0, 10.0]))
-                .on_press(Message::Activate(row_index))
-                .style(move |status| {
-                    if selected {
-                        Appearance::filled(theme::selection_strong(), radius::CONTROL)
-                    } else if status.hovered {
-                        Appearance::filled(theme::hover_fill(), radius::CONTROL)
-                    } else {
-                        Appearance::clear(radius::CONTROL)
-                    }
-                }),
+            pressable(
+                row![tile(&entry.name), names]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding(Padding::from([8.0, 10.0]))
+            .on_press(Message::Activate(row_index))
+            .style(move |status| {
+                if selected {
+                    Appearance::filled(theme::selection_strong(), radius::CONTROL)
+                } else if status.hovered {
+                    Appearance::filled(theme::hover_fill(), radius::CONTROL)
+                } else {
+                    Appearance::clear(radius::CONTROL)
+                }
+            }),
         );
     }
 
@@ -118,7 +127,12 @@ pub fn launcher(shell: &Shell) -> Element<'_, Message> {
     .align_y(Alignment::Center);
     if shell.results.len() > LAUNCHER_ROWS {
         let last = shell.results.len().min(first + LAUNCHER_ROWS);
-        footer = footer.push(caption(format!("{}–{} of {}", first + 1, last, shell.results.len())));
+        footer = footer.push(caption(format!(
+            "{}–{} of {}",
+            first + 1,
+            last,
+            shell.results.len()
+        )));
     }
 
     let mut content = column![search, results].spacing(16);
@@ -132,7 +146,10 @@ pub fn launcher(shell: &Shell) -> Element<'_, Message> {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(|_| container::Style {
-                background: Some(Background::Color(Color { a: 0.4, ..Color::BLACK })),
+                background: Some(Background::Color(Color {
+                    a: 0.4,
+                    ..Color::BLACK
+                })),
                 ..container::Style::default()
             }),
     )
@@ -164,7 +181,11 @@ pub fn switcher(shell: &Shell) -> Element<'_, Message> {
         };
         let selected = index == state.selected;
         let name = application_name(&window.app_id, &shell.catalogue);
-        let title = if window.title.is_empty() { name.clone() } else { window.title.clone() };
+        let title = if window.title.is_empty() {
+            name.clone()
+        } else {
+            window.title.clone()
+        };
         let status = if window.minimized { "Minimized" } else { "Open" };
         rows = rows.push(
             container(
@@ -189,10 +210,16 @@ pub fn switcher(shell: &Shell) -> Element<'_, Message> {
             }),
         );
     }
-    let hint = row![key_cap("Tab"), caption("Next"), space().width(8.0), key_cap("Esc"), caption("Cancel")]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .height(metric::KEY_CAP);
+    let hint = row![
+        key_cap("Tab"),
+        caption("Next"),
+        space().width(8.0),
+        key_cap("Esc"),
+        caption("Cancel")
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .height(metric::KEY_CAP);
 
     center(overlay_panel(column![rows, hint].spacing(16))).into()
 }

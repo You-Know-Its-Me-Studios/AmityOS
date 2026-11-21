@@ -5,7 +5,9 @@
 use iced::{
     alignment::Vertical,
     border,
-    widget::{column, container, row, space, stack, text::LineHeight, text_input, Column, Container, TextInput},
+    widget::{
+        column, container, row, space, stack, text::LineHeight, text_input, Column, Container, TextInput,
+    },
     Alignment, Background, Border, Element, Length, Padding, Pixels,
 };
 
@@ -48,8 +50,12 @@ pub fn setting_sized<'a, Message: 'a>(
     height: f32,
 ) -> Container<'a, Message> {
     container(
-        row![row_text(title, description), space().width(Length::Fill), control.into()]
-            .align_y(Alignment::Center),
+        row![
+            row_text(title, description),
+            space().width(Length::Fill),
+            control.into()
+        ]
+        .align_y(Alignment::Center),
     )
     .width(Length::Fill)
     .height(height)
@@ -69,7 +75,11 @@ pub fn sidebar_row<'a, Message: Clone + 'a>(
 ) -> Pressable<'a, Message> {
     let color = if selected { theme::text() } else { theme::body() };
     // The selected row's label is a weight heavier.
-    let style = if selected { typography::LABEL } else { typography::LABEL.weight(400) };
+    let style = if selected {
+        typography::LABEL
+    } else {
+        typography::LABEL.weight(400)
+    };
     pressable(
         row![
             container(symbol)
@@ -237,29 +247,33 @@ pub fn menu_panel<'a, Message: 'a>(rows: impl Into<Element<'a, Message>>) -> Con
 }
 
 /// A round swatch of a colour choice; the selected one has a light ring.
-pub fn swatch<'a, Message: Clone + 'a>(color: iced::Color, selected: bool, side: f32) -> Pressable<'a, Message> {
+pub fn swatch<'a, Message: Clone + 'a>(
+    color: iced::Color,
+    selected: bool,
+    side: f32,
+) -> Pressable<'a, Message> {
     // The ring of the selected swatch is inside its circle; without a ring the circle
     // is filled to its edge.
-    pressable(space())
-        .width(side)
-        .height(side)
-        .style(move |status| {
-            let (ring, width) = if selected {
-                (theme::text(), 2.5)
-            } else if status.hovered {
-                (theme::over(theme::tinted(crate::tokens::text::TEXT, 40), color), 1.5)
-            } else {
-                (color, 0.0)
-            };
-            Appearance {
-                background: Some(Background::Color(color)),
-                border: Border {
-                    color: ring,
-                    width,
-                    radius: border::Radius::from(side / 2.0),
-                },
-                opacity: 1.0,
-                ..Appearance::default()
-            }
-        })
+    pressable(space()).width(side).height(side).style(move |status| {
+        let (ring, width) = if selected {
+            (theme::text(), 2.5)
+        } else if status.hovered {
+            (
+                theme::over(theme::tinted(crate::tokens::text::TEXT, 40), color),
+                1.5,
+            )
+        } else {
+            (color, 0.0)
+        };
+        Appearance {
+            background: Some(Background::Color(color)),
+            border: Border {
+                color: ring,
+                width,
+                radius: border::Radius::from(side / 2.0),
+            },
+            opacity: 1.0,
+            ..Appearance::default()
+        }
+    })
 }

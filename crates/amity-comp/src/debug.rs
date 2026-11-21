@@ -158,9 +158,15 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             ("GET", target) if target.starts_with("/capture?") => {
                 let path = PathBuf::from(&target["/capture?".len()..]);
                 if !BackendData::CAN_CAPTURE {
-                    ("501 Not Implemented", "{\"error\":\"this backend cannot capture\"}".to_string())
+                    (
+                        "501 Not Implemented",
+                        "{\"error\":\"this backend cannot capture\"}".to_string(),
+                    )
                 } else if !path.is_absolute() {
-                    ("400 Bad Request", "{\"error\":\"the path must be absolute\"}".to_string())
+                    (
+                        "400 Bad Request",
+                        "{\"error\":\"the path must be absolute\"}".to_string(),
+                    )
                 } else {
                     self.capture_request = Some(path);
                     ("202 Accepted", "{\"queued\":true}".to_string())

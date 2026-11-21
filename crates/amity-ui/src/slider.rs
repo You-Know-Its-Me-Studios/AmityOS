@@ -112,7 +112,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         layout::Node::new(limits.resolve(self.width, Length::Fixed(KNOB), Size::new(0.0, KNOB)))
     }
 
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, _renderer: &Renderer, operation: &mut dyn Operation) {
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
         operation.focusable(None, layout.bounds(), tree.state.downcast_mut::<State>());
     }
 
@@ -142,7 +148,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
                     shell.capture_event();
                 }
             }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) | Event::Touch(touch::Event::FingerMoved { .. })
+            Event::Mouse(mouse::Event::CursorMoved { .. })
+            | Event::Touch(touch::Event::FingerMoved { .. })
                 if state.is_dragging =>
             {
                 if let Some(position) = cursor.position() {
@@ -278,11 +285,13 @@ impl<'a, Message: 'a> From<Slider<'a, Message>> for Element<'a, Message> {
 pub fn meter<'a, Message: 'a>(fraction: f32, color: Color, height: f32) -> Container<'a, Message> {
     let filled = (fraction.clamp(0.0, 1.0) * 1000.0).round() as u16;
     let bar = |color: Color| {
-        container(space()).height(height).style(move |_| container::Style {
-            background: Some(Background::Color(color)),
-            border: border::rounded(height / 2.0),
-            ..container::Style::default()
-        })
+        container(space())
+            .height(height)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(color)),
+                border: border::rounded(height / 2.0),
+                ..container::Style::default()
+            })
     };
     container(row![
         bar(color).width(Length::FillPortion(filled.max(1))),

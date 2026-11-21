@@ -129,8 +129,16 @@ pub struct GlassRegion {
 impl GlassRegion {
     /// The rectangle on a surface of the given size, or `None` when it is empty.
     pub fn resolve(&self, surface_width: i32, surface_height: i32) -> Option<(i32, i32, i32, i32)> {
-        let width = if self.width > 0 { self.width } else { surface_width - self.x + self.width };
-        let height = if self.height > 0 { self.height } else { surface_height - self.y + self.height };
+        let width = if self.width > 0 {
+            self.width
+        } else {
+            surface_width - self.x + self.width
+        };
+        let height = if self.height > 0 {
+            self.height
+        } else {
+            surface_height - self.y + self.height
+        };
         (width > 0 && height > 0).then_some((self.x, self.y, width, height))
     }
 }
@@ -225,11 +233,32 @@ mod tests {
 
     #[test]
     fn glass_regions_resolve_against_the_surface() {
-        let whole = GlassRegion { x: 0, y: 0, width: 0, height: 0, radius: 20, shadow: GlassShadow::Toast };
+        let whole = GlassRegion {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            radius: 20,
+            shadow: GlassShadow::Toast,
+        };
         assert_eq!(whole.resolve(1408, 64), Some((0, 0, 1408, 64)));
-        let inset = GlassRegion { x: 10, y: 4, width: -10, height: -4, radius: 8, shadow: GlassShadow::None };
+        let inset = GlassRegion {
+            x: 10,
+            y: 4,
+            width: -10,
+            height: -4,
+            radius: 8,
+            shadow: GlassShadow::None,
+        };
         assert_eq!(inset.resolve(100, 50), Some((10, 4, 80, 42)));
-        let fixed = GlassRegion { x: 0, y: 128, width: 344, height: 72, radius: 16, shadow: GlassShadow::Toast };
+        let fixed = GlassRegion {
+            x: 0,
+            y: 128,
+            width: 344,
+            height: 72,
+            radius: 16,
+            shadow: GlassShadow::Toast,
+        };
         assert_eq!(fixed.resolve(344, 200), Some((0, 128, 344, 72)));
         // A rectangle that leaves nothing is no rectangle.
         assert_eq!(inset.resolve(15, 50), None);
@@ -239,11 +268,19 @@ mod tests {
     fn glass_messages_round_trip_and_default_to_no_shadow() {
         let message = ShellMessage::Glass {
             namespace: "amity-taskbar".into(),
-            regions: vec![GlassRegion { x: 0, y: 0, width: 0, height: 0, radius: 20, shadow: GlassShadow::Overlay }],
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: 20,
+                shadow: GlassShadow::Overlay,
+            }],
         };
         let line = encode(&message);
         assert_eq!(decode::<ShellMessage>(&line[..line.len() - 1]).unwrap(), message);
-        let bare = br#"{"type":"glass","namespace":"n","regions":[{"x":1,"y":2,"width":3,"height":4,"radius":5}]}"#;
+        let bare =
+            br#"{"type":"glass","namespace":"n","regions":[{"x":1,"y":2,"width":3,"height":4,"radius":5}]}"#;
         match decode::<ShellMessage>(bare).unwrap() {
             ShellMessage::Glass { regions, .. } => assert_eq!(regions[0].shadow, GlassShadow::None),
             other => panic!("{other:?}"),

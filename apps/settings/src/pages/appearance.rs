@@ -18,7 +18,8 @@ use iced::{
     alignment::{Horizontal, Vertical},
     mouse,
     widget::{canvas, column, container, image, pin, row, space, stack},
-    Alignment, Background, Border, Color, ContentFit, Element, Length, Point, Rectangle, Renderer, Size, Theme,
+    Alignment, Background, Border, Color, ContentFit, Element, Length, Point, Rectangle, Renderer, Size,
+    Theme,
 };
 
 /// The plain colours offered next to the AmityOS wallpaper.
@@ -197,7 +198,11 @@ fn wallpaper_tile<'a>(model: &'a Model, choice: &Wallpaper, index: usize) -> Ele
         .height(TILE_HEIGHT + 6.0)
         .style(move |_| container::Style {
             border: Border {
-                color: if selected { theme::selection_strong() } else { Color::TRANSPARENT },
+                color: if selected {
+                    theme::selection_strong()
+                } else {
+                    Color::TRANSPARENT
+                },
                 width: 3.0,
                 radius: (TILE_RADIUS + 3.0).into(),
             },
@@ -247,7 +252,9 @@ fn add_tile<'a>() -> Element<'a, Message> {
     let content = column![
         icon(Icon::Plus, 21.5, theme::accent_soft()),
         space().height(4),
-        label("Add...", typography::BUTTON.weight(400)).color(theme::body()).nudge(0.6),
+        label("Add...", typography::BUTTON.weight(400))
+            .color(theme::body())
+            .nudge(0.6),
     ]
     .align_x(Alignment::Center);
     let tile = pressable(content)
@@ -256,7 +263,11 @@ fn add_tile<'a>() -> Element<'a, Message> {
         .center()
         .on_press(Message::AddWallpaper)
         .style(move |status| {
-            let fill = if status.hovered { theme::tinted(ink::TEXT, 8) } else { fill };
+            let fill = if status.hovered {
+                theme::tinted(ink::TEXT, 8)
+            } else {
+                fill
+            };
             Look::filled(fill, TILE_RADIUS)
         });
     container(stack![tile, canvas(Dashes).width(120).height(TILE_HEIGHT)])
@@ -286,8 +297,9 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     let mut swatches = row![].spacing(15).align_y(Alignment::Center);
     // 39 px across; the selected one is drawn 2 px larger by its ring.
     for accent in Accent::ALL {
-        swatches = swatches
-            .push(swatch(theme::color(accent.color()), accent == current, 39.0).on_press(Message::Accent(accent)));
+        swatches = swatches.push(
+            swatch(theme::color(accent.color()), accent == current, 39.0).on_press(Message::Accent(accent)),
+        );
     }
     let accents = row![
         swatches,
@@ -304,7 +316,11 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         setting_sized(
             "Position",
             None,
-            dropdown(&TaskbarPosition::ALL, Some(settings.taskbar_position), Message::Position),
+            dropdown(
+                &TaskbarPosition::ALL,
+                Some(settings.taskbar_position),
+                Message::Position,
+            ),
             58.0,
         )
         .into(),
@@ -326,12 +342,18 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     .width(Length::Fill);
 
     let sizes: Vec<&str> = IconSize::ALL.iter().map(|size| size.name()).collect();
-    let selected_size = IconSize::ALL.iter().position(|size| *size == settings.icon_size).unwrap_or(1);
+    let selected_size = IconSize::ALL
+        .iter()
+        .position(|size| *size == settings.icon_size)
+        .unwrap_or(1);
     let glass = row![
         transparency_slider(settings.glass_transparency),
         container(
-            label(format!("{}%", settings.glass_transparency), typography::BODY.size(13.0, 20.0))
-                .color(theme::body())
+            label(
+                format!("{}%", settings.glass_transparency),
+                typography::BODY.size(13.0, 20.0)
+            )
+            .color(theme::body())
         )
         .width(52)
         .align_x(Horizontal::Right),
@@ -339,7 +361,13 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     .align_y(Alignment::Center);
     let look = card(rows([
         setting_sized("Glass transparency", None, glass, 41.0).into(),
-        setting_sized("Icon size", None, segmented(&sizes, selected_size, Message::IconSize), 60.0).into(),
+        setting_sized(
+            "Icon size",
+            None,
+            segmented(&sizes, selected_size, Message::IconSize),
+            60.0,
+        )
+        .into(),
         setting_sized(
             "Text font",
             None,
@@ -361,7 +389,9 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         space().height(15.7),
         container(section("Accent color")).height(16),
         space().height(10.8),
-        container(pin(accents).x(0.5).y(0.5)).height(39).align_y(Vertical::Center),
+        container(pin(accents).x(0.5).y(0.5))
+            .height(39)
+            .align_y(Vertical::Center),
         space().height(22.7),
         container(section("Taskbar")).height(16),
         space().height(9.8),

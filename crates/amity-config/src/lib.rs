@@ -55,14 +55,19 @@ pub trait Settings: Serialize + DeserializeOwned + Default {
     /// When the file last changed; `None` when it does not exist. Readers compare this
     /// with what they saw last.
     fn stamp() -> Option<SystemTime> {
-        fs::metadata(Self::path()).and_then(|metadata| metadata.modified()).ok()
+        fs::metadata(Self::path())
+            .and_then(|metadata| metadata.modified())
+            .ok()
     }
 }
 
 pub fn load_from<T: DeserializeOwned + Default>(path: &Path) -> T {
     match fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            eprintln!("amity-config: {} is not valid, using defaults: {error}", path.display());
+            eprintln!(
+                "amity-config: {} is not valid, using defaults: {error}",
+                path.display()
+            );
             T::default()
         }),
         Err(_) => T::default(),
@@ -230,7 +235,9 @@ mod tests {
     fn settings_round_trip_through_a_file() {
         let path = scratch("round").join("appearance.json");
         let stored = Appearance {
-            wallpaper: Wallpaper::Solid { color: "#1E1050".into() },
+            wallpaper: Wallpaper::Solid {
+                color: "#1E1050".into(),
+            },
             accent: "cyan".into(),
             taskbar_auto_hide: true,
             glass_transparency: 40,
@@ -248,11 +255,21 @@ mod tests {
     fn missing_broken_and_partial_files_give_defaults() {
         let dir = scratch("defaults");
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_from::<Appearance>(&dir.join("none.json")), Appearance::default());
+        assert_eq!(
+            load_from::<Appearance>(&dir.join("none.json")),
+            Appearance::default()
+        );
         fs::write(dir.join("broken.json"), b"{ not json").unwrap();
-        assert_eq!(load_from::<Appearance>(&dir.join("broken.json")), Appearance::default());
+        assert_eq!(
+            load_from::<Appearance>(&dir.join("broken.json")),
+            Appearance::default()
+        );
         // A file from another version: one known field, one unknown.
-        fs::write(dir.join("partial.json"), br#"{"accent":"blue","from_the_future":1}"#).unwrap();
+        fs::write(
+            dir.join("partial.json"),
+            br#"{"accent":"blue","from_the_future":1}"#,
+        )
+        .unwrap();
         let partial = load_from::<Appearance>(&dir.join("partial.json"));
         assert_eq!(partial.accent, "blue");
         assert_eq!(partial.show_prompt, Appearance::default().show_prompt);

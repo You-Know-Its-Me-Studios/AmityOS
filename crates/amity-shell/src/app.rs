@@ -23,7 +23,9 @@ use crate::{
     channel,
     fixture::{self, Fixture},
     logic::{application_name, initials, move_selection, task_action, task_order},
-    model::{Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, Press, Sections, Status, Taskbar, Toast},
+    model::{
+        Agent, AgentKind, AppButton, DesktopItem, Mark, Picture, Press, Sections, Status, Taskbar, Toast,
+    },
     surface::{
         background::{self, Backdrop},
         overlay, taskbar, toast,
@@ -136,7 +138,11 @@ fn backdrop_for(wallpaper: &Wallpaper) -> Backdrop {
         Wallpaper::Image { path } => image(path.clone()),
         Wallpaper::Solid { color } => {
             let value = u32::from_str_radix(color.trim_start_matches('#'), 16).unwrap_or(0x07071A);
-            Backdrop::Color(Color::from_rgb8((value >> 16) as u8, (value >> 8) as u8, value as u8))
+            Backdrop::Color(Color::from_rgb8(
+                (value >> 16) as u8,
+                (value >> 8) as u8,
+                value as u8,
+            ))
         }
     }
 }
@@ -159,8 +165,16 @@ pub fn taskbar_placement(position: TaskbarPosition, hidden: bool) -> (Anchor, (i
         (TASKBAR_BOTTOM_MARGIN, taskbar::HEIGHT as i32)
     };
     match position {
-        TaskbarPosition::Bottom => (Anchor::Bottom | Anchor::Left | Anchor::Right, (0, side, edge, side), zone),
-        TaskbarPosition::Top => (Anchor::Top | Anchor::Left | Anchor::Right, (edge, side, 0, side), zone),
+        TaskbarPosition::Bottom => (
+            Anchor::Bottom | Anchor::Left | Anchor::Right,
+            (0, side, edge, side),
+            zone,
+        ),
+        TaskbarPosition::Top => (
+            Anchor::Top | Anchor::Left | Anchor::Right,
+            (edge, side, 0, side),
+            zone,
+        ),
     }
 }
 
@@ -168,13 +182,15 @@ pub fn taskbar_placement(position: TaskbarPosition, hidden: bool) -> (Anchor, (i
 fn minute_ticks() -> impl Stream<Item = Message> {
     iced::stream::channel(1, |mut output: mpsc::Sender<Message>| async move {
         let (sender, mut receiver) = mpsc::unbounded();
-        let spawned = std::thread::Builder::new().name("clock".into()).spawn(move || loop {
-            let into_minute = u64::from(chrono::Timelike::second(&Local::now()));
-            std::thread::sleep(std::time::Duration::from_secs(60 - into_minute.min(59)));
-            if sender.unbounded_send(()).is_err() {
-                break;
-            }
-        });
+        let spawned = std::thread::Builder::new()
+            .name("clock".into())
+            .spawn(move || loop {
+                let into_minute = u64::from(chrono::Timelike::second(&Local::now()));
+                std::thread::sleep(std::time::Duration::from_secs(60 - into_minute.min(59)));
+                if sender.unbounded_send(()).is_err() {
+                    break;
+                }
+            });
         if spawned.is_ok() {
             while receiver.next().await.is_some() {
                 if output.send(Message::Tick).await.is_err() {
@@ -365,7 +381,9 @@ impl Shell {
 
     pub fn view(&self, id: window::Id) -> Element<'_, Message> {
         if id == self.taskbar {
-            mouse_area(taskbar::view(&self.bar)).on_exit(Message::TaskbarLeft).into()
+            mouse_area(taskbar::view(&self.bar))
+                .on_exit(Message::TaskbarLeft)
+                .into()
         } else if Some(id) == self.reveal_strip {
             mouse_area(space().width(iced::Length::Fill).height(iced::Length::Fill))
                 .on_enter(Message::RevealTaskbar)
@@ -405,7 +423,13 @@ impl Shell {
     /// Rebuilds the taskbar from the session's state. A fixture keeps its own.
     fn refresh_taskbar(&mut self) {
         if self.fixture.is_none() {
-            self.bar = session_taskbar(&self.windows, self.focused, &self.catalogue, self.now, &self.appearance);
+            self.bar = session_taskbar(
+                &self.windows,
+                self.focused,
+                &self.catalogue,
+                self.now,
+                &self.appearance,
+            );
         }
     }
 
@@ -426,10 +450,16 @@ impl Shell {
         };
         let _ = std::thread::Builder::new().name("trash".into()).spawn(move || {
             let trash = amity_fs::trash::home_trash(&home);
-            let deleted =
-                amity_fs::trash::purge_older_than(&trash, i64::from(settings.trash_days), Local::now().naive_local());
+            let deleted = amity_fs::trash::purge_older_than(
+                &trash,
+                i64::from(settings.trash_days),
+                Local::now().naive_local(),
+            );
             if deleted > 0 {
-                eprintln!("amity-shell: deleted {deleted} items that were in the trash for {} days", settings.trash_days);
+                eprintln!(
+                    "amity-shell: deleted {deleted} items that were in the trash for {} days",
+                    settings.trash_days
+                );
             }
         });
     }
@@ -446,8 +476,8 @@ impl Shell {
     /// Shows or hides the taskbar as the settings and the focused window ask, and puts
     /// it at its edge. `force` sends the placement even when nothing changed here.
     fn place_taskbar(&mut self, force: bool) -> Task<Message> {
-        let wanted =
-            should_hide_taskbar(self.appearance.taskbar_auto_hide, &self.windows, self.focused) && !self.taskbar_revealed;
+        let wanted = should_hide_taskbar(self.appearance.taskbar_auto_hide, &self.windows, self.focused)
+            && !self.taskbar_revealed;
         if wanted == self.taskbar_hidden && !force {
             return Task::none();
         }
@@ -822,7 +852,13 @@ mod tests {
 
     #[test]
     fn a_minimized_window_is_not_the_active_one() {
-        let bar = session_taskbar(&[window(1, "foot", true)], Some(1), &[], Local::now(), &Appearance::default());
+        let bar = session_taskbar(
+            &[window(1, "foot", true)],
+            Some(1),
+            &[],
+            Local::now(),
+            &Appearance::default(),
+        );
         assert_eq!(bar.apps[0].mark, Mark::Running);
     }
 

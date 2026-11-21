@@ -150,10 +150,20 @@ fn blur_shader(sigma: f32) -> String {
     let radius = (sigma * 3.0).ceil() as i32;
     let weight = |x: i32| (-((x * x) as f32) / (2.0 * sigma * sigma)).exp();
     let total: f32 = (-radius..=radius).map(weight).sum();
-    let mut taps = format!("    vec4 sum = texture2D(tex, clamp(v_coords, bounds.xy, bounds.zw)) * {:.8};\n", weight(0) / total);
+    let mut taps = format!(
+        "    vec4 sum = texture2D(tex, clamp(v_coords, bounds.xy, bounds.zw)) * {:.8};\n",
+        weight(0) / total
+    );
     let mut x = 1;
     while x <= radius {
-        let (a, b) = (weight(x) / total, if x + 1 <= radius { weight(x + 1) / total } else { 0.0 });
+        let (a, b) = (
+            weight(x) / total,
+            if x + 1 <= radius {
+                weight(x + 1) / total
+            } else {
+                0.0
+            },
+        );
         let offset = (x as f32 * a + (x + 1) as f32 * b) / (a + b);
         for sign in ["+", "-"] {
             taps.push_str(&format!(
@@ -316,7 +326,11 @@ impl Effects {
         ];
         let (id, commit) = self.slot(key, parameters);
         let s = scale as f32;
-        let (reach, w, h) = (reach as f32 * s, caster.size.w as f32 * s, caster.size.h as f32 * s);
+        let (reach, w, h) = (
+            reach as f32 * s,
+            caster.size.w as f32 * s,
+            caster.size.h as f32 * s,
+        );
         ShadowElement {
             id,
             commit,
@@ -371,7 +385,11 @@ impl Effects {
         E: RenderElement<GlesRenderer>,
     {
         let name = output.name();
-        if self.backdrops.get(&name).is_some_and(|backdrop| backdrop.size != size) {
+        if self
+            .backdrops
+            .get(&name)
+            .is_some_and(|backdrop| backdrop.size != size)
+        {
             self.backdrops.remove(&name);
         }
         if !self.backdrops.contains_key(&name) {
@@ -391,7 +409,10 @@ impl Effects {
         let mut target = renderer.bind(&mut backdrop.scene)?;
         let age = if backdrop.valid { 1 } else { 0 };
         // Unchanged content costs nothing: the tracker reports no damage.
-        let changed = match backdrop.tracker.render_output(renderer, &mut target, age, elements, clear_color) {
+        let changed = match backdrop
+            .tracker
+            .render_output(renderer, &mut target, age, elements, clear_color)
+        {
             Ok(result) => result.damage.is_some(),
             Err(smithay::backend::renderer::damage::Error::Rendering(err)) => return Err(err),
             Err(_) => false,
@@ -418,7 +439,10 @@ impl Effects {
         if rectangle.size.w < 2 || rectangle.size.h < 2 {
             return None;
         }
-        let backdrop = self.backdrops.get(&output.name()).filter(|backdrop| backdrop.valid)?;
+        let backdrop = self
+            .backdrops
+            .get(&output.name())
+            .filter(|backdrop| backdrop.valid)?;
         let (scene, scene_version) = (backdrop.scene.clone(), backdrop.version);
 
         if let Err(err) = self.blur_region(renderer, &key, &scene, scene_version, rectangle, scale) {
@@ -429,7 +453,13 @@ impl Effects {
         let blur = self.blurs.get(&key)?;
         let (texture, small) = blur.steps.last()?;
         let (texture, small, blur_commit) = (texture.clone(), *small, blur.commit);
-        let parameters = vec![region.loc.x, region.loc.y, region.size.w, region.size.h, (corner * 100.0) as i32];
+        let parameters = vec![
+            region.loc.x,
+            region.loc.y,
+            region.size.w,
+            region.size.h,
+            (corner * 100.0) as i32,
+        ];
         let (id, commit) = self.slot(key, parameters);
         Some(BackdropElement {
             id,
@@ -458,13 +488,18 @@ impl Effects {
         rectangle: Rectangle<i32, Physical>,
         scale: f64,
     ) -> Result<(), GlesError> {
-        if self.blurs.get(key).is_some_and(|blur| blur.rectangle.size != rectangle.size) {
+        if self
+            .blurs
+            .get(key)
+            .is_some_and(|blur| blur.rectangle.size != rectangle.size)
+        {
             self.blurs.remove(key);
         }
         if !self.blurs.contains_key(key) {
             // Halve until one texel of the smallest copy spans the blur the design asks
             // for, divided by what the two blur passes add.
-            let wanted = f64::from(GLASS_BLUR_SIGMA) * scale / f64::from(BLUR_PASS_SIGMA) / std::f64::consts::SQRT_2;
+            let wanted =
+                f64::from(GLASS_BLUR_SIGMA) * scale / f64::from(BLUR_PASS_SIGMA) / std::f64::consts::SQRT_2;
             let halvings = wanted.max(1.0).log2().round().clamp(1.0, 5.0) as u32;
             let mut steps = Vec::new();
             let mut step_size = rectangle.size;
@@ -474,7 +509,8 @@ impl Effects {
                     renderer.create_buffer(Fourcc::Abgr8888, (step_size.w, step_size.h).into())?;
                 steps.push((texture, step_size));
             }
-            let scratch: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (step_size.w, step_size.h).into())?;
+            let scratch: GlesTexture =
+                renderer.create_buffer(Fourcc::Abgr8888, (step_size.w, step_size.h).into())?;
             self.blurs.insert(
                 key.to_owned(),
                 RegionBlur {
@@ -501,9 +537,18 @@ impl Effects {
             Size::from((f64::from(rectangle.size.w), f64::from(rectangle.size.h))),
         );
         for (texture, step_size) in blur.steps.iter_mut() {
-            draw_pass(renderer, &source, source_rectangle, texture, *step_size, None, &[])?;
+            draw_pass(
+                renderer,
+                &source,
+                source_rectangle,
+                texture,
+                *step_size,
+                None,
+                &[],
+            )?;
             source = texture.clone();
-            source_rectangle = Rectangle::from_size(Size::from((f64::from(step_size.w), f64::from(step_size.h))));
+            source_rectangle =
+                Rectangle::from_size(Size::from((f64::from(step_size.w), f64::from(step_size.h))));
         }
 
         // Blur the smallest copy, twice along each axis. Reads beyond the edge repeat
@@ -593,7 +638,10 @@ impl Element for ShadowElement {
         self.commit
     }
     fn src(&self) -> Rectangle<f64, Buffer> {
-        Rectangle::from_size(Size::from((f64::from(self.physical.w), f64::from(self.physical.h))))
+        Rectangle::from_size(Size::from((
+            f64::from(self.physical.w),
+            f64::from(self.physical.h),
+        )))
     }
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
         self.area.to_physical_precise_round(scale)

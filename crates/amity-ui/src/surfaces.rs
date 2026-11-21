@@ -56,9 +56,13 @@ pub fn flat_card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> C
 
 /// The card through which Amity reports or offers something: accent tint and border.
 pub fn accent_card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
-    container(content)
-        .padding(1)
-        .style(|_| panel(theme::accent_card_fill(), theme::accent_card_border(), radius::CARD))
+    container(content).padding(1).style(|_| {
+        panel(
+            theme::accent_card_fill(),
+            theme::accent_card_border(),
+            radius::CARD,
+        )
+    })
 }
 
 /// A warning card: amber tint and border.
@@ -73,7 +77,10 @@ pub fn warning_card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -
 }
 
 /// A translucent shell surface. The compositor blurs what is behind it.
-pub fn glass<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, corner: f32) -> Container<'a, Message> {
+pub fn glass<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    corner: f32,
+) -> Container<'a, Message> {
     container(content)
         .padding(1)
         .style(move |_| panel(theme::glass(), theme::hairline(), corner))
@@ -122,7 +129,11 @@ pub fn icon_tile<'a, Message: 'a>(symbol: Icon, color: Color, side: f32) -> Cont
         .align_y(iced::alignment::Vertical::Center)
         .style(move |_| container::Style {
             background: Some(Background::Color(Color { a: 0.14, ..color })),
-            border: border::rounded(if side >= 44.0 { radius::TILE } else { radius::CONTROL }),
+            border: border::rounded(if side >= 44.0 {
+                radius::TILE
+            } else {
+                radius::CONTROL
+            }),
             ..container::Style::default()
         })
 }

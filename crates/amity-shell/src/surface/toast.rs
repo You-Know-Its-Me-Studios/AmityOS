@@ -54,7 +54,11 @@ fn card<'a>(toast: &'a Toast) -> Element<'a, Message> {
             space().width(Length::Fill),
             column![
                 space().height(2),
-                label(toast.age.clone(), typography::CAPTION.weight(400).size(12.0, 18.0)).color(theme::muted()),
+                label(
+                    toast.age.clone(),
+                    typography::CAPTION.weight(400).size(12.0, 18.0)
+                )
+                .color(theme::muted()),
             ],
         ]
         .align_y(Alignment::Center),
@@ -64,7 +68,11 @@ fn card<'a>(toast: &'a Toast) -> Element<'a, Message> {
     if !toast.actions.is_empty() {
         let mut actions = row![].spacing(8).align_y(Alignment::Start);
         for (index, action) in toast.actions.iter().enumerate() {
-            let kind = if index == 0 { ButtonKind::Primary } else { ButtonKind::Secondary };
+            let kind = if index == 0 {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Secondary
+            };
             actions = actions.push(
                 button(action.label.clone(), kind, ButtonSize::Compact)
                     .on_press(Message::ToastAction(toast.id, action.key.clone())),

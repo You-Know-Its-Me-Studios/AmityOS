@@ -89,7 +89,12 @@ impl Controls {
 }
 
 /// One window control: a 42 by 28 hit area around its glyph.
-fn control<'a, Message: Clone + 'a>(symbol: Icon, size: f32, action: Message, danger: bool) -> Element<'a, Message> {
+fn control<'a, Message: Clone + 'a>(
+    symbol: Icon,
+    size: f32,
+    action: Message,
+    danger: bool,
+) -> Element<'a, Message> {
     pressable(icon(symbol, size, theme::body()))
         .width(42)
         .height(28)
@@ -99,7 +104,10 @@ fn control<'a, Message: Clone + 'a>(symbol: Icon, size: f32, action: Message, da
             let mut appearance = Appearance::clear(radius::SMALL);
             if status.pressed || status.hovered {
                 let wash = if danger {
-                    iced::Color { a: if status.pressed { 0.32 } else { 0.22 }, ..theme::danger() }
+                    iced::Color {
+                        a: if status.pressed { 0.32 } else { 0.22 },
+                        ..theme::danger()
+                    }
                 } else if status.pressed {
                     theme::pressed_fill()
                 } else {
@@ -120,10 +128,20 @@ pub fn controls<'a, Message: Clone + 'a>(
 ) -> Row<'a, Message> {
     let mut buttons = row![].align_y(Alignment::Center);
     if shown.minimize {
-        buttons = buttons.push(control(Icon::Minus, 14.0, on_action(WindowAction::Minimize), false));
+        buttons = buttons.push(control(
+            Icon::Minus,
+            14.0,
+            on_action(WindowAction::Minimize),
+            false,
+        ));
     }
     if shown.maximize {
-        buttons = buttons.push(control(Icon::Square, 13.0, on_action(WindowAction::ToggleMaximize), false));
+        buttons = buttons.push(control(
+            Icon::Square,
+            13.0,
+            on_action(WindowAction::ToggleMaximize),
+            false,
+        ));
     }
     if shown.close {
         buttons = buttons.push(control(Icon::X, 15.0, on_action(WindowAction::Close), true));

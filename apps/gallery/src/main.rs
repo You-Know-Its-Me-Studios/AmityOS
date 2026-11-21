@@ -68,7 +68,13 @@ fn mono<'a>(content: &str, size: f32) -> amity_ui::text::Label<'a> {
     label(content, typography::CODE.size(size, 16.0)).color(theme::muted())
 }
 
-fn swatch<'a>(name: &str, value: &str, fill: iced::Color, bordered: bool, height: f32) -> Column<'a, Message> {
+fn swatch<'a>(
+    name: &str,
+    value: &str,
+    fill: iced::Color,
+    bordered: bool,
+    height: f32,
+) -> Column<'a, Message> {
     let tile = container("")
         .width(Length::Fill)
         .height(height)
@@ -130,8 +136,20 @@ fn color_section<'a>() -> Column<'a, Message> {
         .spacing(10),
         space().height(11),
         row![
-            swatch("Violet · primary", "#8B5CF6", theme::color(accent::VIOLET), false, 64.0),
-            swatch("Violet · soft", "#C4B5FD", theme::color(accent::VIOLET_SOFT), false, 64.0),
+            swatch(
+                "Violet · primary",
+                "#8B5CF6",
+                theme::color(accent::VIOLET),
+                false,
+                64.0
+            ),
+            swatch(
+                "Violet · soft",
+                "#C4B5FD",
+                theme::color(accent::VIOLET_SOFT),
+                false,
+                64.0
+            ),
             swatch("Blue", "#60A5FA", theme::color(accent::BLUE), false, 64.0),
             swatch("Orchid", "#F0ABFC", theme::color(accent::ORCHID), false, 64.0),
         ]
@@ -149,7 +167,12 @@ fn color_section<'a>() -> Column<'a, Message> {
 
 /// One row of the type table: a sample on the left and its specification on the right,
 /// `spec_top` below the row's top so that both sit on the same baseline.
-fn type_row<'a>(sample: amity_ui::text::Label<'a>, spec: &str, height: f32, spec_top: f32) -> Container<'a, Message> {
+fn type_row<'a>(
+    sample: amity_ui::text::Label<'a>,
+    spec: &str,
+    height: f32,
+    spec_top: f32,
+) -> Container<'a, Message> {
     container(row![
         container(sample).height(Length::Fill).align_y(Vertical::Center),
         space().width(Length::Fill),
@@ -203,7 +226,9 @@ fn type_section<'a>() -> Column<'a, Message> {
 fn state_card<'a>(marker: Element<'a, Message>, title: &str, detail: &str) -> Container<'a, Message> {
     container(
         row![
-            container(marker).width(18).align_x(iced::alignment::Horizontal::Center),
+            container(marker)
+                .width(18)
+                .align_x(iced::alignment::Horizontal::Center),
             column![
                 label(title, typography::LABEL_STRONG.size(14.0, 19.0)).color(theme::text()),
                 label(detail, typography::CAPTION.weight(400).size(12.0, 18.0)).color(theme::muted()),
@@ -232,7 +257,11 @@ fn states_section<'a>() -> Column<'a, Message> {
         .width(620),
         space().height(15),
         row![
-            state_card(dot(theme::success(), 10.0).into(), "Ready", "Connected to Amity Cloud, idle"),
+            state_card(
+                dot(theme::success(), 10.0).into(),
+                "Ready",
+                "Connected to Amity Cloud, idle"
+            ),
             state_card(
                 ringed_dot(theme::color(state::WORKING), 10.0).into(),
                 "Working",
@@ -242,8 +271,16 @@ fn states_section<'a>() -> Column<'a, Message> {
         .spacing(10),
         space().height(10),
         row![
-            state_card(dot(theme::warning(), 10.0).into(), "Waiting on you", "Needs approval to act"),
-            state_card(dot(theme::danger(), 10.0).into(), "Stopped", "Error or no connection"),
+            state_card(
+                dot(theme::warning(), 10.0).into(),
+                "Waiting on you",
+                "Needs approval to act"
+            ),
+            state_card(
+                dot(theme::danger(), 10.0).into(),
+                "Stopped",
+                "Error or no connection"
+            ),
         ]
         .spacing(10),
     ]
@@ -279,7 +316,11 @@ fn sample_button<'a>(text: &str, kind: ButtonKind) -> Element<'a, Message> {
 
 /// A secondary button that always shows the focus ring, as the sheet's sample does.
 fn focus_sample<'a>() -> Element<'a, Message> {
-    stack![sample_button("Focus ring", ButtonKind::Secondary), Element::new(Ring)].into()
+    stack![
+        sample_button("Focus ring", ButtonKind::Secondary),
+        Element::new(Ring)
+    ]
+    .into()
 }
 
 /// Draws the focus ring around the element it is stacked on.
@@ -398,9 +439,10 @@ fn title_block<'a>() -> Column<'a, Message> {
 }
 
 fn view(_state: &()) -> Element<'_, Message> {
-    let version = container(label("v1 · dark theme", typography::CODE.size(13.0, 22.0)).color(theme::muted()))
-        .width(FULL)
-        .align_x(iced::alignment::Horizontal::Right);
+    let version =
+        container(label("v1 · dark theme", typography::CODE.size(13.0, 22.0)).color(theme::muted()))
+            .width(FULL)
+            .align_x(iced::alignment::Horizontal::Right);
 
     let sheet = stack![
         space().width(SHEET_WIDTH).height(SHEET_HEIGHT),

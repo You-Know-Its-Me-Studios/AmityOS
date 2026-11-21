@@ -107,7 +107,9 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Popover<'a, Message> 
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
-        self.anchor.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+        self.anchor
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn operate(
@@ -162,7 +164,9 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Popover<'a, Message> 
                     shell.request_redraw();
                 }
             }
-            Event::Keyboard(keyboard::Event::KeyPressed { key, repeat: false, .. }) if state.is_focused => {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key, repeat: false, ..
+            }) if state.is_focused => {
                 if matches!(key, keyboard::Key::Named(key::Named::Enter | key::Named::Space)) {
                     state.is_open = !state.is_open;
                     shell.capture_event();
@@ -183,9 +187,15 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Popover<'a, Message> 
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.anchor
-            .as_widget()
-            .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        self.anchor.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
         if tree.state.downcast_ref::<State>().is_focused {
             draw_focus_ring(renderer, layout.bounds(), self.focus_radius.into());
         }
@@ -267,9 +277,15 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Panel<'_, '_, Messa
         layout: Layout<'_>,
         cursor: mouse::Cursor,
     ) {
-        self.content
-            .as_widget()
-            .draw(self.tree, renderer, theme, style, layout, cursor, &layout.bounds());
+        self.content.as_widget().draw(
+            self.tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            &layout.bounds(),
+        );
     }
 
     fn update(
@@ -302,7 +318,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Panel<'_, '_, Messa
             return;
         }
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Touch(touch::Event::FingerPressed { .. }) => {
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Touch(touch::Event::FingerPressed { .. }) => {
                 if !cursor.is_over(layout.bounds()) {
                     *self.is_open = false;
                     shell.request_redraw();
@@ -328,14 +345,21 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Panel<'_, '_, Messa
         }
     }
 
-    fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
         self.content
             .as_widget()
             .mouse_interaction(self.tree, layout, cursor, &layout.bounds(), renderer)
     }
 
     fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        self.content.as_widget_mut().operate(self.tree, layout, renderer, operation);
+        self.content
+            .as_widget_mut()
+            .operate(self.tree, layout, renderer, operation);
     }
 }
 

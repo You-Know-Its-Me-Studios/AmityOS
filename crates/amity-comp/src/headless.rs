@@ -143,7 +143,10 @@ pub fn run_headless() {
     let target: GlesTexture = match renderer.create_buffer(Fourcc::Abgr8888, (width, height).into()) {
         Ok(target) => target,
         Err(err) => {
-            error!("Failed to create the {}x{} off-screen buffer: {}", width, height, err);
+            error!(
+                "Failed to create the {}x{} off-screen buffer: {}",
+                width, height, err
+            );
             return;
         }
     };
@@ -195,7 +198,10 @@ pub fn run_headless() {
     }
     state.session_ready();
 
-    info!(width, height, scale, "Headless output ready, starting the main loop.");
+    info!(
+        width,
+        height, scale, "Headless output ready, starting the main loop."
+    );
 
     let mut last_damage = Instant::now();
     let mut capture: Option<(PathBuf, Instant)> = None;
@@ -237,14 +243,17 @@ pub fn run_headless() {
                             last_damage = Instant::now();
                         }
                         let due = capture.as_ref().is_some_and(|(_, asked)| {
-                            !forced
-                                && (last_damage.elapsed() >= SETTLE || asked.elapsed() >= CAPTURE_TIMEOUT)
+                            !forced && (last_damage.elapsed() >= SETTLE || asked.elapsed() >= CAPTURE_TIMEOUT)
                         });
                         if due {
                             let (path, _) = capture.take().unwrap();
                             let written = data
                                 .renderer
-                                .copy_framebuffer(&framebuffer, Rectangle::from_size((width, height).into()), Fourcc::Abgr8888)
+                                .copy_framebuffer(
+                                    &framebuffer,
+                                    Rectangle::from_size((width, height).into()),
+                                    Fourcc::Abgr8888,
+                                )
                                 .and_then(|mapping| {
                                     data.renderer
                                         .map_texture(&mapping)
@@ -252,7 +261,9 @@ pub fn run_headless() {
                                 });
                             match written {
                                 Ok(Ok(())) => info!(path = %path.display(), "frame captured"),
-                                Ok(Err(err)) => warn!(path = %path.display(), %err, "could not write the capture"),
+                                Ok(Err(err)) => {
+                                    warn!(path = %path.display(), %err, "could not write the capture")
+                                }
                                 Err(err) => warn!(%err, "could not read the frame back"),
                             }
                         }

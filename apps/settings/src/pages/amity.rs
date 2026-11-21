@@ -126,7 +126,9 @@ fn account<'a>(model: &Model) -> Element<'a, Message> {
         (theme::danger(), theme::danger(), "Not connected")
     };
     let heading = row![
-        label("Amity Cloud", typography::SUBHEADING).color(theme::text()).nudge(-1.5),
+        label("Amity Cloud", typography::SUBHEADING)
+            .color(theme::text())
+            .nudge(-1.5),
         space().width(11),
         dot(state_color, 7.0),
         space().width(6),
@@ -134,7 +136,10 @@ fn account<'a>(model: &Model) -> Element<'a, Message> {
     ]
     .align_y(Alignment::Center);
     let detail = label(
-        format!("Default model: {} · signed in as {}", model.model_name, model.user),
+        format!(
+            "Default model: {} · signed in as {}",
+            model.model_name, model.user
+        ),
         typography::CODE.size(13.0, 17.0),
     )
     .color(theme::muted())
@@ -165,9 +170,8 @@ fn account<'a>(model: &Model) -> Element<'a, Message> {
 }
 
 pub fn view(model: &Model) -> Element<'_, Message> {
-    let allowance = |value: Allowance, message: fn(Allowance) -> Message| {
-        dropdown(&Allowance::ALL, Some(value), message)
-    };
+    let allowance =
+        |value: Allowance, message: fn(Allowance) -> Message| dropdown(&Allowance::ALL, Some(value), message);
     let may_do = card(rows([
         setting(
             "Read and edit files",

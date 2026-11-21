@@ -237,7 +237,10 @@ mod gles {
         lower: &[(Point<i32, Logical>, LayerSurface)],
     ) -> Vec<GlesOutputElements> {
         let scale = output.current_scale().fractional_scale();
-        let origin = space.output_geometry(output).map(|geometry| geometry.loc).unwrap_or_default();
+        let origin = space
+            .output_geometry(output)
+            .map(|geometry| geometry.loc)
+            .unwrap_or_default();
         let mut elements = Vec::new();
         let windows: Vec<WindowElement> = space.elements_for_output(output).cloned().collect();
         for window in windows.iter().rev() {
@@ -296,8 +299,10 @@ mod gles {
         glass: &GlassMap,
     ) -> Result<RenderOutputResult<'d>, OutputDamageTrackerError<GlesError>> {
         let scale = output.current_scale().fractional_scale();
-        let mut elements: Vec<GlesOutputElements> =
-            custom_elements.into_iter().map(GlesOutputElements::Custom).collect();
+        let mut elements: Vec<GlesOutputElements> = custom_elements
+            .into_iter()
+            .map(GlesOutputElements::Custom)
+            .collect();
 
         if let Some(window) = output
             .user_data()
@@ -315,7 +320,13 @@ mod gles {
                 .into_iter()
                 .map(|element| GlesOutputElements::Window(Wrap::from(element))),
             );
-            return damage_tracker.render_output(renderer, framebuffer, age, &elements, CLEAR_COLOR_FULLSCREEN);
+            return damage_tracker.render_output(
+                renderer,
+                framebuffer,
+                age,
+                &elements,
+                CLEAR_COLOR_FULLSCREEN,
+            );
         }
 
         // The shell's surfaces: those above the windows from the top down, and those below.
@@ -351,7 +362,9 @@ mod gles {
                 })
                 .unwrap_or_default()
         };
-        let any_glass = upper.iter().any(|(geometry, surface)| !regions_of(*geometry, surface).is_empty());
+        let any_glass = upper
+            .iter()
+            .any(|(geometry, surface)| !regions_of(*geometry, surface).is_empty());
 
         // What the glass blurs is rendered and blurred first.
         let blurred = any_glass && {

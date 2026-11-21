@@ -121,7 +121,11 @@ impl Model {
                 if name == self.facts.device_name {
                     return Task::none();
                 }
-                let result = if self.live { system::set_device_name(&name) } else { Ok(()) };
+                let result = if self.live {
+                    system::set_device_name(&name)
+                } else {
+                    Ok(())
+                };
                 match result {
                     Ok(()) => {
                         self.facts.device_name = name;
@@ -234,7 +238,11 @@ fn device_name<'a>(model: &'a Model) -> Element<'a, Message> {
         .width(20)
         .height(26)
         .center()
-        .on_press(if model.editing.is_some() { Message::ApplyName } else { Message::EditName })
+        .on_press(if model.editing.is_some() {
+            Message::ApplyName
+        } else {
+            Message::EditName
+        })
         .style(|status| {
             if status.hovered {
                 Appearance::filled(theme::hover_fill(), radius::KEY)
@@ -343,8 +351,11 @@ pub fn view(model: &Model) -> Element<'_, Message> {
                 space().width(4.2),
                 label(facts.os_version.clone(), typography::CODE.size(15.0, 22.0)).color(theme::body()),
                 space().width(4.2),
-                label(format!("· {} channel", model.channel), typography::BODY.size(15.0, 22.0))
-                    .color(theme::body()),
+                label(
+                    format!("· {} channel", model.channel),
+                    typography::BODY.size(15.0, 22.0)
+                )
+                .color(theme::body()),
             ]
             .align_y(Alignment::End),
         ],
@@ -359,7 +370,12 @@ pub fn view(model: &Model) -> Element<'_, Message> {
             75.0,
             17.0
         ),
-        fact("Memory", value(system::memory_label(facts.memory_bytes)), 75.0, 17.0),
+        fact(
+            "Memory",
+            value(system::memory_label(facts.memory_bytes)),
+            75.0,
+            17.0
+        ),
     ]
     .spacing(12);
     let second = row![
@@ -378,10 +394,16 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     ]
     .spacing(12);
 
-    let copy_label = if model.copied { "Copied" } else { "Copy system info" };
+    let copy_label = if model.copied {
+        "Copied"
+    } else {
+        "Copy system info"
+    };
     let link = |text: &'static str| {
         amity_ui::controls::button_with(
-            label(text, typography::BUTTON.weight(400)).color(theme::accent_soft()).nudge(1.2),
+            label(text, typography::BUTTON.weight(400))
+                .color(theme::accent_soft())
+                .nudge(1.2),
             ButtonKind::Secondary,
             ButtonSize::Default,
         )
@@ -411,7 +433,11 @@ pub fn view(model: &Model) -> Element<'_, Message> {
             .push(space().height(8))
             .push(label(error.clone(), typography::SMALL).color(theme::danger()));
     }
-    page = page.push(space().height(26)).push(account(model)).push(space().height(26)).push(actions);
+    page = page
+        .push(space().height(26))
+        .push(account(model))
+        .push(space().height(26))
+        .push(actions);
     // This page is set in by 8 px on both sides.
     container(page)
         .padding(Padding {

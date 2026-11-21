@@ -15,7 +15,10 @@ static GLASS_OPACITY: AtomicU8 = AtomicU8::new(surface::GLASS_OPACITY);
 static REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
 
 pub fn set_accent(accent: Accent) {
-    let index = Accent::ALL.iter().position(|candidate| *candidate == accent).unwrap_or(0);
+    let index = Accent::ALL
+        .iter()
+        .position(|candidate| *candidate == accent)
+        .unwrap_or(0);
     ACCENT.store(index as u8, Ordering::Relaxed);
 }
 
@@ -200,7 +203,10 @@ mod tests {
         assert!((i16::from(edge[0]) - 0x25).abs() <= 2 && (i16::from(edge[2]) - 0x40).abs() <= 2);
         assert_eq!(edge[3], 255);
         // Over nothing, a colour is itself.
-        assert_eq!(over(hairline(), Color::TRANSPARENT).into_rgba8(), hairline().into_rgba8());
+        assert_eq!(
+            over(hairline(), Color::TRANSPARENT).into_rgba8(),
+            hairline().into_rgba8()
+        );
     }
 
     #[test]
