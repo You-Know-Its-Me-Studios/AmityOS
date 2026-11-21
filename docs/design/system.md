@@ -182,10 +182,30 @@ beside it. The parameters are estimates **(inferred)**:
 | Token | Offset y | Blur | Colour | Use |
 |---|---|---|---|---|
 | `shadow_window` | 16 | 48 | black at 45% | application windows |
-| `shadow_overlay` | 20 | 56 | black at 50% | dialogs, popups, menus, launcher |
+| `shadow_overlay` | 20 | 56 | black at 50% | popups, menus |
 | `shadow_toast` | 12 | 32 | black at 40% | toasts, the taskbar |
+| `shadow_dialog` | 36 | 110 | black at 85% | a dialog or the launcher on its scrim |
+
+`shadow_dialog` is not an estimate: it was fitted on the backdrops of 02 and 14, where a
+panel stands on a scrim and its shadow can be told from the blurred wallpaper (a Gaussian
+of 55 px, which is a CSS blur of 110; with the shadow the fit leaves a mean error of 2.6
+levels of 255, without it 3.2 to 3.3). It is drawn by `amity_ui::shadow::cast` as a blurred
+copy of the panel's box, like a browser's box shadow; the toolkit's own shadows fall off
+differently and cannot be darker than half their colour.
 
 ### 5.2 Blur and translucency
+
+**Scrim.** Behind a dialog or the launcher the whole desktop, taskbar included, is
+blurred until it is soft glows and darkened by a veil (02, 14). Fitted on those two
+screenshots: a Gaussian blur of 48 px, and a veil of `#040310` at 54% behind the launcher
+(with the blur's colour saturation at 1.2) and of `#040412` at 60% behind the power dialog
+(saturation 1.0). The compositor blurs (one setting for both, saturation 1.1); the shell
+draws the veil.
+
+**Panels on a scrim** are nearly opaque, and what glows behind them still shows a little:
+the launcher is `#100D26` at 88%, the power dialog `#100E26` at 90%. Their borders and the
+fills of their parts are washes of the text colour over the panel, so that the glow shows
+in them too.
 
 Glass surfaces are `#0E0C22` at 74% over a blurred copy of what is behind them (sheet).
 The taskbar fill changes with the wallpaper under it (01: `#0A0B28` over dark blue,
@@ -342,8 +362,27 @@ applications get the title bar above from the compositor.
   `caption`; compact buttons (01).
 - **Popup:** radius 22, glass, border `control_border`, `shadow_overlay`; opens above
   its taskbar button with a gap of 16 (24, 25).
-- **Dialog:** radius 22, fill `surface` at 96%, border `control_border`, padding 28,
-  large buttons right-aligned in the footer; the desktop behind is dimmed (14, 15, 23).
+- **Dialog:** radius 22 to 24, nearly opaque on a scrim (5.2), border `text` at 10%,
+  `shadow_dialog`, padding 28, large buttons right-aligned in the footer (14, 15, 23).
+  The power dialog (14): 640 wide, radius 24, 150 from the top of a 900 high screen;
+  choice tiles 112 high, radius 16, 12 apart, the chosen one with a 2 px accent border
+  and an accent wash of 16%; the list of what would be lost in an amber card (fill 7.5%,
+  border 40% of `warning`).
+- **Launcher (02):** 802 wide, 96 from the top, radius 24, on a scrim.
+  - Field 56 high, radius 16, fill `text` at 5%, border `violet_mid` at 55%, always with
+    the 4 px focus halo; emblem 34; text 18 px in weight 500; a compact primary button
+    with the Return symbol.
+  - Chips 30 high, radius 8, fill `text` at 4%, border `text` at 16%, text 12 px, symbols
+    12 to 13 px in `violet_soft`, 8 apart.
+  - Section labels 13 px in weight 600, upper case, **not** spaced out (unlike Settings).
+  - Workspace cards 182 to 183 wide, 129 high, radius 14, 10 apart; symbol 28 px in the
+    colour of its kind (web `#A78BFA`, game `#60A5FA`, mobile `#67E8F9`, design
+    `#F0ABFC`); title 14 px in weight 600; details 12 px on lines of 17. Chosen: accent
+    wash of 14.5%, border `violet_mid` at 50%.
+  - Two columns of 370, 20 apart; rows 52 high, 4 apart, radius 10.5, highlighted with
+    `text` at 6%. Project tile 32, radius 8, initials 12 px in weight 600, tinted by the
+    project's kind. Shortcut tags 21 high, radius 5, fill `text` at 9%.
+  - Footer 44 high, a shade lighter than the panel, key caps 19 high.
 - **Desktop icon:** 104 x 104 cell, icon 36 to 48, label `small` in weight 500;
   selected: `selection` fill, accent border at 40%, radius 12 (01).
 

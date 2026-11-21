@@ -43,6 +43,9 @@ entry says so and is marked **owner decision**.
 | 1.14 | Wallpaper brightness | Full brightness on the bare desktop and behind popups (01, 20, 24, 25), about 60% behind windows and dialogs (07 to 23). | Followed as shown: the desktop dims while a window or dialog is open. |
 | 1.15 | Position of the page title | On 36 the title stands 4 px higher than on 07, 28 and 35: there it shares its line with the "Developer mode" switch. | Each page as its own screenshot has it. |
 | 1.16 | Slips inside 36 | The heading "VALUE" stands 42 px left of the column of values, and the crosses that remove a variable touch the card's edge. | Followed as drawn. Say so if these are slips to correct. |
+| 1.17 | Section labels | Spaced out by 0.06 em in Settings (28 to 38); not spaced out in the launcher (02). | Each as its own screenshot has it. |
+| 1.18 | Key caps | 23 high on the sheet and in the taskbar (04, 01); 19 high in the launcher's footer (02). | Each as its own screenshot has it. |
+| 1.19 | The scrim behind a panel | A veil of 54% and a more colourful blur behind the launcher (02); 60% and a plainer blur behind the power dialog (14). | The veil is each screenshot's own. The blur is the compositor's and is one for both, with the colourfulness between the two. |
 
 ## 2. Screenshots that contradict the brief
 
@@ -64,6 +67,10 @@ phase that builds the feature.
 | 2.9 | Developer mode | A switch in the header of the Developer page (36), on. | Not described. | **Owner decision:** what it turns on or off. Until then it is stored (`developer.json`), on by default, and switching it off makes the Developer page read-only. |
 | 2.10 | Calendar events | "Sprint review", "Playtest skyline" and other events in the calendar popup (25). | No calendar, and no source of events, is described. | **Owner decision:** where events come from (a local calendar file, an account, Amity Cloud). Until then the popup can show the month, world clocks and the focus timer, and no events. |
 | 2.11 | Emptying the trash by itself | The switch "Empty Trash automatically" is on in 35. | Not described. | On by default, as drawn: items are deleted for good after 30 days in the trash. Say so if a new installation should start with it off. |
+| 2.12 | "Start a workspace" | Four kinds of workspace in the launcher (02), one of them chosen. | Spaces are described, but not what a kind of workspace sets up or what starting one does. | **Owner decision:** what a kind of workspace installs and creates. Until then the cards are a choice that goes with the request to Amity. |
+| 2.13 | "Run last build" | An action of the launcher with the shortcut Ctrl R (02). | No build history is described. | Shown disabled: builds are not remembered until the task service exists. |
+| 2.14 | Typing in the launcher | The field is a request to Amity, and "Tab: Search apps and files" (02). | The launcher of the earlier phases searched applications as one typed (shell-behaviour.md 3). | As the screenshot has it: the launcher opens asking Amity, and Tab turns it to the search. Starting an application by name is therefore Super+Space, Tab, the name, Enter. Say so if typing should search at once. |
+| 2.15 | What Amity may do before it is told otherwise | Settings > Amity (07) shows "Read and edit files: Allowed", commands and packages "Ask", "Control windows and apps" on, "Remember project context" on, "Use clipboard and screen" off. | Whether a screenshot of a settings page is the product's defaults is not said. | **Owner decision:** these are permissions and privacy. Until decided, the values of the screenshot are what a new account starts with; nothing acts on them yet, because Amity is its stand-in (decision 0006). |
 
 ## 3. Needed but not in the screenshots
 
@@ -102,6 +109,12 @@ model and is open to review.
 | 3.28 | Developer: what "Manage" opens | Not designed. Installing and updating tool chains is built with the first-run setup (06), which chooses them; until then the buttons are disabled. |
 | 3.29 | Developer: when changed environment variables apply | They are written where systemd reads them and apply from the next sign-in. No hint for this is designed; none is shown. |
 | 3.30 | Amity Cloud answered by its stand-in | The account cards of Settings > Amity and Settings > About show an amber dot and "Stand-in" where the designs show "Connected", and "Amity Cloud is not available yet. A stand-in answers in its place." where they show the model and the account. "Manage account" is disabled: the stand-in has no accounts. |
+| 3.31 | Launcher: Amity's answer, and what an action reports | A card under the chips, in the accent's tint (the card Amity speaks through, 35); in the danger tint when something failed. "Working…" while a request or a clone is under way. |
+| 3.32 | Launcher: the search (02 names it: "Tab: Search apps and files") | The field with the placeholder "Search apps and files" and the button "Open"; rows like those of the recent projects: an application's icon, name and description, or a document's icon, name and folder; nine at a time, with "10–18 of 23" in `muted` under the list when there are more. No chips. Footer: "Enter Open", "Tab Ask Amity", "Esc Close". |
+| 3.33 | Launcher: cloning a repository (02 shows only the action) | The same launcher with the placeholder "Address of the repository to clone" and the button "Clone"; the footer says "Enter Clone into the projects folder". |
+| 3.34 | Launcher: no projects; a project without a known kind; the other states of the chips | "No projects yet" in place of the rows; a neutral tile; "Amity · stand-in" with an amber dot, "Amity · offline" and "Amity · signed out" with a red one; "Runs commands without asking" and "Never runs commands"; "Tools: none". |
+| 3.35 | Launcher: an action that cannot be used | Its symbol and label in `muted`, no highlight under the pointer. |
+| 3.36 | Power dialog: an error | A line in the danger colour above the buttons. |
 
 ## 4. Accessibility changes and technical limits
 
