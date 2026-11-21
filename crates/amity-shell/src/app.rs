@@ -802,7 +802,7 @@ impl Shell {
         let close = Task::batch([self.close_launcher(), self.close_power(), self.close_offline()]);
         // A design fixture brings the sheet of its reference.
         if self.sheet.is_none() {
-            self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::load()));
+            self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::stored()));
         }
         let id = window::Id::unique();
         self.sheet_surface = Some(id);
@@ -869,11 +869,15 @@ impl Shell {
         }
     }
 
-    /// Runs the command of one of the user's own shortcuts, by its place in the
-    /// settings as they are now.
-    fn run_shortcut(&mut self, index: usize) -> Task<Message> {
-        let shortcuts = amity_config::shortcuts::Shortcuts::load();
-        let Some(shortcut) = shortcuts.custom.get(index) else {
+    /// Runs the command of the user's own shortcut that has these keys in the settings
+    /// as they are now. The compositor read the settings before the keys were pressed:
+    /// a shortcut that was removed or changed since then is not there to be run.
+    fn run_shortcut(&mut self, keys: &str) -> Task<Message> {
+        let shortcuts = amity_config::shortcuts::Shortcuts::stored();
+        let found = amity_config::shortcuts::Chord::parse(keys)
+            .and_then(|chord| shortcuts.custom_with(&chord))
+            .and_then(|index| Some((index, shortcuts.custom.get(index)?)));
+        let Some((index, shortcut)) = found else {
             return Task::none();
         };
         let name = if shortcut.name.trim().is_empty() {
@@ -1830,7 +1834,7 @@ impl Shell {
                     Err(problem) => self.say_not_started("Settings", problem),
                 },
                 CompositorMessage::OpenTerminal => self.start_terminal(),
-                CompositorMessage::RunShortcut { index } => self.run_shortcut(index as usize),
+                CompositorMessage::RunShortcut { keys } => self.run_shortcut(&keys),
                 CompositorMessage::Unknown => Task::none(),
             },
             Message::Channel(channel::Event::Closed) => {

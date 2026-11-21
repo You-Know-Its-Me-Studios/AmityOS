@@ -4,9 +4,14 @@
 //!
 //! Both are read from their files when the compositor starts and again when a file
 //! changes. Nothing watches the files: they are looked at when a key is pressed, at most
-//! once a second, which is when a change first matters.
+//! ten times a second, which is when a change first matters.
+//!
+//! While Settings waits for the new keys of a shortcut it asks, in the shortcuts' file,
+//! for the shortcuts to be off for a few seconds: the keys then reach Settings, also
+//! those that are taken. The virtual terminals, the power key and the window switcher
+//! stay on.
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use amity_config::{
     shortcuts::{Action, Bound, Chord, Shortcuts},
@@ -16,8 +21,16 @@ use smithay::input::keyboard::{Keysym, ModifiersState};
 
 use crate::{input_handler::KeyAction, layout::Tiling};
 
-/// How often the settings' files are looked at.
-const LOOK: Duration = Duration::from_secs(1);
+/// How often the settings' files are looked at: shorter than the time between a press in
+/// Settings and the first key after it.
+const LOOK: Duration = Duration::from_millis(100);
+
+/// Seconds since 1970.
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
 
 /// A chord and what the compositor does on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,8 +58,9 @@ fn key_action(bound: &Bound) -> Option<KeyAction> {
         Bound::Action(Action::Maximize) => KeyAction::ToggleMaximize,
         Bound::Action(Action::Restore) => KeyAction::Restore,
         Bound::Action(Action::CloseWindow) => KeyAction::CloseWindow,
-        Bound::Action(_) => return None,
-        Bound::Custom(index) => KeyAction::Custom(u32::try_from(*index).ok()?),
+        Bound::Action(Action::SwitchLayout) => KeyAction::NextLayout,
+        // The user's own shortcuts are numbered where the bindings are put together.
+        Bound::Action(_) | Bound::Custom(_) => return None,
     })
 }
 
@@ -60,6 +74,14 @@ fn keysym(name: &str) -> Option<Keysym> {
 #[derive(Debug, Clone)]
 pub struct Bindings {
     bindings: Vec<Binding>,
+    /// The keys of the user's own shortcuts that are bound, as they are written
+    /// (`super+shift+n`): `KeyAction::Custom` names one by its place here. The shell is
+    /// told the keys, not a place in the settings' list, which may have changed by the
+    /// time it reads them.
+    custom: Vec<String>,
+    /// Until when the shortcuts are off, in seconds since 1970 (Settings is waiting for
+    /// new keys).
+    paused_until: Option<u64>,
     /// When the settings' file last changed, as far as it was seen, and when it was
     /// last looked at.
     stamp: Option<SystemTime>,
@@ -75,36 +97,51 @@ impl Default for Bindings {
 
 impl Bindings {
     pub fn of(shortcuts: &Shortcuts) -> Bindings {
+        let mut custom: Vec<String> = Vec::new();
         let bindings = shortcuts
             .bindings()
             .into_iter()
             .filter_map(|(chord, bound)| {
-                let Chord {
-                    logo,
-                    ctrl,
-                    alt,
-                    shift,
-                    key,
-                } = chord;
-                // A key alone is typing, not a shortcut of the system.
-                if !(logo || ctrl || alt) {
+                // A key alone, or with Shift, is typing, not a shortcut of the system.
+                if !(chord.logo || chord.ctrl || chord.alt) {
                     return None;
                 }
+                let key = keysym(&chord.key)?;
+                let action = match bound {
+                    Bound::Custom(_) => {
+                        custom.push(chord.to_string());
+                        KeyAction::Custom(u32::try_from(custom.len() - 1).ok()?)
+                    }
+                    Bound::Action(_) => key_action(&bound)?,
+                };
                 Some(Binding {
-                    logo,
-                    ctrl,
-                    alt,
-                    shift,
-                    key: keysym(&key)?,
-                    action: key_action(&bound)?,
+                    logo: chord.logo,
+                    ctrl: chord.ctrl,
+                    alt: chord.alt,
+                    shift: chord.shift,
+                    key,
+                    action,
                 })
             })
             .collect();
         Bindings {
             bindings,
+            custom,
+            // Only a pause that the settings would believe now: not one far ahead.
+            paused_until: shortcuts.paused_until.filter(|_| shortcuts.paused(now())),
             stamp: None,
             looked: None,
         }
+    }
+
+    /// The keys of the user's own shortcut that `KeyAction::Custom` names, as written.
+    pub fn custom_keys(&self, place: u32) -> Option<&str> {
+        self.custom.get(place as usize).map(String::as_str)
+    }
+
+    /// Whether the shortcuts are off at `time` (seconds since 1970).
+    fn paused(&self, time: u64) -> bool {
+        self.paused_until.is_some_and(|until| time < until)
     }
 
     /// The shortcuts as they are stored.
@@ -113,7 +150,7 @@ impl Bindings {
         Bindings {
             stamp,
             looked: Some(Instant::now()),
-            ..Bindings::of(&Shortcuts::load())
+            ..Bindings::of(&Shortcuts::stored())
         }
     }
 
@@ -138,6 +175,9 @@ impl Bindings {
     /// (`/` is Shift+7 on a German keyboard) is matched by what was typed: there Shift
     /// is part of reaching the key, not of the shortcut.
     pub fn action(&self, modifiers: &ModifiersState, raw: Keysym, typed: Keysym) -> Option<KeyAction> {
+        if self.paused(now()) {
+            return None;
+        }
         let raw = lower(raw);
         let held = |binding: &Binding| {
             binding.logo == modifiers.logo && binding.ctrl == modifiers.ctrl && binding.alt == modifiers.alt
@@ -174,9 +214,18 @@ pub struct KeyboardSettings {
 }
 
 impl KeyboardSettings {
+    /// The settings that were applied last (for the test interface).
+    pub fn applied(&self) -> Option<&Keyboard> {
+        self.applied.as_ref()
+    }
+
     /// The settings to apply now, if they are not the ones that were applied: at the
-    /// start, and after their file changed. Looks at the file at most once a second.
-    pub fn changed(&mut self) -> Option<Keyboard> {
+    /// start, and after their file changed. Looks at the file at most ten times a second.
+    ///
+    /// With them, whether the layouts are other ones than were applied: only then is the
+    /// keyboard given a new keymap, which puts it back on its first layout. A change of
+    /// the repeat alone leaves the layout the user switched to.
+    pub fn changed(&mut self) -> Option<(Keyboard, bool)> {
         if self.looked.is_some_and(|looked| looked.elapsed() < LOOK) {
             return None;
         }
@@ -186,12 +235,21 @@ impl KeyboardSettings {
             return None;
         }
         self.stamp = stamp;
-        let stored = Keyboard::load();
+        self.take(Keyboard::load())
+    }
+
+    /// Takes settings as the ones that are applied from now on. `None` when they are
+    /// the ones that were.
+    fn take(&mut self, stored: Keyboard) -> Option<(Keyboard, bool)> {
         if self.applied.as_ref() == Some(&stored) {
             return None;
         }
+        let other_layouts = self
+            .applied
+            .as_ref()
+            .is_none_or(|applied| applied.xkb_layouts() != stored.xkb_layouts());
         self.applied = Some(stored.clone());
-        Some(stored)
+        Some((stored, other_layouts))
     }
 
     /// The settings as they are stored now, marked as applied: for the start, before
@@ -252,9 +310,13 @@ mod tests {
             press(&bindings, logo, Keysym::Left),
             Some(KeyAction::Snap(Tiling::Left))
         );
-        // Other modifiers held: not the shortcut.
+        // Other modifiers held: another shortcut, or none.
         assert_eq!(
             press(&bindings, modifiers(true, false, false, true), Keysym::space),
+            Some(KeyAction::NextLayout)
+        );
+        assert_eq!(
+            press(&bindings, modifiers(true, true, false, false), Keysym::space),
             None
         );
         assert_eq!(
@@ -332,6 +394,79 @@ mod tests {
         assert_eq!(
             press(&bindings, modifiers(false, false, false, false), Keysym::F9),
             None
+        );
+        // The shell is told the keys of the user's shortcut, as the settings write them.
+        assert_eq!(bindings.custom_keys(0), Some("super+shift+n"));
+        assert_eq!(bindings.custom_keys(1), None);
+
+        // A shortcut of the user's that comes after one that binds nothing is still
+        // named by its own keys.
+        let mut shortcuts = Shortcuts::default();
+        for (command, keys) in [
+            ("", "super+shift+a"),
+            ("first", "F9"),
+            ("second", "super+shift+b"),
+        ] {
+            shortcuts.custom.push(amity_config::shortcuts::CustomShortcut {
+                name: command.into(),
+                command: command.into(),
+                keys: Chord::parse(keys),
+            });
+        }
+        let bindings = Bindings::of(&shortcuts);
+        let pressed = bindings.action(&modifiers(true, false, false, true), Keysym::b, Keysym::B);
+        assert_eq!(pressed, Some(KeyAction::Custom(0)));
+        assert_eq!(bindings.custom_keys(0), Some("super+shift+b"));
+        assert_eq!(
+            bindings.action(&modifiers(true, false, false, true), Keysym::a, Keysym::A),
+            None
+        );
+    }
+
+    #[test]
+    fn a_change_of_the_repeat_alone_keeps_the_layout() {
+        let mut settings = KeyboardSettings::default();
+        // The first time everything is applied.
+        let german = Keyboard {
+            layout: "de".into(),
+            ..Keyboard::default()
+        };
+        assert_eq!(settings.take(german.clone()), Some((german.clone(), true)));
+        assert_eq!(settings.take(german.clone()), None);
+        // Another repeat is applied without a new keymap, which would put the keyboard
+        // back on its first layout.
+        let faster = Keyboard {
+            repeat_rate: 40,
+            ..german
+        };
+        assert_eq!(settings.take(faster.clone()), Some((faster.clone(), false)));
+        // Another layout is one.
+        let french = Keyboard {
+            layout: "fr".into(),
+            ..faster
+        };
+        assert_eq!(settings.take(french.clone()), Some((french, true)));
+    }
+
+    #[test]
+    fn the_shortcuts_are_off_while_settings_waits_for_keys() {
+        let logo = modifiers(true, false, false, false);
+        let mut shortcuts = Shortcuts::default();
+        shortcuts.pause(now(), 20);
+        let paused = Bindings::of(&shortcuts);
+        assert_eq!(press(&paused, logo, Keysym::space), None);
+        // The pause ends by itself: the same bindings, asked later.
+        assert!(paused.paused(now()) && !paused.paused(now() + 21));
+        // A pause that is over, or far ahead, is none.
+        shortcuts.paused_until = Some(now().saturating_sub(1));
+        assert_eq!(
+            press(&Bindings::of(&shortcuts), logo, Keysym::space),
+            Some(KeyAction::ToggleLauncher)
+        );
+        shortcuts.paused_until = Some(now() + 3_600);
+        assert_eq!(
+            press(&Bindings::of(&shortcuts), logo, Keysym::space),
+            Some(KeyAction::ToggleLauncher)
         );
     }
 

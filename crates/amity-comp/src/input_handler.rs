@@ -120,7 +120,19 @@ impl<BackendData: Backend> AmityState<BackendData> {
             }
             KeyAction::OpenSettings => self.shell_send(&CompositorMessage::OpenSettings),
             KeyAction::OpenTerminal => self.shell_send(&CompositorMessage::OpenTerminal),
-            KeyAction::Custom(index) => self.shell_send(&CompositorMessage::RunShortcut { index }),
+            // The shell is told the keys: it finds the shortcut that has them in the
+            // settings as they are when it reads them.
+            KeyAction::Custom(place) => {
+                if let Some(keys) = self.bindings.custom_keys(place).map(str::to_owned) {
+                    self.shell_send(&CompositorMessage::RunShortcut { keys });
+                }
+            }
+            // With one layout this changes nothing.
+            KeyAction::NextLayout => {
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.with_xkb_state(self, |mut context| context.cycle_next_layout());
+                }
+            }
         }
     }
 
@@ -172,7 +184,7 @@ impl<BackendData: Backend> AmityState<BackendData> {
     /// not the ones in use: the layout, how fast a held key repeats, and after how long.
     /// A layout that xkb does not have leaves the keyboard as it is.
     pub(crate) fn apply_keyboard_settings(&mut self) {
-        let Some(settings) = self.keyboard_settings.changed() else {
+        let Some((settings, other_layouts)) = self.keyboard_settings.changed() else {
             return;
         };
         let Some(keyboard) = self.seat.get_keyboard() else {
@@ -180,10 +192,15 @@ impl<BackendData: Backend> AmityState<BackendData> {
         };
         let (rate, delay) = settings.repeat();
         keyboard.change_repeat_info(rate as i32, delay as i32);
-        let (layout, variant) = settings.layout();
+        // A new keymap puts the keyboard back on its first layout: only for other
+        // layouts, not when the repeat alone changed.
+        if !other_layouts {
+            return;
+        }
+        let (layout, variant) = settings.xkb_layouts();
         let config = smithay::input::keyboard::XkbConfig {
-            layout,
-            variant: variant.unwrap_or(""),
+            layout: &layout,
+            variant: &variant,
             ..Default::default()
         };
         if let Err(error) = keyboard.set_xkb_config(self, config) {
@@ -1241,6 +1258,8 @@ pub enum KeyAction {
     OpenTerminal,
     /// Run one of the user's own shortcuts, by its place in the settings.
     Custom(u32),
+    /// Switch to the keyboard's next layout.
+    NextLayout,
     /// Consume the key and do nothing.
     None,
 }
@@ -1380,7 +1399,9 @@ mod tests {
         // Chords reserved for workspaces on the shortcut sheet are not window shortcuts.
         assert_eq!(shortcut(logo_ctrl, Keysym::Left), None);
         assert_eq!(shortcut(logo_shift, Keysym::Left), None);
-        assert_eq!(shortcut(logo_shift, Keysym::space), None);
+        assert_eq!(shortcut(logo_ctrl, Keysym::space), None);
+        // Super+Shift+Space is the keyboard's: it switches the layout.
+        assert_eq!(shortcut(logo_shift, Keysym::space), Some(KeyAction::NextLayout));
     }
 
     #[test]
@@ -1400,6 +1421,7 @@ mod tests {
             KeyAction::OpenSettings,
             KeyAction::OpenTerminal,
             KeyAction::Custom(0),
+            KeyAction::NextLayout,
             KeyAction::Switcher { reverse: false },
             KeyAction::SwitcherCancel,
             KeyAction::VtSwitch(2),

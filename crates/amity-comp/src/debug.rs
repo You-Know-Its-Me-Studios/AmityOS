@@ -85,9 +85,20 @@ struct DebugState {
     keyboard_focus: String,
     outputs: Vec<DebugOutput>,
     switcher: Option<SwitcherState>,
+    /// The keyboard as the settings were last applied to it.
+    keyboard: Option<DebugKeyboard>,
     shell_running: bool,
     wayland_display: Option<String>,
     x11_display: Option<u32>,
+}
+
+/// The keyboard's settings as the compositor applied them: the xkb layouts in their
+/// order, the repeats per second and the delay before the first, in milliseconds.
+#[derive(Serialize)]
+struct DebugKeyboard {
+    layouts: String,
+    repeat_rate: u32,
+    repeat_delay: u32,
 }
 
 /// True when the surface has a buffer attached.
@@ -348,6 +359,14 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             keyboard_focus,
             outputs,
             switcher: self.wm.switcher().cloned(),
+            keyboard: self.keyboard_settings.applied().map(|keyboard| {
+                let (repeat_rate, repeat_delay) = keyboard.repeat();
+                DebugKeyboard {
+                    layouts: keyboard.xkb_layouts().0,
+                    repeat_rate,
+                    repeat_delay,
+                }
+            }),
             shell_running: self.shell.is_running(),
             wayland_display: self.socket_name.clone(),
             #[cfg(feature = "xwayland")]

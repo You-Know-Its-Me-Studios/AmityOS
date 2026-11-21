@@ -21,7 +21,9 @@ use smithay::{
 use crate::state::{AmityState, Backend};
 
 /// Linux key codes (`linux/input-event-codes.h`) by the names used in requests.
-const KEYS: [(&str, u32); 47] = [
+const KEYS: [(&str, u32); 48] = [
+    // The Enter key of the number pad.
+    ("KP_Enter", 96),
     ("Escape", 1),
     ("minus", 12),
     ("equal", 13),

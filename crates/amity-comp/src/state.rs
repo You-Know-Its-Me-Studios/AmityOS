@@ -723,10 +723,10 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
         let mut keyboard_settings = crate::shortcuts::KeyboardSettings::default();
         let keyboard = keyboard_settings.initial();
         let (rate, delay) = keyboard.repeat();
-        let (layout, variant) = keyboard.layout();
+        let (layout, variant) = keyboard.xkb_layouts();
         let wanted = XkbConfig {
-            layout,
-            variant: variant.unwrap_or(""),
+            layout: &layout,
+            variant: &variant,
             ..XkbConfig::default()
         };
         if seat.add_keyboard(wanted, delay as i32, rate as i32).is_err() {

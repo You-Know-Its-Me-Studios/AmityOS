@@ -104,10 +104,12 @@ pub enum CompositorMessage {
     OpenSettings,
     /// The shortcut for a terminal was pressed: start one.
     OpenTerminal,
-    /// One of the user's own shortcuts was pressed: run its command. `index` is its
-    /// place among the custom shortcuts of the settings.
+    /// One of the user's own shortcuts was pressed: run its command. `keys` are the keys
+    /// as the settings write them (`super+shift+n`): the shell finds the shortcut that
+    /// has them in the settings as they are when it reads them, not by a place in a list
+    /// that may have changed since.
     RunShortcut {
-        index: u32,
+        keys: String,
     },
     #[serde(other)]
     Unknown,
