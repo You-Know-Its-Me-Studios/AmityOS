@@ -3,7 +3,10 @@
 //! - [`usage`]: how much space is used and by what, and what can be cleaned up
 //!   (Settings > Storage).
 //! - [`trash`]: the freedesktop.org trash of the home directory.
+//! - [`projects`]: the user's projects and when they were last used (the launcher).
 
+pub mod projects;
+pub mod search;
 pub mod trash;
 pub mod usage;
 

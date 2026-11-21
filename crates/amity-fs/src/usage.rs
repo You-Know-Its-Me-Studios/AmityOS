@@ -148,6 +148,22 @@ fn cache_kind(path: &Path) -> Option<CacheKind> {
     }
 }
 
+/// Whether a directory is a build cache by its name and what is next to it.
+pub fn is_build_cache(path: &Path) -> bool {
+    cache_kind(path).is_some()
+}
+
+/// The newest change or reading found in a project while looking at no more than
+/// `budget` of its entries, build caches aside, and whether that was all of the project.
+/// For putting projects in order, where a part of the answer is better than none; what
+/// may be deleted is decided by [`idle_days`], which takes an unfinished look as "used
+/// today".
+pub fn newest_use(project: &Path, mut budget: usize) -> (Option<SystemTime>, bool) {
+    let mut newest = None;
+    let all = last_use(project, 0, &mut budget, &mut newest);
+    (newest, all)
+}
+
 /// Whether `path` is a build cache that a scan of `home` could have found: below
 /// visible folders of `home` only, reached without a link, and still what its name says.
 fn is_build_cache_of(path: &Path, home: &Path) -> bool {
