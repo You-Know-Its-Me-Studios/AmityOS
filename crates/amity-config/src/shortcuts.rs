@@ -24,6 +24,25 @@ pub struct Chord {
 }
 
 impl Chord {
+    /// What the compositor always does on these keys, whatever the settings say: such
+    /// keys cannot be given to a shortcut, which would never get them. The window
+    /// switcher has Alt+Tab with and without Shift; Ctrl+Alt with a function key goes to
+    /// a text console.
+    pub fn fixed(&self) -> Option<&'static str> {
+        let function_key = self
+            .key
+            .strip_prefix('F')
+            .and_then(|number| number.parse::<u8>().ok())
+            .is_some_and(|number| (1..=12).contains(&number));
+        if self.alt && !self.ctrl && !self.logo && self.key == "Tab" {
+            Some("Switch windows")
+        } else if self.ctrl && self.alt && function_key {
+            Some("Text consoles")
+        } else {
+            None
+        }
+    }
+
     /// `super+shift+s`, `ctrl+q`, `F2`. The modifiers in any order and case; the key last.
     pub fn parse(text: &str) -> Option<Chord> {
         let mut chord = Chord {
@@ -211,10 +230,11 @@ pub enum Action {
     NewWorkspace,
     OpenTerminal,
     PowerDialog,
+    SwitchLayout,
 }
 
 impl Action {
-    pub const ALL: [Action; 23] = [
+    pub const ALL: [Action; 24] = [
         Action::LockScreen,
         Action::ControlCenter,
         Action::Screenshot,
@@ -238,7 +258,36 @@ impl Action {
         Action::NewWorkspace,
         Action::OpenTerminal,
         Action::PowerDialog,
+        Action::SwitchLayout,
     ];
+
+    /// The shortcuts Settings lists first, in the order of screenshot 33. The others that
+    /// can be changed follow in the order of [`Action::ALL`].
+    pub const SETTINGS_FIRST: [Action; 5] = [
+        Action::AskAmity,
+        Action::Overview,
+        Action::SnapLayouts,
+        Action::Screenshot,
+        Action::OpenTerminal,
+    ];
+
+    /// The shortcuts that can be changed, as Settings lists them.
+    pub fn in_settings() -> Vec<Action> {
+        let rest = Action::ALL
+            .into_iter()
+            .filter(|action| action.can_be_changed() && !Action::SETTINGS_FIRST.contains(action));
+        Action::SETTINGS_FIRST.into_iter().chain(rest).collect()
+    }
+
+    /// The words for it in Settings, where they are not those of the shortcut sheet
+    /// (screenshot 33 against 27).
+    pub fn settings_label(self) -> &'static str {
+        match self {
+            Action::AskAmity => "Open Amity",
+            Action::Overview => "Workspace overview",
+            other => other.label(),
+        }
+    }
 
     /// The words for it on the shortcut sheet and in Settings.
     pub fn label(self) -> &'static str {
@@ -266,6 +315,7 @@ impl Action {
             Action::NewWorkspace => "New workspace",
             Action::OpenTerminal => "Open Terminal",
             Action::PowerDialog => "Shut down or restart",
+            Action::SwitchLayout => "Switch keyboard layout",
         }
     }
 
@@ -295,6 +345,7 @@ impl Action {
             Action::NewWorkspace => "super+n",
             Action::OpenTerminal => "ctrl+alt+t",
             Action::PowerDialog => "ctrl+alt+Delete",
+            Action::SwitchLayout => "super+shift+space",
         }
     }
 
@@ -314,6 +365,7 @@ impl Action {
                 | Action::CloseWindow
                 | Action::OpenTerminal
                 | Action::PowerDialog
+                | Action::SwitchLayout
         )
     }
 
@@ -355,6 +407,11 @@ pub struct Shortcuts {
     pub keys: BTreeMap<Action, Chord>,
     /// Shortcuts the user added.
     pub custom: Vec<CustomShortcut>,
+    /// While Settings waits for the new keys of a shortcut, the system's shortcuts are
+    /// off, so that keys that are taken reach Settings and can be refused there. Until
+    /// this time, in seconds since 1970; never longer than [`Shortcuts::LONGEST_PAUSE`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused_until: Option<u64>,
 }
 
 impl Settings for Shortcuts {
@@ -393,21 +450,76 @@ impl Shortcuts {
         bindings
     }
 
-    /// What has these keys, other than `except`: for refusing keys that are taken.
-    pub fn holder(&self, chord: &Chord, except: &Bound) -> Option<String> {
+    /// What has these keys, other than `except`: for refusing keys that are taken. A
+    /// shortcut whose screen is not built has its keys all the same.
+    pub fn holder(&self, chord: &Chord, except: &Bound) -> Option<Bound> {
         let action = Action::ALL
             .into_iter()
-            .filter(|action| Bound::Action(*action) != *except)
-            .find(|action| self.chord(*action) == *chord)
-            .map(|action| action.label().to_owned());
+            .map(Bound::Action)
+            .filter(|bound| bound != except)
+            .find(|bound| matches!(bound, Bound::Action(action) if self.chord(*action) == *chord));
         action.or_else(|| {
             self.custom
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| Bound::Custom(*index) != *except)
                 .find(|(_, shortcut)| shortcut.keys.as_ref() == Some(chord))
-                .map(|(_, shortcut)| shortcut.name.clone())
+                .map(|(index, _)| Bound::Custom(index))
         })
+    }
+
+    /// The longest the shortcuts can be off, in seconds: what a file says beyond that is
+    /// not believed, so that a Settings that stopped cannot leave them off.
+    pub const LONGEST_PAUSE: u64 = 30;
+
+    /// Turns the system's shortcuts off for `seconds` from `now` (seconds since 1970).
+    pub fn pause(&mut self, now: u64, seconds: u64) {
+        self.paused_until = Some(now.saturating_add(seconds.min(Self::LONGEST_PAUSE)));
+    }
+
+    /// Whether the system's shortcuts are off at `now` (seconds since 1970).
+    pub fn paused(&self, now: u64) -> bool {
+        self.paused_until
+            .is_some_and(|until| now < until && until <= now.saturating_add(Self::LONGEST_PAUSE))
+    }
+
+    /// The most shortcuts of the user's own that are used, and the longest name and
+    /// command, in characters. Settings adds no more and takes no longer ones; what a
+    /// file has beyond that is left out when it is read ([`Shortcuts::within_limits`]).
+    pub const CUSTOM_LIMIT: usize = 24;
+    pub const NAME_LIMIT: usize = 40;
+    pub const COMMAND_LIMIT: usize = 300;
+
+    /// The shortcuts without what is beyond the limits: a file is the user's and can
+    /// say anything.
+    pub fn within_limits(mut self) -> Shortcuts {
+        self.custom.truncate(Self::CUSTOM_LIMIT);
+        for shortcut in &mut self.custom {
+            if shortcut.name.chars().count() > Self::NAME_LIMIT {
+                shortcut.name = shortcut.name.chars().take(Self::NAME_LIMIT).collect();
+            }
+            if shortcut.command.chars().count() > Self::COMMAND_LIMIT {
+                shortcut.command = shortcut.command.chars().take(Self::COMMAND_LIMIT).collect();
+            }
+        }
+        self
+    }
+
+    /// The stored shortcuts as their users take them: within the limits.
+    pub fn stored() -> Shortcuts {
+        Shortcuts::load().within_limits()
+    }
+
+    /// The custom shortcut that has these keys now, by its place: the one the compositor
+    /// would act on, with a command, and not behind a shortcut of the system.
+    pub fn custom_with(&self, chord: &Chord) -> Option<usize> {
+        self.bindings()
+            .into_iter()
+            .find(|(taken, _)| taken == chord)
+            .and_then(|(_, bound)| match bound {
+                Bound::Custom(index) => Some(index),
+                Bound::Action(_) => None,
+            })
     }
 
     /// Gives an action other keys. Its own keys again are forgotten, not stored.
@@ -629,6 +741,18 @@ mod tests {
             }
             seen.push((keys, action));
         }
+        // What Settings lists: everything that can be changed, once, the five of its
+        // screenshot first and under its words there.
+        let listed = Action::in_settings();
+        assert_eq!(listed[..5], Action::SETTINGS_FIRST);
+        let changeable = Action::ALL
+            .iter()
+            .filter(|action| action.can_be_changed())
+            .count();
+        assert_eq!(listed.len(), changeable);
+        assert!(!listed.contains(&Action::SwitchWindows));
+        assert_eq!(listed[0].settings_label(), "Open Amity");
+        assert_eq!(Action::Screenshot.settings_label(), "Screenshot");
         // What the system does not do yet has no keys in use.
         let bound: Vec<Bound> = shortcuts.bindings().into_iter().map(|(_, bound)| bound).collect();
         assert!(bound.contains(&Bound::Action(Action::AskAmity)));
@@ -677,7 +801,7 @@ mod tests {
         // Who has keys, for refusing them to another.
         assert_eq!(
             shortcuts.holder(&chord("super+g"), &Bound::Action(Action::Settings)),
-            Some("Ask Amity".into())
+            Some(Bound::Action(Action::AskAmity))
         );
         assert_eq!(
             shortcuts.holder(&chord("super+g"), &Bound::Action(Action::AskAmity)),
@@ -685,12 +809,12 @@ mod tests {
         );
         assert_eq!(
             shortcuts.holder(&chord("super+shift+n"), &Bound::Custom(3)),
-            Some("Notes".into())
+            Some(Bound::Custom(0))
         );
         // Keys of something that does not exist yet are taken all the same.
         assert_eq!(
             shortcuts.holder(&chord("super+l"), &Bound::Custom(0)),
-            Some("Lock screen".into())
+            Some(Bound::Action(Action::LockScreen))
         );
 
         // Through the file and back; its own keys again are not stored.
@@ -703,8 +827,69 @@ mod tests {
         let forced: Shortcuts =
             serde_json::from_str(r#"{ "keys": { "switch_windows": "super+w" } }"#).unwrap();
         assert_eq!(forced.chord(Action::SwitchWindows), chord("alt+Tab"));
+        // The pause Settings asks for while it waits for keys: stored, bounded, and over
+        // by itself.
+        let mut paused = Shortcuts::default();
+        assert!(!paused.paused(1_000));
+        paused.pause(1_000, 20);
+        assert!(paused.paused(1_000) && paused.paused(1_019) && !paused.paused(1_020));
+        paused.pause(1_000, 3_600);
+        assert!(!paused.paused(1_000 + Shortcuts::LONGEST_PAUSE));
+        let far: Shortcuts = serde_json::from_str(r#"{ "paused_until": 99999999999 }"#).unwrap();
+        assert!(!far.paused(1_000), "a pause far in the future is not believed");
+        assert!(serde_json::to_string(&paused).unwrap().contains("paused_until"));
+        assert!(!serde_json::to_string(&Shortcuts::default())
+            .unwrap()
+            .contains("paused_until"));
         // A file with keys that are none is not taken for the defaults silently.
         assert!(serde_json::from_str::<Shortcuts>(r#"{ "keys": { "ask_amity": "hyper+x" } }"#).is_err());
+    }
+
+    #[test]
+    fn keys_the_compositor_keeps_and_what_a_file_may_hold() {
+        // The window switcher and the text consoles have their keys whatever is stored.
+        assert_eq!(chord("alt+Tab").fixed(), Some("Switch windows"));
+        assert_eq!(chord("alt+shift+Tab").fixed(), Some("Switch windows"));
+        assert_eq!(chord("ctrl+alt+F5").fixed(), Some("Text consoles"));
+        assert_eq!(chord("ctrl+alt+shift+F12").fixed(), Some("Text consoles"));
+        assert_eq!(chord("super+Tab").fixed(), None);
+        assert_eq!(chord("ctrl+alt+Tab").fixed(), None);
+        assert_eq!(chord("ctrl+F5").fixed(), None);
+        assert_eq!(chord("super+alt+F5").fixed(), None);
+        assert_eq!(chord("ctrl+alt+t").fixed(), None);
+
+        // A file can say anything: what is beyond the limits is left out.
+        let mut shortcuts = Shortcuts::default();
+        for number in 0..Shortcuts::CUSTOM_LIMIT + 10 {
+            shortcuts.custom.push(CustomShortcut {
+                name: format!("{number} {}", "n".repeat(500)),
+                command: "c".repeat(5000),
+                keys: None,
+            });
+        }
+        let kept = shortcuts.within_limits();
+        assert_eq!(kept.custom.len(), Shortcuts::CUSTOM_LIMIT);
+        assert_eq!(kept.custom[3].name.chars().count(), Shortcuts::NAME_LIMIT);
+        assert!(kept.custom[3].name.starts_with("3 "));
+        assert_eq!(kept.custom[3].command.len(), Shortcuts::COMMAND_LIMIT);
+
+        // The shortcut that runs on keys is found by the keys, not by a place in the
+        // list that may have changed since they were pressed.
+        let mut shortcuts = Shortcuts::default();
+        let custom = |name: &str, command: &str, keys: &str| CustomShortcut {
+            name: name.into(),
+            command: command.into(),
+            keys: Chord::parse(keys),
+        };
+        shortcuts.custom = vec![
+            custom("No command", "", "super+shift+n"),
+            custom("Notes", "notes", "super+shift+n"),
+            custom("Behind the launcher", "x", "super+space"),
+            custom("Second with the keys", "y", "super+shift+n"),
+        ];
+        assert_eq!(shortcuts.custom_with(&chord("super+shift+n")), Some(1));
+        assert_eq!(shortcuts.custom_with(&chord("super+space")), None);
+        assert_eq!(shortcuts.custom_with(&chord("super+shift+q")), None);
     }
 
     #[test]

@@ -56,6 +56,14 @@ pub trait Settings: Serialize + DeserializeOwned + Default {
         read_from(&Self::path())
     }
 
+    /// The stored settings for a component that is going to write them. A file that is
+    /// there but cannot be read is not taken for the defaults and then written over: it
+    /// is moved aside first (`NAME.json.bad`, in place of an older one), and where it is
+    /// now is returned with the defaults.
+    fn load_for_writing() -> (Self, Option<PathBuf>) {
+        load_for_writing_from(&Self::path())
+    }
+
     /// Stores the settings, replacing the file in one step.
     fn save(&self) -> io::Result<()> {
         save_to(&Self::path(), self)
@@ -90,6 +98,23 @@ pub fn read_from<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+/// See [`Settings::load_for_writing`].
+pub fn load_for_writing_from<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<PathBuf>) {
+    match read_from(path) {
+        Ok(stored) => (stored.unwrap_or_default(), None),
+        Err(error) => {
+            let aside = path.with_extension("json.bad");
+            eprintln!(
+                "amity-config: {} is not valid ({error}); kept as {}",
+                path.display(),
+                aside.display()
+            );
+            let moved = fs::rename(path, &aside).is_ok();
+            (T::default(), moved.then_some(aside))
+        }
     }
 }
 
@@ -311,19 +336,16 @@ pub struct Keyboard {
     pub repeat_rate: u32,
     /// How long a key is held before it repeats, in milliseconds.
     pub repeat_delay: u32,
-    /// "Talk to Amity": hold a key and speak. Stored; nothing listens yet.
-    pub talk_to_amity: bool,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
-        // The sliders stand about where screenshot 33 has them: 70 % and 35 %.
+        // The sliders stand where screenshot 33 has them: at 70 % and 35 %.
         Keyboard {
-            layout: "us".to_owned(),
+            layout: Self::COMMON_LAYOUT.to_owned(),
             variant: None,
             repeat_rate: 30,
             repeat_delay: 375,
-            talk_to_amity: false,
         }
     }
 }
@@ -334,9 +356,51 @@ impl Settings for Keyboard {
 
 impl Keyboard {
     /// The slowest and the fastest repeat the slider offers, per second.
-    pub const RATE: (u32, u32) = (5, 40);
+    pub const RATE: (u32, u32) = (2, 42);
     /// The shortest and the longest delay the slider offers, in milliseconds.
-    pub const DELAY: (u32, u32) = (150, 800);
+    pub const DELAY: (u32, u32) = (200, 700);
+    /// The layout that is always there to switch to: commands and code are written
+    /// for it.
+    pub const COMMON_LAYOUT: &'static str = "us";
+
+    /// Where the slider of the repeat rate stands, from 0 to 1.
+    pub fn rate_fraction(&self) -> f32 {
+        let (rate, _) = self.repeat();
+        (rate - Self::RATE.0) as f32 / (Self::RATE.1 - Self::RATE.0) as f32
+    }
+
+    /// Where the slider of the delay stands, from 0 to 1.
+    pub fn delay_fraction(&self) -> f32 {
+        let (_, delay) = self.repeat();
+        (delay - Self::DELAY.0) as f32 / (Self::DELAY.1 - Self::DELAY.0) as f32
+    }
+
+    pub fn set_rate_fraction(&mut self, fraction: f32) {
+        let span = (Self::RATE.1 - Self::RATE.0) as f32;
+        self.repeat_rate = Self::RATE.0 + (fraction.clamp(0.0, 1.0) * span).round() as u32;
+    }
+
+    /// In steps of 5 ms: finer than anyone feels.
+    pub fn set_delay_fraction(&mut self, fraction: f32) {
+        let span = (Self::DELAY.1 - Self::DELAY.0) as f32;
+        let steps = (fraction.clamp(0.0, 1.0) * span / 5.0).round() as u32;
+        self.repeat_delay = Self::DELAY.0 + steps * 5;
+    }
+
+    /// The layouts and their variants as xkb takes them: the chosen layout, and the
+    /// common one after it where that is another, so that "Switch keyboard layout" has
+    /// something to switch to: `("de,us", ",")`.
+    pub fn xkb_layouts(&self) -> (String, String) {
+        let (layout, variant) = self.layout();
+        if layout == Self::COMMON_LAYOUT && variant.is_none() {
+            (layout.to_owned(), String::new())
+        } else {
+            (
+                format!("{layout},{}", Self::COMMON_LAYOUT),
+                format!("{},", variant.unwrap_or("")),
+            )
+        }
+    }
 
     /// The rate and the delay as they are applied: within what the sliders offer,
     /// whatever a file says.
@@ -413,6 +477,51 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_is_applied_within_what_the_sliders_offer() {
+        // The defaults stand where screenshot 33 has its sliders.
+        let keyboard = Keyboard::default();
+        assert!((keyboard.rate_fraction() - 0.70).abs() < 0.001);
+        assert!((keyboard.delay_fraction() - 0.35).abs() < 0.001);
+        assert_eq!(keyboard.xkb_layouts(), ("us".to_owned(), String::new()));
+
+        let mut changed = keyboard.clone();
+        changed.set_rate_fraction(0.0);
+        changed.set_delay_fraction(1.0);
+        assert_eq!(changed.repeat(), (Keyboard::RATE.0, Keyboard::DELAY.1));
+        changed.set_rate_fraction(7.0);
+        changed.set_delay_fraction(-1.0);
+        assert_eq!(changed.repeat(), (Keyboard::RATE.1, Keyboard::DELAY.0));
+        changed.set_delay_fraction(0.501);
+        assert_eq!(changed.repeat_delay % 5, 0);
+
+        // What a file says beyond that is not applied.
+        let wild: Keyboard = serde_json::from_str(r#"{ "repeat_rate": 5000, "repeat_delay": 0 }"#).unwrap();
+        assert_eq!(wild.repeat(), (Keyboard::RATE.1, Keyboard::DELAY.0));
+
+        // Another layout keeps the common one to switch to; a name xkb could not be
+        // given is not passed on.
+        let german = Keyboard {
+            layout: "de".into(),
+            variant: Some("nodeadkeys".into()),
+            ..Keyboard::default()
+        };
+        assert_eq!(
+            german.xkb_layouts(),
+            ("de,us".to_owned(), "nodeadkeys,".to_owned())
+        );
+        let dvorak = Keyboard {
+            variant: Some("dvorak".into()),
+            ..Keyboard::default()
+        };
+        assert_eq!(dvorak.xkb_layouts(), ("us,us".to_owned(), "dvorak,".to_owned()));
+        let odd = Keyboard {
+            layout: "de,us(x) -option".into(),
+            ..Keyboard::default()
+        };
+        assert_eq!(odd.layout(), ("us", None));
+    }
+
+    #[test]
     fn settings_round_trip_through_a_file() {
         let path = scratch("round").join("appearance.json");
         let stored = Appearance {
@@ -454,6 +563,38 @@ mod tests {
         let partial = load_from::<Appearance>(&dir.join("partial.json"));
         assert_eq!(partial.accent, "blue");
         assert_eq!(partial.show_prompt, Appearance::default().show_prompt);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_kept_aside_before_it_is_written_over() {
+        use crate::shortcuts::Shortcuts;
+        let dir = scratch("aside");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shortcuts.json");
+        // No file, and a good one: nothing is moved.
+        let (none, aside) = load_for_writing_from::<Shortcuts>(&path);
+        assert_eq!((none, aside), (Shortcuts::default(), None));
+        fs::write(&path, br#"{ "keys": { "ask_amity": "super+g" } }"#).unwrap();
+        let (good, aside) = load_for_writing_from::<Shortcuts>(&path);
+        assert_eq!(good.keys.len(), 1);
+        assert!(aside.is_none() && path.exists());
+
+        // One entry that is no keys makes the whole file unreadable: it is not taken
+        // for the defaults and lost at the next change, but kept beside its place.
+        let broken = br#"{ "keys": { "ask_amity": "super+g", "settings": "hyper+x" }, "custom": [ { "name": "Notes" } ] }"#;
+        fs::write(&path, broken).unwrap();
+        let (defaults, aside) = load_for_writing_from::<Shortcuts>(&path);
+        assert_eq!(defaults, Shortcuts::default());
+        let aside = aside.expect("the broken file is moved aside");
+        assert_eq!(aside, dir.join("shortcuts.json.bad"));
+        assert!(!path.exists());
+        assert_eq!(fs::read(&aside).unwrap(), broken);
+        // A second broken file takes the place of the first one kept.
+        fs::write(&path, b"{ not json").unwrap();
+        let (_, again) = load_for_writing_from::<Shortcuts>(&path);
+        assert_eq!(again, Some(aside.clone()));
+        assert_eq!(fs::read(&aside).unwrap(), b"{ not json");
         fs::remove_dir_all(dir).unwrap();
     }
 
