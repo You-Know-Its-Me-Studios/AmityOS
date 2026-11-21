@@ -93,6 +93,8 @@ pub struct Pressable<'a, Message> {
     align_y: alignment::Vertical,
     style: StyleFn<'a>,
     focusable: bool,
+    /// How far the control reaches beyond the room it takes in its layout.
+    outset: Padding,
     status: Option<Status>,
 }
 
@@ -113,6 +115,7 @@ pub fn pressable<'a, Message>(content: impl Into<Element<'a, Message>>) -> Press
             ..Appearance::default()
         }),
         focusable: true,
+        outset: Padding::ZERO,
         status: None,
     }
 }
@@ -179,6 +182,24 @@ impl<'a, Message> Pressable<'a, Message> {
     pub fn skip_focus(mut self) -> Self {
         self.focusable = false;
         self
+    }
+
+    /// Lets the control's fill, its focus ring and the place it is pressed at reach
+    /// beyond the room it takes in its layout: for a control that is to stand where its
+    /// content stood without it (the taskbar's clock, screenshot 25).
+    pub fn outset(mut self, outset: impl Into<Padding>) -> Self {
+        self.outset = outset.into();
+        self
+    }
+
+    /// The control's own rectangle for a place in the layout.
+    fn reach(&self, bounds: Rectangle) -> Rectangle {
+        Rectangle {
+            x: bounds.x - self.outset.left,
+            y: bounds.y - self.outset.top,
+            width: bounds.width + self.outset.left + self.outset.right,
+            height: bounds.height + self.outset.top + self.outset.bottom,
+        }
     }
 }
 
@@ -288,7 +309,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
             shell,
             viewport,
         );
-        let bounds = layout.bounds();
+        let bounds = self.reach(layout.bounds());
         let state = tree.state.downcast_mut::<State>();
 
         if !shell.is_event_captured() {
@@ -358,7 +379,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
     ) {
         use iced::advanced::Renderer as _;
 
-        let bounds = layout.bounds();
+        let bounds = self.reach(layout.bounds());
         let state = tree.state.downcast_ref::<State>();
         let status = self.status.unwrap_or(Status {
             focused: state.is_focused,
@@ -424,7 +445,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         );
         if inner != mouse::Interaction::default() {
             inner
-        } else if self.on_press.is_some() && cursor.is_over(layout.bounds()) {
+        } else if self.on_press.is_some() && cursor.is_over(self.reach(layout.bounds())) {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::default()

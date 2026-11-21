@@ -305,6 +305,14 @@ pub mod shadow {
         blur: 56.0,
         color: Color::BLACK.at(50),
     };
+    /// A popup above the taskbar (the calendar, screenshot 25), drawn by
+    /// `amity_ui::shadow::cast`. Fitted on what is around the reference's panel: a
+    /// Gaussian of 48 px, 24 px down, 50 %.
+    pub const POPUP: Shadow = Shadow {
+        offset_y: 24.0,
+        blur: 96.0,
+        color: Color::BLACK.at(50),
+    };
     /// A dialog or the launcher on its scrim: a wide, deep shadow below it, drawn by
     /// `amity_ui::shadow::cast`. Fitted on the backdrops of screenshots 02 and 14: a
     /// Gaussian of 55 px (the blur is twice that, as in CSS), 36 px down, 85 %.
@@ -361,6 +369,9 @@ pub mod family {
     /// Inter's cut for larger sizes: narrower and tighter. Shipped in the same package.
     pub const TEXT_DISPLAY: &str = "Inter Display";
     pub const CODE: &str = "JetBrains Mono";
+    /// Inter's digits in their tabular form, in weights 400, 500 and 600: numbers that
+    /// stand in columns (the days of a calendar). Digits and the space only.
+    pub const DIGITS: &str = "Amity Digits";
 }
 
 /// A type style: family, weight, size and line height in logical pixels, and letter

@@ -40,5 +40,14 @@ pub use pressable::{pressable, Appearance, Pressable, Status};
 
 /// The fonts an application has to load at start: pass each to iced's `font()`.
 /// Inter and JetBrains Mono come from the system (`fonts-inter`, `fonts-jetbrains-mono`).
+///
+/// "Amity Digits" is Inter's digits in their tabular form (every digit as wide as the
+/// others, the one with a foot), which the toolkit cannot ask Inter for: made by
+/// `tooling/fonts/tabular_digits.py`, licence in `assets/fonts/Inter-OFL.txt`.
 #[cfg(feature = "iced")]
-pub const FONTS: [&[u8]; 1] = [include_bytes!("../assets/fonts/SpaceGrotesk-Variable.ttf")];
+pub const FONTS: [&[u8]; 4] = [
+    include_bytes!("../assets/fonts/SpaceGrotesk-Variable.ttf"),
+    include_bytes!("../assets/fonts/AmityDigits-Regular.otf"),
+    include_bytes!("../assets/fonts/AmityDigits-Medium.otf"),
+    include_bytes!("../assets/fonts/AmityDigits-SemiBold.otf"),
+];

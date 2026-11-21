@@ -166,6 +166,8 @@ icons! {
     Restart => "own/restart",
     SignOut => "own/sign-out",
     Timer => "own/timer",
+    // A clock with a bar above it: the focus timer of the calendar (screenshot 25).
+    FocusTimer => "own/focus-timer",
     VolumeLoud => "own/volume-loud",
     WifiOn => "own/wifi",
     Window => "own/window",

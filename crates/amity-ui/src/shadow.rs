@@ -256,11 +256,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Cast<'_, Message> {
                 y: bounds.y + area.y,
                 ..*area
             };
-            renderer.draw_image(
-                Image::new(handle.clone()).filter_method(FilterMethod::Linear),
-                area,
-                area,
-            );
+            // The shadow ends where what it is drawn in ends: a picture is cut by the
+            // bounds it is given, not by the layer it is drawn in.
+            if let Some(seen) = area.intersection(viewport) {
+                renderer.draw_image(
+                    Image::new(handle.clone()).filter_method(FilterMethod::Linear),
+                    area,
+                    seen,
+                );
+            }
         }
         // Within one layer images are drawn over boxes, whatever the order: the panel
         // gets a layer of its own, above the shadow.
