@@ -283,7 +283,7 @@ fn account<'a>(model: &'a Model) -> Element<'a, Message> {
                 label(detail, typography::SMALL.size(13.0, 19.5)).color(theme::muted()),
             ],
             space().width(Length::Fill),
-            button("Manage account", ButtonKind::Secondary, ButtonSize::Default).on_press(Message::ManageAccount),
+            super::outlined("Manage account", 36.0).on_press(Message::ManageAccount),
         ]
         .align_y(Alignment::Center),
     )

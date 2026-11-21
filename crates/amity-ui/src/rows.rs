@@ -24,9 +24,9 @@ pub fn section<'a, Message: 'a>(title: &str) -> Element<'a, Message> {
 
 /// The text of a setting row: a title and, below it, a muted description.
 pub fn row_text<'a, Message: 'a>(title: &str, description: Option<&str>) -> Column<'a, Message> {
-    let mut text = column![label(title, typography::LABEL.size(14.0, 21.0)).color(theme::text())];
+    let mut text = column![label(title, typography::LABEL.size(14.0, 19.6)).color(theme::text())];
     if let Some(description) = description {
-        text = text.push(label(description, typography::SMALL.size(13.0, 19.5)).color(theme::muted()));
+        text = text.push(label(description, typography::SMALL.size(13.0, 18.2)).color(theme::muted()));
     }
     text
 }

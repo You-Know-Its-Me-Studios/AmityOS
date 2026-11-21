@@ -54,9 +54,12 @@ main() {
         "$bin/amity-comp" --headless >"$log" 2>&1 &
     local compositor=$!
 
-    request() { curl -s --max-time 3 --unix-socket "$runtime/debug.sock" "http://localhost$1"; }
+    # The compositor answers between frames. A frame can take seconds here (software
+    # rendering at full size, shaders compiled on first use), so every question is asked
+    # until it is answered.
+    request() { curl -s --max-time 5 --unix-socket "$runtime/debug.sock" "http://localhost$1"; }
     local ready=0
-    for _ in $(seq 1 60); do
+    for _ in $(seq 1 240); do
         if request /state | grep -q '"shell_running":true'; then ready=1; break; fi
         kill -0 "$compositor" 2>/dev/null || break
         sleep 0.25
@@ -66,7 +69,13 @@ main() {
     else
         local client=
         if [ $# -gt 0 ]; then
-            local socket; socket=$(request /state | grep -oE '"wayland_display":"[^"]+"' | cut -d'"' -f4)
+            local socket=
+            for _ in $(seq 1 60); do
+                socket=$(request /state | grep -oE '"wayland_display":"[^"]+"' | cut -d'"' -f4)
+                [ -n "$socket" ] && break
+                sleep 0.25
+            done
+            [ -n "$socket" ] || echo "WARNING: the compositor did not name its Wayland socket"
             env -u DISPLAY XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" \
                 "${extra[@]}" "$@" >"$runtime/client.log" 2>&1 &
             client=$!
@@ -86,8 +95,11 @@ main() {
         done
         [ "$mapped" = 1 ] || echo "WARNING: not everything had drawn after 60 s"
         sleep "$wait"
-        request "/capture?$out" >/dev/null
-        for _ in $(seq 1 80); do
+        for _ in $(seq 1 20); do
+            request "/capture?$out" | grep -q queued && break
+            sleep 0.25
+        done
+        for _ in $(seq 1 120); do
             [ -s "$out" ] && break
             sleep 0.25
         done

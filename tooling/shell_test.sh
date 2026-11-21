@@ -13,10 +13,19 @@ main() {
     local runtime; runtime=$(mktemp -d /tmp/amity-shelltest.XXXXXX); chmod 700 "$runtime"
     local config=$runtime/config status=0
     mkdir -p "$config"
+    # A home of its own, with one item that has been in the trash for years and one that
+    # was thrown away just now.
+    local home=$runtime/home trash=$runtime/home/.local/share/Trash
+    mkdir -p "$trash/files" "$trash/info"
+    echo old >"$trash/files/old.txt"
+    printf '[Trash Info]\nPath=%s/old.txt\nDeletionDate=2020-01-01T00:00:00\n' "$home" >"$trash/info/old.txt.trashinfo"
+    echo new >"$trash/files/new.txt"
+    printf '[Trash Info]\nPath=%s/new.txt\nDeletionDate=%s\n' "$home" "$(date +%Y-%m-%dT%H:%M:%S)" >"$trash/info/new.txt.trashinfo"
 
     export LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
     export AMITY_WALLPAPER=/mnt/f/AmityOS/assets/wallpapers/amity-default.png
-    env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$runtime" AMITY_CONFIG_DIR="$config" \
+    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME HOME="$home" \
+        XDG_RUNTIME_DIR="$runtime" AMITY_CONFIG_DIR="$config" \
         AMITY_COMP_HEADLESS_SIZE=1440x900 AMITY_COMP_HEADLESS_SCALE=1 \
         AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
         "$bin/amity-comp" --headless >"$runtime/comp.log" 2>&1 &
@@ -87,6 +96,9 @@ JSON
     sleep 2
     capture third
     check "the AmityOS wallpaper is back ($(pixel third 915 460))" near "$(pixel third 915 460)" 255 255 255 40
+
+    check "an item that was in the trash for 30 days is deleted" [ ! -e "$trash/files/old.txt" ]
+    check "an item thrown away today stays in the trash" [ -e "$trash/files/new.txt" ]
 
     echo 'not json' >"$config/appearance.json"
     sleep 2.5

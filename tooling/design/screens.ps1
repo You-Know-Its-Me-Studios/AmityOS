@@ -16,6 +16,7 @@ $screens = @(
     @{ Id = '04'; Size = '2880x2360'; Client = '/work/target/release/amity-gallery --bare' },
     @{ Id = '07'; Env = @('AMITY_SHELL_FIXTURE=07', 'AMITY_FIXTURE=07', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
     @{ Id = '28'; Env = @('AMITY_SHELL_FIXTURE=28', 'AMITY_FIXTURE=28', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
+    @{ Id = '35'; Env = @('AMITY_SHELL_FIXTURE=35', 'AMITY_FIXTURE=35', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
     @{ Id = '38'; Env = @('AMITY_SHELL_FIXTURE=38', 'AMITY_FIXTURE=38', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings }
 )
 

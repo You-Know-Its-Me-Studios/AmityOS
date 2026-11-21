@@ -24,6 +24,8 @@ iced = { version = "0.14", default-features = false, optional = true, features =
     "image-without-codecs",
     "advanced",
     "canvas",
+    # Edges of boxes are drawn on whole device pixels, as a browser draws them.
+    "crisp",
 ] }
 # PNG only: the emblem. iced's "image" feature would enable every codec.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }

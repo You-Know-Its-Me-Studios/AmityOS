@@ -3,12 +3,35 @@
 pub mod about;
 pub mod amity;
 pub mod appearance;
+pub mod storage;
 
-use amity_ui::{text::label, theme, tokens::typography};
+use amity_ui::{
+    controls::{button_appearance, ButtonKind},
+    pressable::{pressable, Pressable},
+    text::label,
+    theme,
+    tokens::{radius, typography},
+};
 use iced::{
     widget::{column, space},
-    Element,
+    Element, Padding,
 };
+
+/// An outlined button as the Settings pages draw it: a label of regular weight and a
+/// height that includes the border. Buttons of 36 and more have the radius of controls,
+/// smaller ones the small radius.
+pub fn outlined<'a, Message: Clone + 'a>(text: impl Into<String>, height: f32) -> Pressable<'a, Message> {
+    let (corner, padding) = if height >= 36.0 {
+        (radius::CONTROL, 15.4)
+    } else {
+        (radius::SMALL, 12.8)
+    };
+    pressable(label(text, typography::BUTTON.weight(400)))
+        .height(height)
+        .padding(Padding::from([0.0, padding]))
+        .center()
+        .style(move |status| button_appearance(ButtonKind::Secondary, corner, status))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {

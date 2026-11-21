@@ -108,6 +108,8 @@ pub struct Shell {
     taskbar_revealed: bool,
     /// The strip at the screen edge that brings the hidden taskbar back.
     reveal_strip: Option<window::Id>,
+    /// When old items were last cleared from the trash.
+    trash_checked: Option<std::time::Instant>,
     /// The state of a design reference, shown instead of the system's (verification only).
     fixture: Option<Fixture>,
     /// The taskbar as shown: rebuilt whenever something it shows changes.
@@ -298,6 +300,7 @@ impl Shell {
             taskbar_hidden: false,
             taskbar_revealed: false,
             reveal_strip: None,
+            trash_checked: None,
             desktop: Vec::new(),
             toasts: Vec::new(),
             fixture,
@@ -404,6 +407,31 @@ impl Shell {
         if self.fixture.is_none() {
             self.bar = session_taskbar(&self.windows, self.focused, &self.catalogue, self.now, &self.appearance);
         }
+    }
+
+    /// Once an hour: deletes what has been in the trash longer than Settings > Storage
+    /// allows. The work happens on its own thread.
+    fn clear_old_trash(&mut self) {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
+        if self.trash_checked.is_some_and(|last| last.elapsed() < EVERY) {
+            return;
+        }
+        self.trash_checked = Some(std::time::Instant::now());
+        let settings = <amity_config::Storage as amity_config::Settings>::load();
+        if !settings.empty_trash_automatically {
+            return;
+        }
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return;
+        };
+        let _ = std::thread::Builder::new().name("trash".into()).spawn(move || {
+            let trash = amity_fs::trash::home_trash(&home);
+            let deleted =
+                amity_fs::trash::purge_older_than(&trash, i64::from(settings.trash_days), Local::now().naive_local());
+            if deleted > 0 {
+                eprintln!("amity-shell: deleted {deleted} items that were in the trash for {} days", settings.trash_days);
+            }
+        });
     }
 
     /// Applies the appearance settings after they were loaded or changed.
@@ -653,6 +681,7 @@ impl Shell {
                 if self.fixture.is_some() {
                     return Task::none();
                 }
+                self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
                     return Task::none();

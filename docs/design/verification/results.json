@@ -2,36 +2,43 @@
   "01": {
     "reference": "01 - Desktop.png",
     "comparison": "01-desktop.jpg",
-    "mean_difference": 1.056,
+    "mean_difference": 1.092,
     "percent_over_8": 0.93,
     "percent_over_32": 0.42
   },
   "04": {
     "reference": "04 - Shell Design Language.png",
     "comparison": "04-shell-design-language.jpg",
-    "mean_difference": 1.762,
+    "mean_difference": 1.764,
     "percent_over_8": 2.05,
     "percent_over_32": 1.4
   },
   "07": {
     "reference": "07 - Settings.png",
     "comparison": "07-settings.jpg",
-    "mean_difference": 2.19,
-    "percent_over_8": 2.07,
-    "percent_over_32": 1.46
+    "mean_difference": 1.982,
+    "percent_over_8": 1.92,
+    "percent_over_32": 1.31
   },
   "28": {
     "reference": "28 - Settings - Appearance.png",
     "comparison": "28-settings-appearance.jpg",
-    "mean_difference": 1.979,
-    "percent_over_8": 2.01,
-    "percent_over_32": 1.4
+    "mean_difference": 1.834,
+    "percent_over_8": 1.96,
+    "percent_over_32": 1.35
+  },
+  "35": {
+    "reference": "35 - Settings - Storage.png",
+    "comparison": "35-settings-storage.jpg",
+    "mean_difference": 1.841,
+    "percent_over_8": 1.64,
+    "percent_over_32": 1.13
   },
   "38": {
     "reference": "38 - Settings - About AmityOS.png",
     "comparison": "38-settings-about-amityos.jpg",
-    "mean_difference": 1.71,
-    "percent_over_8": 1.61,
-    "percent_over_32": 1.04
+    "mean_difference": 1.77,
+    "percent_over_8": 1.58,
+    "percent_over_32": 1.02
   }
 }

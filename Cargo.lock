@@ -93,6 +93,14 @@ name = "amity-files"
 version = "0.1.0"
 
 [[package]]
+name = "amity-fs"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "amity-gallery"
 version = "0.1.0"
 dependencies = [
@@ -113,6 +121,7 @@ name = "amity-settings"
 version = "0.1.0"
 dependencies = [
  "amity-config",
+ "amity-fs",
  "amity-ui",
  "iced",
  "rustix 1.1.6",
@@ -124,6 +133,7 @@ version = "0.1.0"
 dependencies = [
  "amity-apps",
  "amity-config",
+ "amity-fs",
  "amity-ipc",
  "amity-ui",
  "chrono",

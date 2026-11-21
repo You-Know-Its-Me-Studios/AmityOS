@@ -194,6 +194,28 @@ impl Settings for Appearance {
     const NAME: &'static str = "appearance";
 }
 
+/// Settings > Storage (design screenshot 35).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Storage {
+    /// Items that have been in the trash for [`Storage::trash_days`] are deleted for good.
+    pub empty_trash_automatically: bool,
+    pub trash_days: u32,
+}
+
+impl Default for Storage {
+    fn default() -> Self {
+        Storage {
+            empty_trash_automatically: true,
+            trash_days: 30,
+        }
+    }
+}
+
+impl Settings for Storage {
+    const NAME: &'static str = "storage";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

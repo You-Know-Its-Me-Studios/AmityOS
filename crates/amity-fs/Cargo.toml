@@ -1,0 +1,12 @@
+[package]
+name = "amity-fs"
+description = "File-system work shared by AmityOS components: disk usage, cleaning up, the trash"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rustix = { version = "1", features = ["fs"] }

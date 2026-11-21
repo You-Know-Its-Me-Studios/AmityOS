@@ -89,6 +89,10 @@ model and is open to review.
 | 3.20 | Installer | not designed; Phase 8 |
 | 3.21 | Volume and brightness indicator when keys are pressed | toast (01) |
 | 3.22 | Close button for the Store window | 16 |
+| 3.23 | Storage: the list behind "Review" (35 shows the button only) | the paths are listed inside the same card, in the style of the folder rows' paths |
+| 3.24 | Storage while the disk is being measured; the message after cleaning up | the card with an empty bar and a muted line of text; a muted line under the list |
+| 3.25 | Storage: what "Clean up" does on the Downloads row | It opens the folder. Downloads are the user's own files: nothing there is deleted by one press. The other rows hold build caches, application caches and the trash, which are deleted. |
+| 3.26 | About: the device name while it is edited; the licences page | a text field in place of the name; a card of monospaced text with a "Back" button |
 
 ## 4. Accessibility changes and technical limits
 

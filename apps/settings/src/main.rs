@@ -34,7 +34,7 @@ fn main() -> iced::Result {
         .unwrap_or(Page::Amity);
 
     let mut application = iced::application(
-        move || (Settings::new(page, fixture.as_deref()), Task::none()),
+        move || Settings::new(page, fixture.as_deref()),
         Settings::update,
         Settings::view,
     )
@@ -57,6 +57,7 @@ pub enum Message {
     Amity(pages::amity::Message),
     Appearance(pages::appearance::Message),
     About(pages::about::Message),
+    Storage(pages::storage::Message),
 }
 
 struct Settings {
@@ -65,17 +66,21 @@ struct Settings {
     amity: pages::amity::Model,
     appearance: pages::appearance::Model,
     about: pages::about::Model,
+    storage: pages::storage::Model,
 }
 
 impl Settings {
-    fn new(page: Page, fixture: Option<&str>) -> Self {
-        Settings {
+    fn new(page: Page, fixture: Option<&str>) -> (Self, Task<Message>) {
+        let (storage, measuring) = pages::storage::Model::load(fixture);
+        let settings = Settings {
             page,
             search: String::new(),
             amity: pages::amity::Model::load(fixture),
             appearance: pages::appearance::Model::load(fixture),
             about: pages::about::Model::load(fixture),
-        }
+            storage,
+        };
+        (settings, measuring.map(Message::Storage))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -86,6 +91,7 @@ impl Settings {
             Message::Amity(message) => self.amity.update(message),
             Message::Appearance(message) => self.appearance.update(message),
             Message::About(message) => return self.about.update(message).map(Message::About),
+            Message::Storage(message) => return self.storage.update(message).map(Message::Storage),
         }
         Task::none()
     }
@@ -141,6 +147,7 @@ impl Settings {
             Page::Amity => pages::amity::view(&self.amity).map(Message::Amity),
             Page::Appearance => pages::appearance::view(&self.appearance).map(Message::Appearance),
             Page::About => pages::about::view(&self.about).map(Message::About),
+            Page::Storage => pages::storage::view(&self.storage).map(Message::Storage),
             other => pages::placeholder(other),
         };
         let content = scrollable(
