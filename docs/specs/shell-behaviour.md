@@ -193,6 +193,10 @@ These are behavioural states. Their visual form is free.
 - **Desktop selector button**. Opens the Desktop menu (§5).
 - **Clock**. Displays UTC HH:MM and repaints on the minute. Its tooltip is the long date "Weekday, D Month YYYY · UTC".
 
+### 2.11 The status symbols (redesign)
+
+Design screenshot 01. Wi-Fi, sound and battery are read from the system every three seconds, off the interface's thread: the kernel's lists of network devices and power supplies (`/sys/class/net`, `/sys/class/power_supply`) and the sound server's own tool (`wpctl get-volume @DEFAULT_AUDIO_SINK@`). A symbol is drawn only for what the system has: no Wi-Fi device, no sound server or no battery means no symbol, and without any of them the taskbar has no place for them. A mouse's or keyboard's battery is not the computer's. Presses on the symbols do nothing yet.
+
 ### 2.10 The clock and the calendar above it (redesign)
 
 Design screenshot 25. Checked by `tooling/calendar_test.sh` on the headless compositor.
@@ -205,7 +209,7 @@ Design screenshot 25. Checked by `tooling/calendar_test.sh` on the headless comp
 
 **The clocks of other places** are named in `~/.config/amityos/clocks.json` (`places`, each a `city` and a `zone`); without the file they are San Francisco, New York and Tokyo. They, the events and the day are brought up to date by the minute.
 
-**The focus timer** runs 25 minutes from "Start" and can be stopped. It goes on while the calendar is closed. While it runs the shell shows no notification: they are kept back, the newest 20, and shown together when it ends or is stopped, the newest first. When its time is over a notification says "Focus time is over". Of Amity's answers no more are kept back than are ever offered at once (three). Applications cannot send notifications yet; when they can, the timer has to keep theirs back too.
+**The focus timer** runs 25 minutes from "Start" and can be stopped. It goes on while the calendar is closed. While it runs, notifications nobody asked for are kept back, the newest 20, and shown together when it ends or is stopped, the newest first. What answers something the user has just done is shown at once all the same: that an item did not open, or that keys could not start a program. When its time is over a notification says "Focus time is over". Of Amity's answers no more are kept back than are ever offered at once (three). Applications cannot send notifications yet; when they can, the timer has to keep theirs back too.
 
 **Keys** belong to the dialog that is open, whatever surface the toolkit says they came from. The toolkit gives a key to the surface of the shell that was made or pressed last, not to the one that has the keyboard, and a notification that appears while a dialog is open is a newer surface. The shell therefore takes Escape, the arrows, Tab and Enter for the open dialog wherever they are said to come from. Found with the calendar on 2026-11-21: Escape did nothing in it once a notification had appeared; the launcher, the power dialog, the sheet and the offline dialog take their keys by the same code. **Not solved:** what is typed into a dialog's field (the launcher's, the sheet's) is lost in that case until the dialog is pressed, because the toolkit hands typed text to the surface it names. Seen on the headless compositor: with the launcher open and "ab" typed, a notification appeared, and "cd" typed after it did not arrive.
 
@@ -744,7 +748,7 @@ Content by pointer location:
 
 This section is brief because it is mostly file-manager behaviour.
 
-**On the Linux base** (design screenshot 01; checked by `tooling/launcher_test.sh`): the desktop shows "Home", the user's home folder, and after it what is in the user's Desktop folder (`XDG_DESKTOP_DIR` of `~/.config/user-dirs.dirs`, else `~/Desktop`; none when that file names the home folder itself), by name. It is read when the shell starts and again within a second of an entry being added, removed or renamed. A press selects, a press beside the items takes the selection away, and a second press on the same item within 500 ms opens it with `xdg-open`; when nothing opens it within five seconds of trying, a notification says so. Of what follows below, the keyboard, the context menu, the dialogs and deleting are not there yet, and there are no Spaces: the folder is the user's, not a Space's.
+**On the Linux base** (design screenshot 01; checked by `tooling/launcher_test.sh`): the desktop shows "Home", the user's home folder, and after it what is in the user's Desktop folder (`XDG_DESKTOP_DIR` of `~/.config/user-dirs.dirs`, else `~/Desktop`; none when that file names the home folder itself), by name. It is read when the shell starts and again within a second of an entry being added, removed or renamed. The reading happens on a thread of its own, so that a folder that does not answer cannot stop the shell. A press selects, a press beside the items takes the selection away, and a second press on the same item within 500 ms opens it with `xdg-open`; when that ends with an error within five seconds, a notification says so (that nothing opens it, or that it is gone). A launcher (`.desktop`) is not started this way yet. Of what follows below, the keyboard, the context menu, the dialogs and deleting are not there yet, and there are no Spaces: the folder is the user's, not a Space's.
 
 - **Icons.** The visible Space's folder is shown as icons. Index 0 is always "Home", the folder itself. Icons fill column by column; rows per column = floor((display height − taskbar − 40·s) / (100·s)).
 - **Keyboard**, when no window is focused:
