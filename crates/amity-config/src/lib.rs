@@ -518,8 +518,8 @@ impl Sound {
 }
 
 /// The applications pinned to the taskbar (design screenshots 01 and 20), by their
-/// desktop file's id ("org.gnome.TextEditor"), in the order they stand. None are pinned
-/// at first: the system installs no applications of its own yet.
+/// desktop file's id ("org.gnome.TextEditor"), in the order they stand. Until the user
+/// pins or unpins one, the system's own are pinned ([`Pinned::current`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Pinned {
@@ -533,6 +533,52 @@ impl Settings for Pinned {
 impl Pinned {
     /// At most this many: the taskbar has room for no more beside the prompt.
     pub const MOST: usize = 12;
+
+    /// The system's pins, for a user who has not chosen any: `amityos/pinned.json` in the
+    /// system's data folders (`$XDG_DATA_DIRS`), the first found; none without it.
+    pub fn system() -> Pinned {
+        let folders = std::env::var("XDG_DATA_DIRS")
+            .ok()
+            .filter(|folders| !folders.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+        Self::system_in(&folders)
+    }
+
+    /// [`Pinned::system`] from the data folders named (separated by ":").
+    pub fn system_in(folders: &str) -> Pinned {
+        folders
+            .split(':')
+            .filter(|folder| !folder.is_empty())
+            .find_map(|folder| {
+                read_from::<Pinned>(&Path::new(folder).join("amityos/pinned.json"))
+                    .ok()
+                    .flatten()
+            })
+            .map(|mut pinned| {
+                pinned.apps.truncate(Self::MOST);
+                pinned
+            })
+            .unwrap_or_default()
+    }
+
+    /// The user's pins, or the system's while the user has none stored.
+    pub fn current() -> Pinned {
+        match Self::read() {
+            Ok(Some(pinned)) => pinned,
+            Ok(None) => Self::system(),
+            Err(_) => Pinned::default(),
+        }
+    }
+
+    /// The pins to change and store: the user's, or the system's while the user has none
+    /// stored (see [`Settings::load_for_writing`] for a file that cannot be read).
+    pub fn for_writing() -> (Pinned, Option<PathBuf>) {
+        if Self::path().exists() {
+            Self::load_for_writing()
+        } else {
+            (Self::system(), None)
+        }
+    }
 
     pub fn is_pinned(&self, id: &str) -> bool {
         self.apps.iter().any(|app| app == id)
@@ -767,6 +813,20 @@ mod tests {
 
     #[test]
     fn pins_keep_their_order_and_are_limited() {
+        // The system's pins stand until the user's are stored.
+        let data = std::env::temp_dir().join(format!("amity-config-pins-{}", std::process::id()));
+        std::fs::create_dir_all(data.join("amityos")).unwrap();
+        std::fs::write(
+            data.join("amityos/pinned.json"),
+            r#"{"apps": ["org.test.Files", "org.test.Code"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Pinned::system_in(&format!("/nowhere:{}", data.display())).apps,
+            ["org.test.Files", "org.test.Code"]
+        );
+        assert!(Pinned::system_in("/nowhere").apps.is_empty());
+        let _ = std::fs::remove_dir_all(&data);
         let mut pinned = Pinned::default();
         assert!(pinned.toggle("org.test.Notes"));
         assert!(pinned.toggle("org.test.Files"));

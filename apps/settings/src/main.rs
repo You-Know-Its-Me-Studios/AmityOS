@@ -53,7 +53,12 @@ fn main() -> iced::Result {
     .theme(|_: &Settings| iced::Theme::Dark)
     .style(|_, _| window::style())
     .default_font(amity_ui::text::font(typography::BODY))
-    .window(window::settings(1200.0, 756.0));
+    .window({
+        let mut settings = window::settings(1200.0, 756.0);
+        // The id its desktop entry names (org.amityos.Settings.desktop).
+        settings.platform_specific.application_id = "org.amityos.Settings".to_owned();
+        settings
+    });
     for font in amity_ui::FONTS {
         application = application.font(font);
     }

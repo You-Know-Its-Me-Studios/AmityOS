@@ -1270,7 +1270,7 @@ impl Shell {
             snap_surface: None,
             snap: None,
             menu_glass: None,
-            pinned: <amity_config::Pinned as amity_config::Settings>::load(),
+            pinned: amity_config::Pinned::current(),
             control_reading: false,
             slider_out: [false; 2],
             slider_wanted: [None; 2],
@@ -4088,8 +4088,7 @@ impl Shell {
             }
             menu::Choice::TogglePin(id) => {
                 // Read again first: what another program wrote is not written over.
-                let (mut pinned, moved) =
-                    <amity_config::Pinned as amity_config::Settings>::load_for_writing();
+                let (mut pinned, moved) = amity_config::Pinned::for_writing();
                 if let Some(moved) = moved {
                     eprintln!(
                         "amity-shell: the pinned applications could not be read; the file is now {}",
@@ -4250,7 +4249,7 @@ impl Shell {
     /// Starts Settings, on one of its pages or where it opens by itself.
     fn open_settings(&self, page: Option<&str>) -> Result<(), String> {
         let entry = DesktopEntry {
-            id: "amity-settings".to_owned(),
+            id: "org.amityos.Settings".to_owned(),
             name: "Settings".to_owned(),
             generic_name: None,
             comment: None,
