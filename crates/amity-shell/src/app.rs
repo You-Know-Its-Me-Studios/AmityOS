@@ -747,6 +747,29 @@ fn desktop_menu() -> Vec<menu::Row> {
     ]
 }
 
+/// Plays the alert sound of Settings > Sound, when one is chosen and installed, through
+/// the sound server (`pw-play`, a separate program).
+fn alert() {
+    let Some(file) = <amity_config::Sound as amity_config::Settings>::load().alert_file() else {
+        return;
+    };
+    let started = std::process::Command::new("pw-play")
+        .arg(&file)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match started {
+        // Waited for on a thread of its own, so that it leaves nothing behind.
+        Ok(mut child) => {
+            let _ = std::thread::Builder::new()
+                .name("alert".into())
+                .spawn(move || child.wait());
+        }
+        Err(error) => eprintln!("amity-shell: the alert sound was not played: {error}"),
+    }
+}
+
 /// Makes a folder or an empty file named `base` in `folder`, or "base 2", "base 3" when
 /// that is taken; never over what is there.
 fn make_unique(folder: &std::path::Path, base: &str, as_folder: bool) -> std::io::Result<PathBuf> {
@@ -1674,6 +1697,9 @@ impl Shell {
     /// the focus timer runs: the user is waiting for it, and nothing else would say
     /// that the press did nothing.
     fn tell(&mut self, kind: ToastKind, title: &str, detail: String, actions: &[(&str, &str)]) -> u32 {
+        if kind == ToastKind::Failure {
+            alert();
+        }
         self.post(kind, title, detail, actions, true)
     }
 
