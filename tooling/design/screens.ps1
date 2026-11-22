@@ -63,12 +63,14 @@ $screens = @(
     # The Store on the stand-in computer's remote, kit and toolchains.
     @{ Id = '11'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/store-catalog' },
     # The first-run setup's session: the shell starts the setup itself, without a taskbar.
+    # Amity Code in the stand-in computer's TypeScript project, with Amity beside it.
+    @{ Id = '03'; Env = @('AMITY_COMP_HEADLESS_PLACE=12,12', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/code-project' },
     @{ Id = '06'; Layers = '1'; Env = @('AMITY_SETUP=1', 'AMITY_SETUP_PROGRAM=/work/target/release/amity-setup', 'AMITY_COMP_HEADLESS_PLACE=200,110', 'AMITY_CAPTURE_EMPTY_DESKTOP=1') }
 )
 
 if (-not $NoBuild) {
     $build = wsl -d Ubuntu-24.04 -u root -- bash /mnt/f/AmityOS/tooling/dev.sh cargo build --release `
-        -p amity-comp -p amity-shell -p amity-gallery -p amity-settings -p amity-editor -p amity-terminal -p amity-monitor -p amity-chat -p amity-files -p amity-store -p amity-setup 2>&1
+        -p amity-comp -p amity-shell -p amity-gallery -p amity-settings -p amity-editor -p amity-terminal -p amity-monitor -p amity-chat -p amity-files -p amity-store -p amity-setup -p amity-code 2>&1
     if ($LASTEXITCODE -ne 0) {
         $build | Select-String -Pattern '^(error|warning: unused)|^\s+-->' -Context 0, 12 |
             Select-Object -First 12 | ForEach-Object { $_.ToString() }

@@ -1,0 +1,30 @@
+# Amity Code (03) in the stand-in computer's project. The workspace, branch, files, code,
+# terminal output and Amity's words are this system's (gaps 2.105 to 2.107): their words
+# are measured for where they begin.
+03 h 450 0 1440 1
+03 v 120 0 830 1
+03 v 1200 0 70 1
+03 corner 13,13 tl
+03 corner 976,13 tl
+03 text 26,24,45,42
+03 text 50,24,128,42
+03 words 133,24,260,42
+03 text 28,66,95,80
+03 words 40,95,140,112
+03 words 255,64,330,82
+03 text 270,105,295,125
+03 words 305,105,700,125
+03 text 270,293,295,313
+03 text 250,595,305,613
+03 text 318,595,375,613
+03 words 250,632,640,652
+03 text 20,790,90,806
+03 words 800,790,955,806
+03 text 1018,22,1055,40
+03 words 1018,40,1300,58
+03 words 1060,95,1400,112
+03 words 990,160,1410,195
+03 words 1000,738,1230,758
+03 rect 1388,745
+03 words 990,780,1150,797
+03 text 1340,778,1415,795

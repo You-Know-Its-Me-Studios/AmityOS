@@ -1,0 +1,93 @@
+#!/bin/bash
+# The stand-in computer's project for Amity Code (design screenshot 03):
+# ~/projects/garden-web, a small TypeScript service in Git on a branch with one change not
+# committed (lines added to src/api/zones.ts), and the AmityOS prompt for the terminal.
+# Then starts Amity Code in the project with that file open. For captures and checks:
+#
+#   code-project [CODE]     (default /work/target/release/amity-code)
+set -eu
+code=${1:-/work/target/release/amity-code}
+export GIT_AUTHOR_NAME="Stand-in" GIT_AUTHOR_EMAIL="stand-in@example.invalid"
+export GIT_COMMITTER_NAME="Stand-in" GIT_COMMITTER_EMAIL="stand-in@example.invalid"
+export GIT_AUTHOR_DATE="2026-11-10T10:00:00" GIT_COMMITTER_DATE="2026-11-10T10:00:00"
+export GIT_PAGER=cat
+project=$HOME/projects/garden-web
+mkdir -p "$project"/src/api "$project"/src/store "$project"/tests "$project"/public
+cd "$project"
+cat >package.json <<'EOF'
+{
+  "name": "garden-web",
+  "version": "0.4.0",
+  "type": "module",
+  "scripts": { "dev": "node src/server.ts", "test": "node --test tests" }
+}
+EOF
+printf '{\n  "compilerOptions": { "strict": true, "target": "es2022" }\n}\n' >tsconfig.json
+printf '# garden-web\n\nThe balcony garden'"'"'s watering service.\n' >README.md
+cat >src/api/zones.ts <<'EOF'
+import { readZones, saveZone } from "../store/zones";
+import type { Zone } from "../store/zones";
+
+const MAX_LITRES = 20;
+
+export async function GET(): Promise<Response> {
+  const zones = await readZones();
+  return Response.json(zones);
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const zone = (await request.json()) as Zone;
+  await saveZone(zone);
+  return Response.json(zone, { status: 201 });
+}
+EOF
+cat >src/api/schedule.ts <<'EOF'
+export function nextWatering(hour: number): number {
+  return (hour + 12) % 24;
+}
+EOF
+cat >src/store/zones.ts <<'EOF'
+export interface Zone {
+  name: string;
+  litres: number;
+}
+
+const zones: Zone[] = [{ name: "Herbs", litres: 1.5 }];
+
+export async function readZones(): Promise<Zone[]> {
+  return zones;
+}
+
+export async function saveZone(zone: Zone): Promise<void> {
+  zones.push(zone);
+}
+EOF
+printf 'import { GET } from "../src/api/zones";\n' >tests/zones.test.ts
+printf '<!doctype html>\n<title>garden-web</title>\n' >public/index.html
+git init -q -b main
+git add -A
+git commit -q -m "zones and their store"
+git checkout -q -b check-litres
+# The change since: the request is checked before it is kept.
+python3 - src/api/zones.ts <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+text = text.replace("""  const zone = (await request.json()) as Zone;
+  await saveZone(zone);""", """  const zone = (await request.json()) as Zone;
+  if (!zone.name || zone.litres <= 0 || zone.litres > MAX_LITRES) {
+    return Response.json(
+      { error: "A zone needs a name and 0 to 20 litres." },
+      { status: 422 },
+    );
+  }
+  await saveZone(zone);""")
+open(path, 'w').write(text)
+PY
+touch -d '4 minutes ago' src/api/zones.ts
+# The terminal's prompt is AmityOS's (the image's /etc/skel/.bashrc brings it in).
+cat >"$HOME/.bashrc" <<'EOF'
+[ -f /mnt/f/AmityOS/image/mkosi.extra/usr/share/amityos/bash/prompt.sh ] && . /mnt/f/AmityOS/image/mkosi.extra/usr/share/amityos/bash/prompt.sh
+EOF
+export SHELL=/bin/bash
+exec "$code" "$project" src/api/zones.ts

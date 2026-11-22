@@ -1,0 +1,13 @@
+# Amity Code (03) in the stand-in computer's project: a command in the terminal panel,
+# and a request to Amity (its stand-in answers).
+wait 3
+click 600,700
+type git diff --stat
+key Return
+wait 1
+click 1180,744
+type Check the litres of a new zone and cover it with a test.
+key Return
+wait 2
+pointer 1300,880
+wait 1
