@@ -18,6 +18,8 @@ set_field ID amityos
 set_field ID_LIKE '"ubuntu debian"'
 set_field VERSION '"0.1 (development)"'
 set_field VERSION_ID '"0.1"'
+# What kind of release this is: Settings > About says it after the version.
+set_field RELEASE_TYPE development
 set_field HOME_URL '"https://github.com/You-Know-Its-Me-Studios/AmityOS"'
 sed -i '/^SUPPORT_URL=/d;/^BUG_REPORT_URL=/d;/^PRIVACY_POLICY_URL=/d;/^LOGO=/d' "$release"
 printf 'AmityOS 0.1 (development) \\n \\l\n\n' > /etc/issue

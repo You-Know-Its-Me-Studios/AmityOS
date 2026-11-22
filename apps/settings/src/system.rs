@@ -8,6 +8,9 @@ use std::{collections::BTreeSet, fs, path::Path};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub os_version: String,
+    /// The kind of release the system says it is ("Development"); `None` when it does
+    /// not say.
+    pub channel: Option<String>,
     pub device_name: String,
     pub processor: String,
     pub cores: usize,
@@ -29,6 +32,24 @@ pub fn os_version(os_release: &str) -> Option<String> {
     value("VERSION_ID")
         .or_else(|| value("VERSION"))
         .filter(|version| !version.is_empty())
+}
+
+/// The kind of release a system says it is in its os-release file (`RELEASE_TYPE`), as
+/// About names the channel: "Stable", "Development". `None` when the file does not say,
+/// or says something else than the kinds os-release knows.
+pub fn channel(os_release: &str) -> Option<String> {
+    let kind = os_release.lines().find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        (name.trim() == "RELEASE_TYPE").then(|| value.trim().trim_matches('"').to_ascii_lowercase())
+    })?;
+    let named = match kind.as_str() {
+        "stable" => "Stable",
+        "lts" => "Long-term support",
+        "development" => "Development",
+        "experimental" => "Experimental",
+        _ => return None,
+    };
+    Some(named.to_owned())
 }
 
 /// The processor's model name and its number of cores, from `/proc/cpuinfo`. Cores are
@@ -205,6 +226,7 @@ pub fn facts() -> Facts {
     let device_name = read("/proc/sys/kernel/hostname").trim().to_owned();
     Facts {
         os_version: os_version(&os_release).unwrap_or_else(|| "unknown".to_owned()),
+        channel: channel(&os_release),
         device_name: if device_name.is_empty() {
             "localhost".to_owned()
         } else {
@@ -255,6 +277,14 @@ mod tests {
         assert_eq!(os_version(text).as_deref(), Some("26.04"));
         assert_eq!(os_version("VERSION=\"1.2\"\n").as_deref(), Some("1.2"));
         assert_eq!(os_version("NAME=x\n"), None);
+        // The channel is what the system says of itself, and nothing when it says nothing.
+        assert_eq!(channel(text), None);
+        assert_eq!(
+            channel("NAME=\"AmityOS\"\nRELEASE_TYPE=development\n").as_deref(),
+            Some("Development")
+        );
+        assert_eq!(channel("RELEASE_TYPE=\"Stable\"\n").as_deref(), Some("Stable"));
+        assert_eq!(channel("RELEASE_TYPE=whatever\n"), None);
     }
 
     #[test]

@@ -26,8 +26,6 @@ const LICENSES: &str = include_str!("../../../../docs/licensing.md");
 #[derive(Clone, Debug)]
 pub struct Model {
     facts: Facts,
-    /// The update channel, shown after the version.
-    channel: String,
     /// The Amity Cloud account: (user, plan), when signed in.
     account: Option<(String, String)>,
     cloud: super::CloudState,
@@ -53,7 +51,6 @@ impl Model {
         let cloud = amityd::provider().status();
         Model {
             facts: system::facts(),
-            channel: "Stable".into(),
             // Amity Cloud does not exist yet: this is what its stand-in reports.
             cloud: super::CloudState::of(&cloud),
             account: cloud.account.map(|account| (account.user, account.plan)),
@@ -67,10 +64,16 @@ impl Model {
     /// The facts as plain text, for a support request.
     fn summary(&self) -> String {
         let facts = &self.facts;
+        // The channel is said when the system says which it is.
+        let channel = facts
+            .channel
+            .as_ref()
+            .map(|channel| format!(" ({channel} channel)"))
+            .unwrap_or_default();
         format!(
-            "AmityOS {} ({} channel)\nDevice name: {}\nProcessor: {} · {} cores\nMemory: {}\nStorage: {} · {} free\nGraphics: {}\nKernel: {}\n",
+            "AmityOS {}{}\nDevice name: {}\nProcessor: {} · {} cores\nMemory: {}\nStorage: {} · {} free\nGraphics: {}\nKernel: {}\n",
             facts.os_version,
-            self.channel,
+            channel,
             facts.device_name,
             facts.processor,
             facts.cores,
@@ -298,6 +301,12 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         return licenses();
     }
     let facts = &model.facts;
+    // The channel stands after the version when the system says which it is.
+    let channel = facts
+        .channel
+        .as_ref()
+        .map(|channel| format!("· {channel} channel"))
+        .unwrap_or_default();
     let header = row![
         space().width(5),
         column![space().height(13.5), emblem(93.0)],
@@ -319,11 +328,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
                 space().width(4.2),
                 label(facts.os_version.clone(), typography::CODE.size(15.0, 22.0)).color(theme::body()),
                 space().width(4.2),
-                label(
-                    format!("· {} channel", model.channel),
-                    typography::BODY.size(15.0, 22.0)
-                )
-                .color(theme::body()),
+                label(channel, typography::BODY.size(15.0, 22.0)).color(theme::body()),
             ]
             .align_y(Alignment::End),
         ],
