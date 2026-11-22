@@ -144,3 +144,49 @@ function Test-AmityVm {
     Write-Host "Acceptance record: $out\results.json"
     if ($code -ne 0) { throw "Image acceptance failed (exit code $code). See $out" }
 }
+
+function Test-AmityRelease {
+    # Boots a test release (tooling/image_release.sh with AMITY_RELEASE_PROFILE=devel) and runs
+    # the phase8 suite: -Stage install starts it from its "stick" (an overlay of the release
+    # disk image) with a blank target disk; installed and update start the target disk alone.
+    # -Serve gives the guest the folder of a newer release at the port its update address
+    # names.
+    param([Parameter(Mandatory)][string]$Version, [ValidateSet('install','installed','update')][string]$Stage = 'install',
+          [string]$Serve = '', [int]$ServePort = 8790, [int]$MemoryMiB = 8192, [int]$Cpus = 4)
+    $python = (Get-Command python -ErrorAction SilentlyContinue).Source
+    $raw = Join-Path $ImageOut "release\$Version\amityos_$Version.raw"
+    if (-not (Test-Path -LiteralPath $raw)) { throw "No test release $Version in image\out\release (build it with tooling/image_release.sh)." }
+    [IO.Directory]::CreateDirectory($VmDir) | Out-Null
+    $firmware = Join-Path $VmDir 'ovmf-combined.fd'
+    if (-not (Test-Path -LiteralPath $firmware)) { Initialize-AmityVm -Name 'amityos-test' | Out-Null }
+    $stick = Join-Path $VmDir 'release-stick.qcow2'
+    $target = Join-Path $VmDir 'release-target.qcow2'
+    if ($Stage -eq 'install') {
+        Remove-Item -LiteralPath $stick, $target -Force -ErrorAction SilentlyContinue
+        & $QemuImg create -q -f qcow2 -F raw -b $raw $stick 16G
+        & $QemuImg create -q -f qcow2 $target 80G
+        if ($LASTEXITCODE -ne 0) { throw 'qemu-img could not make the release disks' }
+    } elseif (-not (Test-Path -LiteralPath $target)) { throw 'No installed target disk: run -Stage install first.' }
+    $serial = Get-AmityFreePort; $qmp = Get-AmityFreePort
+    $out = Join-Path $ImageOut ("acceptance\release-$Stage-" + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))
+    [IO.Directory]::CreateDirectory($out) | Out-Null
+    $vm = @{ Disk = $(if ($Stage -eq 'install') { $stick } else { $target }); Firmware = $firmware }
+    $arguments = Get-AmityVmArguments -Vm $vm -MemoryMiB $MemoryMiB -Cpus $Cpus -Display 'none' -SerialPort $serial -QmpPort $qmp
+    if ($Stage -eq 'install') {
+        $arguments += @('-drive', "if=none,id=target,format=qcow2,cache=writeback,file=$target", '-device', 'virtio-blk-pci,drive=target,bootindex=2')
+    }
+    $process = Start-Process -FilePath $Qemu -ArgumentList $arguments -PassThru -WindowStyle Hidden `
+        -RedirectStandardError (Join-Path $out 'qemu.stderr.log') -RedirectStandardOutput (Join-Path $out 'qemu.stdout.log')
+    try {
+        $harness = @('-B', (Join-Path $AmityRoot 'tooling\vm_harness.py'), '--serial-port', $serial, '--qmp-port', $qmp, '--out', $out,
+                     '--suite', 'phase8', '--stage', $Stage, '--version', $Version, '--boot-timeout', '420')
+        if ($Serve) { $harness += @('--serve', $Serve, '--serve-port', $ServePort) }
+        & $python @harness
+        $code = $LASTEXITCODE
+        if (-not $process.WaitForExit(120000)) { Write-Warning 'The guest did not power off; stopping QEMU.' }
+    } finally {
+        if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+    }
+    Write-Host "Acceptance record: $out\results.json"
+    if ($code -ne 0) { throw "The release test failed (exit code $code). See $out" }
+}

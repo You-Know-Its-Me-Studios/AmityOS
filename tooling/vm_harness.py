@@ -317,12 +317,12 @@ def phase2(recorder: Recorder, install_apps: bool) -> None:
     check('close VS Code', 'pkill -u amity -f /usr/share/code/code; sleep 2; true')
 
 
-def serve_directory(directory: Path) -> str:
+def serve_directory(directory: Path, port: int = 0) -> str:
     """Serve build outputs to the guest. The server listens on host loopback
     only; the guest reaches it through QEMU user networking at 10.0.2.2."""
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(directory))
     handler.log_message = lambda *args: None  # type: ignore[method-assign]
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', port), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f'http://10.0.2.2:{server.server_address[1]}'
 
@@ -1150,6 +1150,52 @@ def phase7(recorder: Recorder, host_url: str | None = None) -> None:
     session_is_clean(recorder)
 
 
+def phase8(recorder: Recorder, stage: str, version: str) -> None:
+    """A test release (decision 0009, 0010): started from its stick it shows the installer
+    and lays out a blank disk with the real systemd-repart; started from that disk it is an
+    installed system with two slots and the first-run setup; updated, the other slot holds
+    the new version and the computer starts it."""
+    check, expect = recorder.check, recorder.expect
+    check('the release runs', 'cat /etc/os-release', rf'IMAGE_VERSION={re.escape(version)}|VERSION_ID="?{re.escape(version)}', required=False)
+    check('/usr is read-only and verified', 'findmnt -no FSTYPE,OPTIONS /usr; dmsetup ls --target verity 2>/dev/null | head -3', r'erofs.*\bro\b', required=False)
+    check('the disks', 'lsblk -o NAME,SIZE,TYPE,PARTLABEL,PARTTYPENAME,MOUNTPOINTS', required=False)
+    if stage == 'install':
+        check('started from the stick, the setup session runs the installer', 'cat /run/amityos/setup.env; systemctl is-active amity-setup.service', r'AMITY_SETUP_PROGRAM=amity-install[\s\S]*active', required=False)
+        recorder.wait_state('the installer is on the screen', lambda s: any(w['app_id'] == 'org.amityos.Install' for w in s['windows']), 120, required=False)
+        recorder.screenshot('80-installer', settle=5)
+        # The installer's privileged part, run as the polkit rule lets the setup session's
+        # user run it, on the blank disk (no encryption: the VM has no TPM and the run
+        # needs no passphrase at the next start).
+        check('the blank disk is offered', "lsblk -dno PATH,SIZE /dev/vdb", r'/dev/vdb', required=False)
+        check('install onto it',
+              "printf '%s' '{\"disk\": \"/dev/vdb\", \"locale\": \"en_US.UTF-8\", \"layout\": \"us\", \"encrypt\": \"off\"}' > /run/choice.json; "
+              "runuser -u amity-setup -- pkexec amity-install --apply /run/choice.json </dev/null 2>&1 | tail -5; echo exit=${PIPESTATUS[0]}",
+              r'exit=0', timeout=1800, required=False)
+        check('the installed disk: the boot partition, both slots, the root partition',
+              'sfdisk -l /dev/vdb | tail -9; lsblk -no PARTLABEL /dev/vdb', r'_empty[\s\S]*root', required=False)
+        check('the boot partition was copied', 'mkdir -p /mnt/esp && mount -o ro /dev/vdb1 /mnt/esp && ls -R /mnt/esp/EFI | head -20; umount /mnt/esp', r'\.efi', required=False)
+        check('the installer\'s choices are on the root partition',
+              'mkdir -p /mnt/root && mount /dev/disk/by-partlabel/root /mnt/root 2>/dev/null || mount "$(lsblk -lnpo PATH,PARTLABEL /dev/vdb | awk \'$2=="root"{print $1}\')" /mnt/root; '
+              'cat /mnt/root/var/lib/amityos/etc/upper/locale.conf; umount /mnt/root', r'LANG=en_US\.UTF-8', required=False)
+    elif stage == 'installed':
+        check('started from the installed disk: two /usr slots', "lsblk -no PARTTYPENAME /dev/vda | grep -c 'Linux /usr (x86-64)$'", r'^2$', required=False)
+        check('the first-run setup runs (not the installer)', 'cat /run/amityos/setup.env; systemctl is-active amity-setup.service', r'^\s*active', required=False)
+        recorder.wait_state('the first-run setup is on the screen', lambda s: any(w['app_id'] == 'org.amityos.Setup' for w in s['windows']), 120, required=False)
+        recorder.screenshot('81-setup', settle=5)
+        check('the setup makes the account',
+              "printf '%s' '{\"locale\": \"en_US.UTF-8\", \"layout\": \"us\", \"time_zone\": \"UTC\", \"full_name\": \"Test Person\", \"user\": \"tester\", \"kinds\": [], \"amity\": {}}' > /run/plan.json; "
+              "echo 'lantern path 7' | runuser -u amity-setup -- pkexec amity-setup --apply /run/plan.json 2>&1 | tail -3; echo exit=${PIPESTATUS[1]}; id tester; cat /var/lib/amityos/setup-done",
+              r'exit=0[\s\S]*uid=[\s\S]*tester', timeout=900, required=False)
+        check('the account\'s session starts', 'systemctl stop amity-setup.service; sleep 3; /usr/libexec/amity-start; sleep 10; systemctl is-active amity-session@tester.service', r'^active', timeout=120, required=False)
+        check('the installer refuses on an installed system', "printf '%s' '{\"disk\": \"/dev/vda\", \"encrypt\": \"off\"}' > /run/c.json; amity-install --apply /run/c.json 2>&1; echo exit=$?", r'installed already[\s\S]*exit=1', required=False)
+    elif stage == 'update':
+        check('the update definitions and the release key', 'ls /usr/lib/sysupdate.d/; ls -l /usr/lib/systemd/import-pubring.pgp', r'12-usr\.transfer', required=False)
+        check('a newer version is offered', 'updatectl check 2>&1 | tail -5; /usr/lib/systemd/systemd-sysupdate list 2>&1 | tail -6', timeout=300, required=False)
+        check('it is installed into the other slot', '/usr/lib/systemd/systemd-sysupdate update 2>&1 | tail -8; echo exit=$?', r'exit=0', timeout=3600, required=False)
+        check('the other slot holds it, and both are in the boot menu', 'lsblk -no PARTLABEL /dev/vda; bootctl list --no-pager 2>&1 | grep -E "title|version" | head -8', required=False)
+    recorder.save()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial-port', type=int, required=True)
@@ -1157,7 +1203,10 @@ def main() -> None:
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--boot-timeout', type=int, default=240)
     parser.add_argument('--skip-apps', action='store_true')
-    parser.add_argument('--suite', choices=['phase2', 'phase3', 'phase3-apps', 'phase3-multi', 'phase7', 'exec'], default='phase2')
+    parser.add_argument('--suite', choices=['phase2', 'phase3', 'phase3-apps', 'phase3-multi', 'phase7', 'phase8', 'exec'], default='phase2')
+    parser.add_argument('--stage', choices=['install', 'installed', 'update'], default='install', help='with --suite phase8')
+    parser.add_argument('--version', default='', help='with --suite phase8: the release under test')
+    parser.add_argument('--serve-port', type=int, default=0, help='the port to serve --serve on (an update address names it)')
     parser.add_argument('--vnc-port', type=int, default=0, help='VNC server of the second display head (phase3-multi)')
     parser.add_argument('--exec', action='append', default=[], dest='commands',
                         help='with --suite exec: a command to run on the guest (repeatable); {host} is the host URL')
@@ -1185,6 +1234,10 @@ def main() -> None:
         elif args.suite == 'phase3-apps':
             start_session(recorder, serve_directory(args.serve) if args.serve else None)
             phase3_apps(recorder)
+        elif args.suite == 'phase8':
+            if args.serve:
+                serve_directory(args.serve, args.serve_port)
+            phase8(recorder, args.stage, args.version)
         elif args.suite == 'phase7':
             host = serve_directory(args.serve) if args.serve else None
             start_session(recorder, host)
