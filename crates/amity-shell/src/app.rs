@@ -2903,6 +2903,7 @@ impl Shell {
                     workspace: None,
                     folder: None,
                     attachment: Some(path),
+                    tools: Vec::new(),
                 };
                 on_worker(
                     move || {
@@ -3287,6 +3288,7 @@ impl Shell {
             workspace,
             folder: None,
             attachment: None,
+            tools: Vec::new(),
         };
         on_worker(
             move || {
@@ -5044,6 +5046,7 @@ impl Shell {
                     workspace: self.prompt.workspace.map(|kind| kind.title().to_owned()),
                     folder: Some(self.prompt.folder_path.clone()).filter(|path| path.is_absolute()),
                     attachment: None,
+                    tools: Vec::new(),
                 };
                 self.prompt.busy = true;
                 self.prompt.notice = None;

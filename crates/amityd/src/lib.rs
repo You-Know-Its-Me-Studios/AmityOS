@@ -76,6 +76,8 @@ pub struct Request {
     pub folder: Option<PathBuf>,
     /// A file it is about: a screenshot the user asked about.
     pub attachment: Option<PathBuf>,
+    /// The tools the user lets Amity use for it ("Files", "Terminal", "Browser").
+    pub tools: Vec<String>,
 }
 
 impl Request {
@@ -301,6 +303,9 @@ impl ActivityLog {
         }
         if let Some(file) = &request.attachment {
             line.push_str(&format!(", with {}", file.display()));
+        }
+        if !request.tools.is_empty() {
+            line.push_str(&format!(", may use {}", request.tools.join(", ")));
         }
         line.push_str(&format!("; {outcome}"));
         let mut lines: Vec<String> = fs::read_to_string(&path)
@@ -602,6 +607,7 @@ mod tests {
                 workspace: Some("Web app".into()),
                 folder: Some(PathBuf::from("/home/amity/projects")),
                 attachment: None,
+                tools: Vec::new(),
             })
             .unwrap();
         // Only the user can read what they asked.

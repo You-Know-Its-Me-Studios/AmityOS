@@ -643,7 +643,13 @@ impl Editor {
                     .and_then(|path| path.parent())
                     .map(|folder| folder.to_owned());
                 Task::perform(
-                    service::choose(connection, service::Choose::Open { folder }),
+                    amity_portal::choose(
+                        connection,
+                        service::APP_ID,
+                        amity_portal::Choose::Open { folder },
+                        filters(),
+                        Some(0),
+                    ),
                     |result| Message::Chosen(Choosing::Open, result),
                 )
             }
@@ -711,8 +717,15 @@ impl Editor {
             .as_deref()
             .and_then(|path| path.parent())
             .map(|folder| folder.to_owned());
+        let text_file = name.ends_with(".txt");
         Task::perform(
-            service::choose(connection, service::Choose::SaveAs { name, folder }),
+            amity_portal::choose(
+                connection,
+                service::APP_ID,
+                amity_portal::Choose::SaveAs { name, folder },
+                filters(),
+                Some(usize::from(text_file)),
+            ),
             move |result| Message::Chosen(Choosing::SaveAs(index), result),
         )
     }
@@ -1590,6 +1603,23 @@ fn selection_fill() -> Color {
         a: 0.27,
         ..theme::accent_color()
     }
+}
+
+/// The kinds of file the Editor offers in the file chooser.
+fn filters() -> amity_portal::Filters {
+    [
+        ("Markdown (.md)", vec!["*.md", "*.markdown"]),
+        ("Text (.txt)", vec!["*.txt"]),
+        ("All files", vec!["*"]),
+    ]
+    .into_iter()
+    .map(|(name, globs)| {
+        (
+            name.to_owned(),
+            globs.into_iter().map(|glob| (0, glob.to_owned())).collect(),
+        )
+    })
+    .collect()
 }
 
 /// The fill of Amity's toolbar (screenshot 19).

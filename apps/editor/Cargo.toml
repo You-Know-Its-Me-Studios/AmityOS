@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 amity-markdown = { path = "../../crates/amity-markdown" }
+amity-portal = { path = "../../crates/amity-portal" }
 amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
 amityd = { path = "../../crates/amityd" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

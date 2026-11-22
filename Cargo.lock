@@ -131,6 +131,7 @@ name = "amity-editor"
 version = "0.1.0"
 dependencies = [
  "amity-markdown",
+ "amity-portal",
  "amity-ui",
  "amityd",
  "chrono",
@@ -191,6 +192,14 @@ dependencies = [
 [[package]]
 name = "amity-net"
 version = "0.1.0"
+
+[[package]]
+name = "amity-portal"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "zbus",
+]
 
 [[package]]
 name = "amity-settings"
