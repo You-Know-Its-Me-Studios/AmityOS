@@ -9,6 +9,7 @@
 //! a reader never sees half of it. Unknown fields are ignored and missing ones take
 //! their default, so an older and a newer component can share a file.
 
+pub mod displays;
 pub mod shortcuts;
 
 use std::{
