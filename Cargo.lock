@@ -247,6 +247,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-setup"
+version = "0.1.0"
+dependencies = [
+ "amity-config",
+ "amity-net",
+ "amity-ui",
+ "amityd",
+ "iced",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amity-shell"
 version = "0.1.0"
 dependencies = [
