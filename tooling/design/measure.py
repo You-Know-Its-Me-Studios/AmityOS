@@ -21,6 +21,12 @@ Batch form: measure.py FILE, where each line of FILE is one probe:
     NN moved DX,DY            in a capture, what follows stands DX,DY from the reference's
                               place (a dialog that is shorter than the reference's stands
                               lower): it is measured there. `NN moved 0,0` ends it
+    NN moved find X0,Y0,X1,Y1 [RX,RY]
+                              the same, for a part whose place in a capture depends on
+                              the system (a popup above a taskbar button that stands
+                              elsewhere): the capture is searched up to RX,RY (default
+                              160,16) around the reference's place for the reference's
+                              box X0,Y0,X1,Y1, and what follows is measured where it is
 
 A single probe can also be given as arguments.
 """
@@ -186,9 +192,45 @@ def text_box(image, rect):
             background, strongest)
 
 
+def find_offset(number, box, reach):
+    """Where the reference's part in `box` (logical px) stands in the capture: the offset,
+    within `reach`, at which the capture is most like the reference there. First by whole
+    logical pixels, then by half ones."""
+    import numpy as np
+
+    matches = sorted(SRC.glob(f'{number} - *.png'))
+    reference = np.asarray(Image.open(matches[0]).convert('RGB'), dtype=np.float32)
+    capture = np.asarray(load(number), dtype=np.float32)
+    x0, y0, x1, y1 = (int(round(v * 2)) for v in box)
+    rx, ry = (int(round(v * 2)) for v in reach)
+    part = reference[y0:y1, x0:x1]
+
+    def unlike(dx, dy):
+        if y0 + dy < 0 or x0 + dx < 0 or y1 + dy > capture.shape[0] or x1 + dx > capture.shape[1]:
+            return float('inf')
+        return float(np.abs(capture[y0 + dy:y1 + dy, x0 + dx:x1 + dx] - part).mean())
+
+    coarse = min((unlike(dx, dy), dx, dy) for dy in range(-ry, ry + 1, 2) for dx in range(-rx, rx + 1, 2))
+    _, cx, cy = coarse
+    fine = min((unlike(dx, dy), dx, dy) for dy in (cy - 1, cy, cy + 1) for dx in (cx - 1, cx, cx + 1))
+    return fine[1] / 2, fine[2] / 2
+
+
 def probe(args):
     global MOVED
     number, mode = args[0], args[1]
+    if mode == 'moved' and args[2] == 'find':
+        if OVERRIDE is None:
+            MOVED = (0.0, 0.0)
+            print(f'{" ".join(args)}:\n   what follows is measured where the part stands')
+            return
+        MOVED = (0.0, 0.0)
+        box = [float(v) for v in args[3].split(',')]
+        reach = [float(v) for v in args[4].split(',')] if len(args) > 4 else [160.0, 16.0]
+        MOVED = find_offset(number, box, reach)
+        print(f'{" ".join(args)}:\n   what follows is measured where the part stands: '
+              f'{MOVED[0]:g},{MOVED[1]:g} from the reference\'s place')
+        return
     if mode == 'moved':
         MOVED = tuple(float(v) for v in args[2].split(','))
         print(f'{" ".join(args)}:\n   what follows is measured {MOVED[0]:g},{MOVED[1]:g} from the reference\'s place')

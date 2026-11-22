@@ -116,6 +116,11 @@ def probe_report(probe_file, capture):
                         extra = f'  ink {ink_a} (ref {ink_e})'
                 print(f'{label:34} dx {dx:+6.1f} dy {dy:+6.1f} dw {dw:+6.1f} dh {dh:+6.1f}{flag}{extra}')
                 continue
+        if kind == 'moved':
+            # Where what follows is measured: for a part that is found, the capture says
+            # something else than the reference, and that is no difference.
+            print(f'{label:34} {actual}')
+            continue
         if kind == 'corner':
             e, a = numbers(expected), numbers(actual)
             close = len(e) >= 1 and len(a) >= 1 and abs(e[0] - a[0]) <= 0.75

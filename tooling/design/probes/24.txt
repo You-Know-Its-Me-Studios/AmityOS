@@ -1,0 +1,54 @@
+# The Wi-Fi picker above its taskbar button (24). The picker stands by its button, and
+# the build's button is where the full taskbar of screenshot 01 has it (gaps.md 2.35):
+# the panel is found, and measured where it is.
+24 moved find 905,795,1295,812
+24 corner 1290,242 tr
+24 corner 910,808 bl
+# The heading and the switch
+24 text 925,265,990,292
+24 rect 1224,277 0
+# The connected network
+24 rect 930,306 1
+24 text 938,330,966,356
+24 words 972,316,1110,336
+24 words 972,338,1160,352
+# Disconnect's outline is too faint for a box measurement (verification README)
+24 text 1180,334,1252,354
+24 text 938,376,990,392
+24 text 1046,376,1090,392
+24 text 1154,376,1172,392
+24 words 938,393,1040,410
+24 words 1046,393,1100,410
+24 words 1154,393,1272,410
+# The other networks: the one opened for its password, then the others
+24 text 929,442,1070,456
+24 corner 927,468 tl
+24 corner 1273,600.5 br
+24 text 934,478,962,500
+24 words 966,480,1110,497
+24 text 1244,478,1266,500
+24 rect 940,511 1
+24 corner 937,508 tl
+24 text 958,520,1030,538
+24 text 1226,516,1254,540
+24 text 1112,563,1168,584
+24 corner 1181.5,558 tl
+24 text 1188,563,1258,584
+24 text 934,614,962,636
+24 words 966,615,1110,634
+24 text 1244,614,1266,636
+24 text 934,660,962,682
+24 words 966,660,1110,680
+24 text 1220,662,1270,679
+24 text 934,705,962,727
+24 words 966,706,1110,726
+24 text 1244,705,1266,727
+# The line and the two links
+24 text 940,745,1260,756
+24 text 934,764,1070,784
+24 text 1150,763,1272,786
+# The taskbar's button, filled while the picker is open
+24 corner 1293,836 tl
+24 corner 1333,876 br
+# The arcs only: the taskbar of 01 draws the dot under them (gaps.md)
+24 text 1302,846,1324,859.5

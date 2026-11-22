@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""A stand-in for NetworkManager's `nmcli`, for tests and captures on a machine without
+Wi-Fi: it answers the requests the Wi-Fi picker makes, from a neighbourhood kept in a
+file, and writes down what it was asked.
+
+The file is named by AMITY_STANDIN_NMCLI (JSON):
+
+    {"device": "wlan0", "enabled": true, "connected": "Name or null", "address": "…",
+     "kept": ["names NetworkManager keeps"], "secrets": {"kept name": "its password"},
+     "slow": 0,
+     "networks": [{"ssid": "…", "signal": 82, "security": "WPA2", "frequency": 5180,
+                   "rate": 866, "password": "…"}]}
+
+`slow` makes connecting take that many seconds. Every request is added to the file's
+sibling `nmcli.log`, one a line, with a note when a
+password file was given: whether only its owner could read it, and whether what it held
+was the network's password. A password is never in the log.
+"""
+import json
+import os
+import stat
+import sys
+import time
+import uuid
+
+state_path = os.environ.get('AMITY_STANDIN_NMCLI')
+if not state_path:
+    sys.stderr.write('Error: no neighbourhood (AMITY_STANDIN_NMCLI).\n')
+    sys.exit(8)
+with open(state_path, encoding='utf-8') as file:
+    state = json.load(file)
+arguments = sys.argv[1:]
+note = ''
+
+
+def save():
+    with open(state_path + '.new', 'w', encoding='utf-8') as file:
+        json.dump(state, file)
+    os.replace(state_path + '.new', state_path)
+
+
+def escape(field):
+    return str(field).replace('\\', '\\\\').replace(':', '\\:')
+
+
+def fail(words, code=4):
+    log(code)
+    sys.stderr.write(f'Error: {words}\n')
+    sys.exit(code)
+
+
+def log(code=0):
+    with open(os.path.join(os.path.dirname(state_path), 'nmcli.log'), 'a', encoding='utf-8') as file:
+        file.write(' '.join(arguments) + (f'   [{note}]' if note else '') + (f'   -> {code}' if code else '') + '\n')
+
+
+def value_after(word):
+    return arguments[arguments.index(word) + 1] if word in arguments else None
+
+
+def network(name):
+    return next((n for n in state['networks'] if n['ssid'] == name), None)
+
+
+words = [a for a in arguments if a not in ('-t',)]
+joined = ' '.join(arguments)
+device = state.get('device')
+
+if 'device status' in joined:
+    if device:
+        connected = state.get('connected')
+        print(f"{device}:wifi:{'connected' if connected else 'disconnected'}:{escape(connected or '')}")
+    print('enp3s0:ethernet:unavailable:')
+    print('lo:loopback:unmanaged:')
+elif joined.endswith('WIFI radio'):
+    print('enabled' if state.get('enabled') else 'disabled')
+elif 'radio wifi' in joined:
+    state['enabled'] = arguments[-1] == 'on'
+    if not state['enabled']:
+        state['connected'] = None
+    save()
+elif 'device wifi list' in joined:
+    for n in state['networks']:
+        if n.get('hidden') and state.get('connected') != n['ssid']:
+            continue
+        star = '*' if state.get('connected') == n['ssid'] else ' '
+        print(':'.join([star, escape(n['ssid']), str(n['signal']), escape(n.get('security', '')),
+                        f"{n['frequency']} MHz", f"{n['rate']} Mbit/s"]))
+elif 'device show' in joined:
+    if state.get('connected'):
+        address = state.get('address', '192.168.0.18')
+        wanted = (value_after('-f') or 'IP4.ADDRESS').split(',')
+        lines = {
+            'GENERAL.HWADDR': ['GENERAL.HWADDR:' + escape('3A:1F:0C:52:9E:04')],
+            'IP4.ADDRESS': [f'IP4.ADDRESS[1]:{address}/24'],
+            'IP4.GATEWAY': ['IP4.GATEWAY:' + address.rsplit('.', 1)[0] + '.1'],
+            'IP4.DNS': ['IP4.DNS[1]:' + address.rsplit('.', 1)[0] + '.1'],
+            'IP6.ADDRESS': ['IP6.ADDRESS[1]:' + escape('fe80::381f:cff:fe52:9e04/64')],
+        }
+        for field in wanted:
+            for line in lines.get(field, []):
+                print(line)
+elif 'connection show' in joined and 'key-mgmt' in joined:
+    name = value_after('id')
+    profile = state.get('profiles', {}).get(name, {})
+    found = network(name) or {}
+    management = profile.get('key-mgmt') or ('sae' if found.get('security') == 'WPA3' else 'wpa-psk' if found.get('security') else '')
+    print(f'802-11-wireless-security.key-mgmt:{management}')
+elif 'connection show' in joined:
+    fields = (value_after('-f') or 'NAME,TYPE').split(',')
+    autoconnect = state.get('autoconnect', {})
+    rows = [(name, '802-11-wireless') for name in state.get('kept', [])] + [('Wired connection 1', '802-3-ethernet')]
+    for name, kind in rows:
+        values = {'NAME': escape(name), 'TYPE': kind,
+                  'AUTOCONNECT': 'yes' if autoconnect.get(name, True) else 'no',
+                  'ACTIVE': 'yes' if state.get('connected') == name else 'no'}
+        print(':'.join(values[field] for field in fields))
+elif 'connection modify' in joined:
+    state.setdefault('autoconnect', {})[value_after('id')] = value_after('connection.autoconnect') == 'yes'
+    save()
+elif 'connection add' in joined:
+    name = value_after('con-name')
+    state.setdefault('kept', [])
+    if name not in state['kept']:
+        state['kept'].append(name)
+    added = str(uuid.uuid4())
+    state.setdefault('profiles', {})[name] = {
+        'key-mgmt': value_after('wifi-sec.key-mgmt'),
+        'hidden': value_after('802-11-wireless.hidden') == 'yes',
+        'uuid': added,
+    }
+    save()
+    print(f"Connection '{name}' ({added}) successfully added.")
+elif 'connection delete' in joined:
+    name = value_after('id')
+    if name is None:
+        name = next((known for known, profile in state.get('profiles', {}).items()
+                     if profile.get('uuid') == value_after('uuid')), None)
+    state['kept'] = [kept for kept in state.get('kept', []) if kept != name]
+    state.get('profiles', {}).pop(name, None)
+    save()
+elif 'connection up' in joined:
+    time.sleep(float(state.get('slow', 0)))
+    name = value_after('id')
+    found = network(name)
+    if not state.get('enabled') or found is None:
+        fail(f"Connection activation failed: No network with SSID '{name}' found.", 10)
+    given = None
+    secret = value_after('passwd-file')
+    if secret:
+        mode = stat.S_IMODE(os.stat(secret).st_mode)
+        with open(secret, encoding='utf-8') as file:
+            line = file.read().strip()
+        key, _, given = line.partition(':')
+        right = key == '802-11-wireless-security.psk' and given == found.get('password')
+        note = f"password file mode {mode:o}, password {'right' if right else 'wrong'}"
+        # The log names the file by what it is, not by where it was.
+        arguments[arguments.index('passwd-file') + 1] = 'FILE'
+    wanted = found.get('password')
+    remembered = state.get('secrets', {}).get(name)
+    if wanted and (given or remembered) != wanted:
+        fail('Connection activation failed: (7) Secrets were required, but not provided.')
+    if wanted:
+        state.setdefault('secrets', {})[name] = wanted
+    state['connected'] = name
+    save()
+elif 'device disconnect' in joined:
+    state['connected'] = None
+    save()
+else:
+    fail(f"this stand-in does not know: {joined}", 2)
+log()

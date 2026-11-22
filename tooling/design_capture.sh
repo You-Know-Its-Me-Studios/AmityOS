@@ -18,6 +18,8 @@
 #   key CHORD        press keys (super+space, Escape)
 #   type TEXT        type the rest of the line
 #   click X,Y        press the left button there (logical pixels)
+#   symbol NAME      press a status symbol of the taskbar (wifi, volume, battery), looked
+#                    for in a frame: its place moves with the width of the clock's text
 #   layer NAME       wait until the shell has a surface of that name (amity-launcher)
 #   wait SECONDS
 #   amity STATE      what Amity's stand-in is to act as from here on (offline, connected)
@@ -26,7 +28,10 @@
 # it, so that a capture neither depends on nor changes anybody's files. It holds two
 # small projects, three calendars with events of today and tomorrow, and a Desktop folder
 # with three folders and a file: lists that would be empty in an empty home have rows to
-# look at. Everything else on the screen is what the programs read from this system.
+# look at. The build machine has no Wi-Fi, battery, sound server or NetworkManager, so the
+# session runs on the stand-in computer of tooling/stand-ins/computer.sh, which has them:
+# the programs read it as they read a real one. Everything else on the screen is what the
+# programs read from this system.
 #
 # The frame is written when everything asked for is on the screen and nothing has been
 # redrawn for a moment.
@@ -34,6 +39,7 @@
 # AMITY_CAPTURE_KEEP=1 keeps the logs. Exit status: 0 captured, 1 failed, 3 not run
 # (binaries missing).
 set -u
+. /mnt/f/AmityOS/tooling/stand-ins/computer.sh
 
 # Fills the capture's home directory.
 capture_home() {
@@ -89,6 +95,7 @@ main() {
     local log=$runtime/amity-comp.log status=0 home=$runtime/home
     rm -f "$out"
     capture_home "$home"
+    stand_in_computer "$runtime/computer"
     echo connected >"$runtime/link"
 
     # Software rendering on purpose (Mesa llvmpipe and lavapipe): the same pixels on
@@ -101,7 +108,8 @@ main() {
     local -a session=(HOME="$home" USER="${USER:-root}" XDG_RUNTIME_DIR="$runtime"
         AMITY_CONFIG_DIR="$runtime/config" AMITY_STATE_DIR="$runtime/state"
         AMITY_CLOUD_STAND_IN="file:$runtime/link")
-    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_SESSION_ID \
+    on_stand_in_computer "$runtime/computer" \
+        env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_SESSION_ID \
         "${session[@]}" \
         AMITY_COMP_HEADLESS_SIZE="$size" AMITY_COMP_HEADLESS_SCALE="$scale" \
         AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
@@ -141,7 +149,8 @@ main() {
                 sleep 0.25
             done
             [ -n "$socket" ] || echo "WARNING: the compositor did not name its Wayland socket"
-            env -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME "${session[@]}" \
+            on_stand_in_computer "$runtime/computer" \
+                env -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME "${session[@]}" \
                 WAYLAND_DISPLAY="$socket" "${extra[@]}" "$@" >"$runtime/client.log" 2>&1 &
             client=$!
         fi
@@ -171,6 +180,18 @@ main() {
                     key) request "/key?$rest" >/dev/null; sleep 0.4 ;;
                     type) request "/type?$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$rest")" >/dev/null; sleep 0.4 ;;
                     click) request "/click?$rest" >/dev/null; sleep 0.4 ;;
+                    symbol)
+                        local frame=$runtime/frame.ppm found=
+                        for _ in 1 2 3 4 5; do
+                            rm -f "$frame"
+                            request "/capture?$frame" >/dev/null
+                            for _ in $(seq 1 40); do [ -s "$frame" ] && break; sleep 0.25; done
+                            sleep 0.3
+                            found=$(python3 /mnt/f/AmityOS/tooling/stand-ins/find_symbols.py "$frame" "$rest" "$scale" 2>/dev/null) && break
+                        done
+                        rm -f "$frame"
+                        [ -n "$found" ] || { echo "FAIL: no $rest symbol in the taskbar"; status=1; break; }
+                        request "/click?${found/ /,}" >/dev/null; sleep 0.4 ;;
                     layer) until_state "\"$rest\"" || { echo "FAIL: no surface $rest"; status=1; break; }; sleep 0.5 ;;
                     wait) sleep "$rest" ;;
                     amity) echo "$rest" >"$runtime/link" ;;

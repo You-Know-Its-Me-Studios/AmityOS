@@ -1,0 +1,11 @@
+# The Wi-Fi picker above its taskbar button (24): a press on the Wi-Fi symbol opens it,
+# and the keyboard opens the first of the other networks for its password (the switch,
+# Disconnect, then the first network).
+symbol wifi
+layer amity-wifi
+wait 1.5
+key Tab
+key Tab
+key Tab
+key Return
+wait 1.5

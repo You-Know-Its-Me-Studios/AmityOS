@@ -13,3 +13,10 @@
 01 text 20,238,124,290
 01 text 36,296,110,309
 01 text 20,336,124,392
+# The status symbols. The build's taskbar has no workspace yet, so they stand further
+# right than in the reference: they are found, and measured where they are.
+01 moved find 1088,846,1200,868 160,4
+01 text 1090,846,1114,868
+01 text 1132,846,1156,868
+01 text 1170,846,1196,868
+01 moved 0,0
