@@ -7,6 +7,7 @@
 //!   amity-task exec PROGRAM [ARGUMENT…]   run once, without keeping it, for 60 seconds
 //!   amity-task log ID                a job's output
 //!   amity-task cancel ID             stop a running job
+//!   amity-task explain ID            ask Amity why a job failed (its output goes with it)
 //!   amity-task remove NAME
 //!
 //! The exit status is the job's when one ran, 2 for a mistake in the command, 1 otherwise.
@@ -198,6 +199,27 @@ fn run(arguments: &[String]) -> Result<ExitCode, Problem> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Some("explain") => {
+            let id: u64 = word(1)
+                .and_then(|id| id.parse().ok())
+                .ok_or_else(|| Problem::Invalid("explain needs a job's number.".to_owned()))?;
+            let job = amity_tasks::jobs(&jobs_folder)
+                .into_iter()
+                .find(|job| job.id == id && job.space == session.space)
+                .ok_or_else(|| Problem::NotFound(format!("There is no job {id} in this Space.")))?;
+            let task_folder = amity_tasks::definitions(&folder)
+                .good
+                .into_iter()
+                .find(|definition| definition.name == job.task)
+                .map(|definition| PathBuf::from(definition.folder));
+            match amityd::wire::explain(&amityd::explain::Target::Task(job.id), task_folder) {
+                Ok(reply) => {
+                    println!("{}", reply.text);
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(error) => Err(Problem::Failed(error.to_string())),
+            }
+        }
         Some("remove") => {
             let name = word(1).ok_or_else(|| Problem::Invalid("remove needs a name.".to_owned()))?;
             amity_tasks::remove(&folder, name)?;
@@ -227,6 +249,9 @@ fn follow(session: &amity_tasks::Session, definition: &Definition) -> Result<Exi
             ""
         }
     );
+    if !matches!(job.state, State::Exited(0) | State::Cancelled) {
+        println!("Ask Amity why: amity-task explain {}", job.id);
+    }
     Ok(match job.state {
         State::Exited(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         _ => ExitCode::from(1),
