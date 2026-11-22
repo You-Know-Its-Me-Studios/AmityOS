@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Amity
+Comment=Ask Amity about your work
+Exec=amity-chat
+Icon=org.amityos.Amity
+Terminal=false
+Categories=Utility;
+Keywords=assistant;ai;chat;ask;help;
+StartupWMClass=org.amityos.Amity
