@@ -14,7 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate. Version 4 added the
 /// messages for the shortcut sheet, Settings, a terminal and the user's own shortcuts.
-pub const SHELL_PROTOCOL_VERSION: u32 = 6;
+pub const SHELL_PROTOCOL_VERSION: u32 = 7;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -67,6 +67,63 @@ pub struct WindowInfo {
     /// The Space the window's application runs in (decision 0011); 1 is Personal.
     #[serde(default = "personal_space")]
     pub space: u64,
+    /// Where it is, title bar included, in logical pixels of the whole desktop: where it
+    /// would be shown when it is minimized or its Space is not shown. `None` before it is
+    /// placed.
+    #[serde(default)]
+    pub place: Option<[i32; 4]>,
+}
+
+/// One window drawn small by the compositor while the shell shows the workspace overview:
+/// the window's picture is fitted into the rectangle, in logical pixels of the overview's
+/// surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Thumbnail {
+    pub id: u64,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// The layouts a window can be snapped into (design screenshot 10): each a list of zones,
+/// as fractions of the work area (x, y, width, height).
+pub mod snap {
+    const THIRD: f32 = 1.0 / 3.0;
+    const TWO_THIRDS: f32 = 2.0 / 3.0;
+
+    pub const LAYOUTS: [&[(f32, f32, f32, f32)]; 6] = [
+        // Halves.
+        &[(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)],
+        // Two thirds and a third.
+        &[(0.0, 0.0, TWO_THIRDS, 1.0), (TWO_THIRDS, 0.0, THIRD, 1.0)],
+        // Thirds.
+        &[
+            (0.0, 0.0, THIRD, 1.0),
+            (THIRD, 0.0, THIRD, 1.0),
+            (TWO_THIRDS, 0.0, THIRD, 1.0),
+        ],
+        // A half, and two quarters beside it.
+        &[(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)],
+        // Quarters.
+        &[
+            (0.0, 0.0, 0.5, 0.5),
+            (0.5, 0.0, 0.5, 0.5),
+            (0.0, 0.5, 0.5, 0.5),
+            (0.5, 0.5, 0.5, 0.5),
+        ],
+        // Two thirds and a third above, the whole width below.
+        &[
+            (0.0, 0.0, TWO_THIRDS, TWO_THIRDS),
+            (TWO_THIRDS, 0.0, THIRD, TWO_THIRDS),
+            (0.0, TWO_THIRDS, 1.0, THIRD),
+        ],
+    ];
+
+    /// The zone of a layout, if there is one.
+    pub fn zone(layout: u8, zone: u8) -> Option<(f32, f32, f32, f32)> {
+        LAYOUTS.get(usize::from(layout))?.get(usize::from(zone)).copied()
+    }
 }
 
 fn personal_space() -> u64 {
@@ -101,6 +158,18 @@ pub enum CompositorMessage {
     },
     /// The launcher shortcut was pressed.
     ToggleLauncher,
+    /// The overview's shortcut was pressed: it opens, or closes when it is open.
+    Overview,
+    /// The shortcut for the next (1) or previous (-1) workspace was pressed.
+    StepWorkspace {
+        step: i32,
+    },
+    /// The snap layouts' shortcut was pressed while window `id` has the keyboard; `place`
+    /// is where it is (logical pixels of its output).
+    SnapLayouts {
+        id: u64,
+        place: [i32; 4],
+    },
     /// Close transient shell surfaces such as the launcher.
     Dismiss,
     /// The power key or its shortcut was pressed: show the power dialog.
@@ -203,6 +272,18 @@ pub enum ShellMessage {
     /// Show the windows of this Space and hide the others' (they keep running).
     VisibleSpace {
         id: u64,
+    },
+    /// The workspace overview: these windows are drawn small, above the overview's surface
+    /// (`amity-overview`) and below the shell's popups, and no window is drawn where it
+    /// is. Empty when the overview closes.
+    Overview {
+        thumbnails: Vec<Thumbnail>,
+    },
+    /// Puts window `id` into zone `zone` of snap layout `layout` ([`snap::LAYOUTS`]).
+    Snap {
+        id: u64,
+        layout: u8,
+        zone: u8,
     },
     /// Ask the application to close a window; it may refuse.
     Close {
@@ -348,6 +429,7 @@ mod tests {
             fullscreen: false,
             output: Some("Virtual-1".into()),
             space: 1,
+            place: None,
         }
     }
 
@@ -436,6 +518,7 @@ mod tests {
                 fullscreen: false,
                 output: Some(worst.clone()),
                 space: 1,
+                place: None,
             })
             .collect();
         let line = encode(&CompositorMessage::Windows {
