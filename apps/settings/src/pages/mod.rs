@@ -3,6 +3,7 @@
 pub mod about;
 pub mod amity;
 pub mod appearance;
+pub mod desktops;
 pub mod developer;
 pub mod displays;
 pub mod keyboard;
@@ -19,10 +20,7 @@ use amity_ui::{
     theme,
     tokens::{radius, typography},
 };
-use iced::{
-    widget::{column, space},
-    Element, Padding, Task,
-};
+use iced::{Padding, Task};
 
 /// What the pages say about the link to Amity Cloud.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,16 +184,6 @@ impl Page {
     pub fn from_name(name: &str) -> Option<Page> {
         Page::ALL.into_iter().find(|page| page.name() == name)
     }
-}
-
-/// A page that is not built yet: its title only.
-pub fn placeholder<'a, Message: 'a>(page: Page) -> Element<'a, Message> {
-    column![
-        crate::page_title(page.title()),
-        space().height(24),
-        label("This page is being built.", typography::BODY).color(theme::muted()),
-    ]
-    .into()
 }
 
 #[cfg(test)]

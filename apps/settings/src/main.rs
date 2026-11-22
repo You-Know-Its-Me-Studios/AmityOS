@@ -66,6 +66,7 @@ pub enum Message {
     Displays(pages::displays::Message),
     Privacy(pages::privacy::Message),
     Updates(pages::updates::Message),
+    Desktops(pages::desktops::Message),
     Keyboard(pages::keyboard::Message),
 }
 
@@ -82,6 +83,7 @@ struct Settings {
     displays: pages::displays::Model,
     privacy: pages::privacy::Model,
     updates: pages::updates::Model,
+    desktops: pages::desktops::Model,
     keyboard: pages::keyboard::Model,
 }
 
@@ -126,6 +128,7 @@ impl Settings {
             displays: pages::displays::Model::load(),
             privacy: pages::privacy::Model::load(),
             updates: pages::updates::Model::load(),
+            desktops: pages::desktops::Model::load(),
             keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
@@ -147,6 +150,7 @@ impl Settings {
             "displays": (self.page == Page::Displays).then(|| self.displays.state()),
             "privacy": (self.page == Page::Privacy).then(|| self.privacy.state()),
             "updates": (self.page == Page::Updates).then(|| self.updates.state()),
+            "desktops": (self.page == Page::Desktops).then(|| self.desktops.state()),
         });
         // In one step, so that a reader never sees half of it.
         let path = std::path::PathBuf::from(path);
@@ -169,6 +173,10 @@ impl Settings {
             // What the network page shows is read again every three seconds.
             iced::time::every(std::time::Duration::from_secs(3))
                 .map(|_| Message::Network(pages::network::Message::Tick))
+        } else if self.page == Page::Desktops {
+            // The shell writes the workspaces when the user switches.
+            iced::time::every(std::time::Duration::from_secs(2))
+                .map(|_| Message::Desktops(pages::desktops::Message::Tick))
         } else if self.page == Page::Displays {
             // What the compositor says of the displays is read every second.
             iced::time::every(std::time::Duration::from_secs(1))
@@ -197,6 +205,7 @@ impl Settings {
             Page::Displays => self.displays.shown().map(Message::Displays),
             Page::Privacy => self.privacy.shown().map(Message::Privacy),
             Page::Updates => self.updates.shown().map(Message::Updates),
+            Page::Desktops => self.desktops.shown().map(Message::Desktops),
             // Another page may have changed Amity's settings since this one was made.
             Page::Amity => {
                 self.amity = pages::amity::Model::load();
@@ -243,6 +252,7 @@ impl Settings {
             Message::Displays(message) => return self.displays.update(message).map(Message::Displays),
             Message::Privacy(message) => return self.privacy.update(message).map(Message::Privacy),
             Message::Updates(message) => return self.updates.update(message).map(Message::Updates),
+            Message::Desktops(message) => return self.desktops.update(message).map(Message::Desktops),
             Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
@@ -307,8 +317,8 @@ impl Settings {
             Page::Displays => pages::displays::view(&self.displays).map(Message::Displays),
             Page::Privacy => pages::privacy::view(&self.privacy).map(Message::Privacy),
             Page::Updates => pages::updates::view(&self.updates).map(Message::Updates),
+            Page::Desktops => pages::desktops::view(&self.desktops).map(Message::Desktops),
             Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
-            other => pages::placeholder(other),
         };
         // 18 below a page's last card: with that the Keyboard page ends at the window's
         // lower edge, as in its reference (33). A longer page scrolls; nothing is drawn at

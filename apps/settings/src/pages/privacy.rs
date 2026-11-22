@@ -281,7 +281,9 @@ fn title(kind: Kind) -> &'static str {
 /// has, "Unknown" when Flatpak could not be read.
 fn value_of(model: &Model, kind: Kind, names: &[String]) -> String {
     match (&model.reading, kind) {
-        (Some(Err(_)), Kind::Camera | Kind::Location | Kind::Microphone) if names.is_empty() => "Unknown".to_owned(),
+        (Some(Err(_)), Kind::Camera | Kind::Location | Kind::Microphone) if names.is_empty() => {
+            "Unknown".to_owned()
+        }
         _ if names.is_empty() && kind == Kind::Location => "Off".to_owned(),
         _ => privacy::value_words(names),
     }
