@@ -1,0 +1,10 @@
+[package]
+name = "amity-net"
+description = "The computer's networks as NetworkManager has them: what the Wi-Fi picker and Settings show and change"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
