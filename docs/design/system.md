@@ -136,7 +136,7 @@ Styles. "Line" is the line height. Sizes and weights are measured unless marked.
 | `small` | Inter | 400 | 13 / 18 | descriptions under row titles | 28 |
 | `window_title` | Inter | 500 | 13 / 18 | title bar text | 07 |
 | `overline` | Inter | 600 | 13 / 16, upper case, +0.05 em | section labels (12 px in table headers, 14 px on the sheet) | 28, 29, 04 |
-| `caption` | Inter | 500 | 12 / 16 | key caps, shortcuts in menus, tags | sheet, 20, 33 |
+| `caption` | Inter | 500 | 12 / 16 | key caps, tags (a menu's keys are 400: 8.4) | sheet, 20, 33 |
 | `micro` | Inter | 400 | 11 / 14 | date under the clock, "Workspace" caption | 01, 07 |
 | `code` | JetBrains Mono | 400 | 13 / 22 | terminal, code, paths, versions, addresses | sheet, 17 |
 
@@ -157,7 +157,7 @@ A 4 px grid with 2 px and 6 px for small insets:
 
 | Measurement | Value | Source |
 |---|---|---|
-| Menu padding; separator margins in menus | 6 | 20 |
+| Menu padding (inside its border); rows' insets; a separator's margins (5 above and below it, 6 in from the rows' edges) | 6 | 20 |
 | Inset of segments in a segmented control | 3 | 28 |
 | Gap between key caps | 4 | 01 |
 | Gap between taskbar buttons | 4 | 01 |
@@ -180,7 +180,7 @@ A 4 px grid with 2 px and 6 px for small insets:
 | `taskbar` | 20 | the taskbar | sheet; 07 |
 | `overlay` | 22 | dialogs and popups (measured 20 to 24) | 14, 15, 21 to 24 |
 | `launcher` | 24 | the launcher | sheet |
-| `menu` | 10 | context menus | 20 |
+| `menu` | 14 | the shell's menus (measured 13.8 to 14.0 on four corners), their rows 8; a dropdown's list inside a window keeps 10 (no reference shows one open) | 20 |
 
 Borders are 1 px `hairline` unless stated. A selected tile has a 2 px accent border
 (14, 28, 30).
@@ -198,6 +198,7 @@ of the four are fitted that way; a blur is twice the Gaussian's deviation, as in
 | `shadow_window` | 36 | 96 | black at 60% | application windows; a dialog on the desktop | fitted on 07 and 17; fits 15 |
 | `shadow_overlay` | 20 | 56 | black at 50% | popups, menus | **(inferred)** |
 | `shadow_popup` | 24 | 96 | black at 50% | a popup above the taskbar (the calendar) | fitted on 25 |
+| `shadow_menu` | 14 | 92 | black at 78% | menus | fitted on 20 (under the "Open with" menu) |
 | `shadow_toast` | 12 | 48 | black at 50% | notifications, the taskbar | fitted on 01 |
 | `shadow_dialog` | 36 | 110 | black at 85% | a dialog or the launcher on its scrim | fitted on 02 and 14 |
 
@@ -341,10 +342,15 @@ strengthened for contrast, see section 9).
 
 - **Sidebar row:** height 38, 40 apart, radius 9, icon 18, label `label`; selected:
   `selection` fill, `text` colour (07).
-- **Menu:** glass, radius 10, border `control_border`, padding 6. Header `overline` 12.
-  Rows height 34, 35 apart, radius 6, icon 16, label `body`, shortcut `caption` in
-  `muted` at the right. Highlighted row `selection_strong`. Separators `hairline` with 6
-  above and below. Destructive rows in `danger` (20).
+- **Menu** (measured on 20): `#0F0D26` at 97% (nearly opaque glass), radius 14, border
+  `text` at 12% (fainter than `control_border`), padding 6 inside the border. Header in
+  capitals, Inter 12 / 500 without letter spacing, `muted`, 24 above the first row.
+  Rows height 34, 35 apart, radius 8; symbol 16 in `accent_soft`, 10 from the row's
+  edge; label `body` at 14 (37 from the row's edge with a symbol, 10.5 without); keys
+  Inter 12 / 400 `muted`, 10.5 from the right. Highlighted row `selection_strong`.
+  Separators `separator`, 1 px, 6 from the rows above and below and 6 in from their
+  edges. Destructive rows in red 300 `#FCA5A5`, not `danger`. A recent file's name in
+  the code face at 13. Shadow `shadow_menu`.
 - **Table:** header row 36 with `overline` 12; rows 60; selected row `selection` (29).
 - **Tabs in a tab row:** row height 38 on `sunken`; active tab on `surface` with a 2 px
   accent line on top; an unsaved file shows a dot (19).

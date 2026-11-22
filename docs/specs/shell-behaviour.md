@@ -227,6 +227,22 @@ Design screenshots 09 and 01. Checked by `tooling/control_test.sh` on the headle
 - How busy the processor was since the reading before, and how much memory is in use (`/proc`).
 - The battery's charge and the time left, or until it is full while it charges (the kernel's power supply); Settings; the lock (screen 05, not built: cannot be pressed); the power dialog.
 
+### 2.14 The menus (redesign)
+
+Design screenshot 20. Checked by `tooling/menu_test.sh` on the headless compositor, with real windows (`foot`) of an application of the test's own.
+
+A menu stands on a surface of its own over the whole screen and has the keyboard. It opens where it was asked for and stays inside the screen with 8 to spare (above its point when there is no room below). Up and Down (and Tab) go through the rows that can be chosen, Enter chooses, Escape or a press beside it closes it, and a choice closes it before it is done. The keys a row shows choose that row while the menu is open. One menu is open at a time; any other of the shell's dialogs takes its place, and it takes theirs.
+
+**The desktop's menu** opens at a secondary press beside the desktop's items, its top left corner at the press: "Desktop", then
+- "New folder" (Ctrl Shift N) and "New file" (Ctrl N): a folder, or an empty file, of that name in the Desktop folder ("New folder 2" and so on when the name is taken; nothing is written over). The desktop shows it within a second. When there is no Desktop folder, or it cannot be written, a notification says so.
+- "Open terminal here" (Ctrl \`): the installed terminal, started in the Desktop folder.
+- "Ask Amity to tidy desktop": the launcher opens on Amity with "Tidy up my desktop" written in its field, for the user to send or change.
+- "Change wallpaper" and "Display settings": Settings at Appearance or Displays.
+
+**A taskbar button's menu** opens at a secondary press on the button, above the taskbar (below it when the taskbar is at the top), 4 left of the button. For an installed application it lists, under "Recent", the three files it used last that are still there, from the session's list of recently used files (`recently-used.xbel`, in which applications name themselves by their name or their program), each with the project it is in (the nearest folder above it with a Git repository, below the home folder) or its folder; a press opens the file with the application. Then "New window" (Ctrl Shift N), which starts the application again; "Pin to taskbar" or "Unpin from taskbar"; and "Close all windows" (in red) while it has windows, which asks each of its windows to close (an application may ask first, as for any close). Windows that name no application have no menu.
+
+**Pinned applications** (`pinned.json` in the settings, by their desktop file's id, at most 12) stand first in the taskbar in the order they were pinned: a pinned application's windows stand in its place, and one that is not running has a button that starts it. Nothing is pinned at first. Pins of applications that are no longer installed are left out.
+
 ### 2.10 The clock and the calendar above it (redesign)
 
 Design screenshot 25. Checked by `tooling/calendar_test.sh` on the headless compositor.
@@ -778,7 +794,7 @@ Content by pointer location:
 
 This section is brief because it is mostly file-manager behaviour.
 
-**On the Linux base** (design screenshot 01; checked by `tooling/launcher_test.sh`): the desktop shows "Home", the user's home folder, and after it what is in the user's Desktop folder (`XDG_DESKTOP_DIR` of `~/.config/user-dirs.dirs`, else `~/Desktop`; none when that file names the home folder itself), by name. It is read when the shell starts and again within a second of an entry being added, removed or renamed. The reading happens on a thread of its own, so that a folder that does not answer cannot stop the shell. A press selects, a press beside the items takes the selection away, and a second press on the same item within 500 ms opens it with `xdg-open`; when that ends with an error within five seconds, a notification says so (that nothing opens it, or that it is gone). A launcher (`.desktop`) is not started this way yet. Of what follows below, the keyboard, the context menu, the dialogs and deleting are not there yet, and there are no Spaces: the folder is the user's, not a Space's.
+**On the Linux base** (design screenshot 01; checked by `tooling/launcher_test.sh`): the desktop shows "Home", the user's home folder, and after it what is in the user's Desktop folder (`XDG_DESKTOP_DIR` of `~/.config/user-dirs.dirs`, else `~/Desktop`; none when that file names the home folder itself), by name. It is read when the shell starts and again within a second of an entry being added, removed or renamed. The reading happens on a thread of its own, so that a folder that does not answer cannot stop the shell. A press selects, a press beside the items takes the selection away, and a second press on the same item within 500 ms opens it with `xdg-open`; when that ends with an error within five seconds, a notification says so (that nothing opens it, or that it is gone). A launcher (`.desktop`) is not started this way yet. A secondary press beside the items opens the desktop's menu of screenshot 20 (§2.14), not the context menu described below. Of what follows below, the keyboard, an item's menu, the dialogs and deleting are not there yet, and there are no Spaces: the folder is the user's, not a Space's.
 
 - **Icons.** The visible Space's folder is shown as icons. Index 0 is always "Home", the folder itself. Icons fill column by column; rows per column = floor((display height − taskbar − 40·s) / (100·s)).
 - **Keyboard**, when no window is focused:
