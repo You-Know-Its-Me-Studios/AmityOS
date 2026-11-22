@@ -85,7 +85,7 @@ const EDGE: Color = Color::from_rgb8(0x43, 0x39, 0x6D);
 const AMITY_EDGE: Color = Color::from_rgb8(0x27, 0x25, 0x3A);
 const AMITY_FILL: Color = Color::from_rgb8(0x0F, 0x0D, 0x24);
 const CHOSEN: Color = Color::from_rgb8(0x24, 0x1A, 0x47);
-const NUMBER: Color = Color::from_rgb8(0x5E, 0x5A, 0x85);
+const NUMBER: Color = Color::from_rgb8(0x88, 0x85, 0xA5);
 const CHANGED: Color = Color::from_rgb8(0x14, 0x22, 0x2B);
 const ADDED: Color = Color::from_rgb8(0x4A, 0xDE, 0x80);
 const REMOVED: Color = Color::from_rgb8(0xFC, 0xA5, 0xA5);
@@ -101,7 +101,7 @@ const FIELD: Color = Color::from_rgb8(0x1E, 0x1A, 0x34);
 const FIELD_EDGE: Color = Color::from_rgb8(0x2D, 0x29, 0x45);
 const CHIP: Color = Color::from_rgb8(0x1F, 0x1B, 0x35);
 const OUTLINE: Color = Color::from_rgb8(0x3A, 0x36, 0x55);
-const PLACEHOLDER: Color = Color::from_rgb8(0x75, 0x75, 0x75);
+const PLACEHOLDER: Color = Color::from_rgb8(0x86, 0x86, 0x86);
 
 fn main() -> iced::Result {
     let mut settings = window::settings(WIDTH, HEIGHT);

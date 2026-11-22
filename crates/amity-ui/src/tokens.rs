@@ -102,6 +102,9 @@ pub mod text {
     pub const TEXT: Color = Color::rgb(0xF4F2FF);
     pub const BODY: Color = Color::rgb(0xC9C6E4);
     pub const MUTED: Color = Color::rgb(0xA9A6C8);
+    /// The words a field shows while it is empty. The design's `#757575` is 3.7:1 on the
+    /// fields' fills; this is the nearest grey that meets WCAG AA (gap 4.10).
+    pub const PLACEHOLDER: Color = Color::rgb(0x868686);
     /// On a filled accent button.
     pub const ON_ACCENT: Color = Color::rgb(0xFFFFFF);
 }
@@ -582,6 +585,26 @@ mod tests {
                 assert!(ratio >= 4.5, "{foreground:?} on {background:?}: {ratio:.2}");
             }
         }
+    }
+
+    /// The words of empty fields on the fills fields have (4.5:1).
+    #[test]
+    fn placeholders_meet_wcag_aa_on_fields() {
+        let field = line::FIELD_FILL.over(surface::SUNKEN);
+        let fills = [
+            field,
+            surface::SUNKEN,
+            surface::SURFACE,
+            surface::RAISED,
+            Color::rgb(0x1E1A34),
+            Color::rgb(0x1A192D),
+            Color::rgb(0x131230),
+        ];
+        for fill in fills {
+            let ratio = contrast_ratio(text::PLACEHOLDER, fill);
+            assert!(ratio >= 4.5, "{fill:?}: {ratio:.2}");
+        }
+        assert!(contrast_ratio(Color::rgb(0x757575), Color::rgb(0x1A192D)) < 4.5);
     }
 
     /// Text on filled buttons, for every accent choice.

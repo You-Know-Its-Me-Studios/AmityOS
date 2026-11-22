@@ -391,7 +391,7 @@ fn field<'a>(
             background: Background::Color(Color::TRANSPARENT),
             border: Border::default(),
             icon: theme::muted(),
-            placeholder: Color::from_rgb8(0x75, 0x75, 0x75),
+            placeholder: theme::placeholder(),
             value: theme::text(),
             selection: theme::selection_strong(),
         });

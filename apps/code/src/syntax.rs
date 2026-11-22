@@ -18,7 +18,8 @@ pub mod colour {
     pub const TYPE: Color = Color::from_rgb8(0x93, 0xC5, 0xFD);
     pub const CALL: Color = Color::from_rgb8(0xFC, 0xD3, 0x4D);
     pub const NUMBER: Color = Color::from_rgb8(0xFD, 0xBA, 0x74);
-    pub const COMMENT: Color = Color::from_rgb8(0x6B, 0x68, 0x90);
+    /// Lighter than the design's #6B6890 (3.7:1), to meet WCAG AA.
+    pub const COMMENT: Color = Color::from_rgb8(0x87, 0x85, 0xA5);
 }
 
 /// What a part of a line is.

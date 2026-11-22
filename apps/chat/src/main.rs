@@ -936,7 +936,7 @@ impl Chat {
             .style(|_, _| text_editor::Style {
                 background: Background::Color(Color::TRANSPARENT),
                 border: Border::default(),
-                placeholder: Color::from_rgb8(0x75, 0x75, 0x75),
+                placeholder: theme::placeholder(),
                 value: WORDS,
                 selection: Color {
                     a: 0.35,

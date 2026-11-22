@@ -80,6 +80,11 @@ pub fn muted() -> Color {
     color(tokens::text::MUTED)
 }
 
+/// The words of an empty field.
+pub fn placeholder() -> Color {
+    color(tokens::text::PLACEHOLDER)
+}
+
 pub fn accent_color() -> Color {
     color(accent().color())
 }

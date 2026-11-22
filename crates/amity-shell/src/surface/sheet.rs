@@ -161,7 +161,7 @@ fn search<'a>(state: &'a SheetState) -> Element<'a, Message> {
             border: Border::default(),
             icon: theme::muted(),
             // The reference's placeholder is the browser's own grey.
-            placeholder: Color::from_rgb8(0x75, 0x75, 0x75),
+            placeholder: theme::placeholder(),
             value: theme::text(),
             selection: theme::selection_strong(),
         });
