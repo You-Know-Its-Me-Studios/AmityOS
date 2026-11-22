@@ -590,6 +590,10 @@ pub struct Shell {
     /// shown on its own surface.
     install_surface: Option<window::Id>,
     install_dialog: Option<crate::surface::install::Dialog>,
+    /// What was asked to be installed while another was read or shown: one after another,
+    /// in the order asked; and whether one is being read or shown.
+    install_queue: std::collections::VecDeque<String>,
+    install_busy: bool,
     /// The file chooser, the request it answers, those waiting after it, its surface, and
     /// the folder it last saved or opened in.
     chooser: Option<crate::chooser::Chooser>,
@@ -1196,6 +1200,8 @@ impl Shell {
             lock: None,
             install_surface: None,
             install_dialog: None,
+            install_queue: std::collections::VecDeque::new(),
+            install_busy: false,
             chooser: None,
             chooser_ask: None,
             chooser_queue: Vec::new(),
@@ -2469,10 +2475,42 @@ impl Shell {
 
     fn close_install(&mut self) -> Task<Message> {
         self.install_dialog = None;
-        match self.install_surface.take() {
+        self.install_busy = false;
+        let closed = match self.install_surface.take() {
             Some(id) => Task::done(Message::RemoveWindow(id)),
             None => Task::none(),
+        };
+        Task::batch([closed, self.next_install()])
+    }
+
+    /// Something to install was asked for: it is read now, or after those asked before it
+    /// (a kit asks for several), at most 16 waiting.
+    fn ask_install(&mut self, what: String) -> Task<Message> {
+        let shown = self
+            .install_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.offer.id == what);
+        if !shown && !self.install_queue.contains(&what) && self.install_queue.len() < 16 {
+            self.install_queue.push_back(what);
         }
+        self.next_install()
+    }
+
+    /// Reads the next thing asked to be installed, when nothing else is read or shown.
+    fn next_install(&mut self) -> Task<Message> {
+        if self.install_busy {
+            return Task::none();
+        }
+        let Some(what) = self.install_queue.pop_front() else {
+            return Task::none();
+        };
+        self.install_busy = true;
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let asked = what.clone();
+        on_worker(
+            move || Some(crate::install::read(&asked, &home)),
+            move |result| Message::InstallRead(what.clone(), result),
+        )
     }
 
     /// The desktop portal asks whether an application may have something: the prompt is
@@ -2646,6 +2684,7 @@ impl Shell {
     /// The install dialog's and the permission prompt's state for tests (debug state).
     pub fn install_state(&self) -> serde_json::Value {
         serde_json::json!({
+            "queued": self.install_queue.iter().cloned().collect::<Vec<_>>(),
             "dialog": self.install_dialog.as_ref().map(|dialog| serde_json::json!({
                 "id": dialog.offer.id,
                 "name": dialog.offer.name,
@@ -5709,6 +5748,7 @@ impl Shell {
                 if Some(id) == self.install_surface {
                     self.install_surface = None;
                     self.install_dialog = None;
+                    self.install_busy = false;
                 }
                 // The chooser's surface went away: its request is answered as cancelled.
                 if Some(id) == self.chooser_surface {
@@ -6409,8 +6449,15 @@ impl Shell {
             Message::CloseOverview => self.close_overview(),
             Message::InstallRead(what, result) => match result {
                 Some(Ok(offer)) => self.open_install(offer),
-                Some(Err(error)) => self.say_not_made(&format!("{what} could not be installed:"), error),
-                None => Task::none(),
+                Some(Err(error)) => {
+                    self.install_busy = false;
+                    let said = self.say_not_made(&format!("{what} could not be installed:"), error);
+                    Task::batch([said, self.next_install()])
+                }
+                None => {
+                    self.install_busy = false;
+                    self.next_install()
+                }
             },
             Message::LockPassword(password) => {
                 if let Some(lock) = &mut self.lock {
@@ -7075,14 +7122,7 @@ impl Shell {
                     shown
                 }
                 crate::notifications::Event::AppEnded(ended) => self.app_ended(ended),
-                crate::notifications::Event::Install(what) => {
-                    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-                    let asked = what.clone();
-                    on_worker(
-                        move || Some(crate::install::read(&asked, &home)),
-                        move |result| Message::InstallRead(what.clone(), result),
-                    )
-                }
+                crate::notifications::Event::Install(what) => self.ask_install(what),
                 crate::notifications::Event::Access(ask) => self.ask_permission(ask),
                 crate::notifications::Event::Unsaved(unsaved) => {
                     self.unsaved.retain(|known| known.key != unsaved.key);
