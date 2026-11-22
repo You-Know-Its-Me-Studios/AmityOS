@@ -111,8 +111,8 @@ under `/usr/share/doc/<package>/copyright` in the image.
 | Linux kernel (Ubuntu HWE 7.0) | GPL-2.0 | unmodified Ubuntu build; no AmityOS patches |
 | `linux-firmware` | mixed, per-file redistributable firmware licences | from the Ubuntu archive |
 | systemd, systemd-boot | LGPL-2.1-or-later | |
-| NetworkManager | GPL-2.0-or-later / LGPL-2.1-or-later | |
-| Mesa, XWayland, PipeWire, WirePlumber | MIT | |
+| NetworkManager | GPL-2.0-or-later / LGPL-2.1-or-later | the shell's Wi-Fi picker runs its `nmcli` as a separate program (`crates/amity-net`); nothing of it is linked |
+| Mesa, XWayland, PipeWire, WirePlumber | MIT | the shell asks WirePlumber's `wpctl` for the volume, as a separate program |
 | xdg-desktop-portal, Flatpak | LGPL-2.1-or-later | |
 | foot (terminal until the Amity terminal exists) | MIT | separate program |
 | adwaita-icon-theme (pointer cursors and application icons until the AmityOS icon set) | LGPL-3.0-or-later / CC-BY-SA-3.0 | data files, not linked; replaced in Phase 4 |

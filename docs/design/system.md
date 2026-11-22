@@ -376,8 +376,11 @@ applications get the title bar above from the compositor.
   - Prompt 440 x 44, radius 14, fill `text` at 6%, border `prompt_border`, placeholder
     `body` in `muted`, key caps at the right 8 from the edge.
   - Agent state: 7 px dot in the state colour and a code-face label.
-  - Status icons 20, 40 apart. A pressed status button has `selection` fill and radius
-    12 (24; not measured yet).
+  - Status icons 18 across, 24 and 21 apart. The Wi-Fi symbol (01, 24): three arcs about the
+    point (12, 20) of a 24 unit box, radii 15.75, 10.25 and 5, half-angles 44.5, 50 and
+    55 degrees, stroke 2, round ends; the dot under them has a radius of 2.1. In the
+    taskbar it is 17 across with its dot (01). It is a button 40 x 40, radius 10: clear,
+    `text` at 6% under the pointer, the accent at 29% while the Wi-Fi picker is open (24).
   - Clock: `clock` over `micro`, right-aligned. It is a button 82 x 48 with radius 12
     that reaches 18 left and 10 right of its text: clear, `text` at 6% under the
     pointer, and the accent at 29% while the calendar is open, when the text stands 4
@@ -388,7 +391,7 @@ applications get the title bar above from the compositor.
   `caption`; compact buttons (01).
 - **Popup:** radius 22, border `text` at 12%, `shadow_popup`; 16 above the taskbar and
   16 from the screen's side, over its taskbar button. Its panel is `#0E0C22` at 92%
-  over what the compositor blurs behind it (25; 24 is not measured yet).
+  over what the compositor blurs behind it (24, 25).
 - **Calendar (25):** 720 x 430; padding 21 at the sides and 20.5 at the top; a column
   of 320 for the month and one of 338 for the rest, 20 apart.
   - Today: the weekday in 13 px `violet_soft`; the date in the display face, 26 px in
@@ -410,6 +413,27 @@ applications get the title bar above from the compositor.
     34%; symbol 22 in `violet_soft`; title 14 px in weight 600; two lines of 12 px in
     `body`; the time in the display face, 20 px in weight 500; a primary button 59 x
     34, radius 9, label 13 px in weight 600.
+- **Wi-Fi picker (24):** 380 wide, as high as what it shows (566 with a connected
+  network, four others and one of them opened); its right edge 3 before its button.
+  Padding 21 at the top and 17 at the sides; text that stands alone 5 further in.
+  - Heading "Wi-Fi" in the popup title style at 18 px; the switch 48 x 28 at the right.
+  - The connected network: a card 122 high, radius 14, the accent at 14%, border
+    `violet_mid` at 38%. Its symbol 19 across with the dot in `#DDD6FE`, 14.5 from the
+    card's left; the name 14 px in weight 600 12 below the card's top, the line under it
+    12 px in `body`; Disconnect 85 x 30, radius 8, border `text` at 18%, 12 px in weight
+    500. Under them, from 72.4 below the card's top: three figures 108 and 107.5 apart,
+    the caption 12 px in `muted`, the value 12 px in weight 500 (the address in the code
+    face).
+  - "OTHER NETWORKS" in `overline` at 12 px in `muted`, 15 under the card.
+  - Networks: rows 40 high, 5.2 apart, radius 13, `text` at 5% under the pointer; the
+    symbol 19 across without the dot in `#E4E1F7` (arcs not reached at 32%), the name 14
+    px in weight 500, a lock 13 in `muted` or "Open" 12 px in `muted` 10.5 from the
+    right. An opened network: a card 132.5 high, radius 13, `text` at 5%, with its
+    field 40 high (radius 11, `#100E1C` at 55%, border `violet_mid` at 50%, text 14 px,
+    placeholder `#757575`, the eye 15 in `body`), then Cancel (13 px in `body`) and
+    Connect (80.5 x 32, radius 8, the accent, 13 px in weight 600) 10.5 under it.
+  - A line of `text` at 7% 14.4 under the list; under it "Join other network..." in 13
+    px `body` and "Network settings" in 13 px `violet_soft`, underlined.
 - **Dialog:** radius 22 to 24, nearly opaque on a scrim (5.2), border `text` at 10%,
   `shadow_dialog`, padding 28, large buttons right-aligned in the footer (14, 15, 23).
   The power dialog (14): 640 wide, radius 24, 150 from the top of a 900 high screen;
