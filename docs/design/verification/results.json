@@ -2,9 +2,9 @@
   "01": {
     "reference": "01 - Desktop.png",
     "comparison": "01-desktop.jpg",
-    "mean_difference": 2.642,
-    "percent_over_8": 2.72,
-    "percent_over_32": 1.42
+    "mean_difference": 2.572,
+    "percent_over_8": 2.63,
+    "percent_over_32": 1.36
   },
   "02": {
     "reference": "02 - Amity Launcher.png",

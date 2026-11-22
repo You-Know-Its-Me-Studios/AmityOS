@@ -21,7 +21,8 @@ $settings = '/work/target/release/amity-settings'
 # A window of Settings stands where the references have it.
 $place = @('AMITY_COMP_HEADLESS_PLACE=120,40')
 $screens = @(
-    @{ Id = '01' },
+    # The image's own applications, icons and default pins (its data folder).
+    @{ Id = '01'; Env = @('XDG_DATA_DIRS=/mnt/f/AmityOS/image/mkosi.extra/usr/share:/usr/share') },
     @{ Id = '02' },
     @{ Id = '05' },
     @{ Id = '09' },
