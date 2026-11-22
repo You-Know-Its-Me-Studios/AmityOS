@@ -256,6 +256,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                     self.minimize_window(&window);
                 }
             }
+            ShellMessage::VisibleSpace { id } => self.show_space(id),
             ShellMessage::Close { id } => {
                 if let Some(window) = self.window_by_id(id) {
                     self.close_window(&window);

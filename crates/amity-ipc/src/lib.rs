@@ -14,7 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate. Version 4 added the
 /// messages for the shortcut sheet, Settings, a terminal and the user's own shortcuts.
-pub const SHELL_PROTOCOL_VERSION: u32 = 5;
+pub const SHELL_PROTOCOL_VERSION: u32 = 6;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -64,6 +64,13 @@ pub struct WindowInfo {
     pub fullscreen: bool,
     /// Name of the output the window is on, when it is on one.
     pub output: Option<String>,
+    /// The Space the window's application runs in (decision 0011); 1 is Personal.
+    #[serde(default = "personal_space")]
+    pub space: u64,
+}
+
+fn personal_space() -> u64 {
+    1
 }
 
 /// State of the most-recently-used window switcher (Alt+Tab).
@@ -191,6 +198,10 @@ pub enum ShellMessage {
         id: u64,
     },
     Minimize {
+        id: u64,
+    },
+    /// Show the windows of this Space and hide the others' (they keep running).
+    VisibleSpace {
         id: u64,
     },
     /// Ask the application to close a window; it may refuse.
@@ -336,6 +347,7 @@ mod tests {
             maximized: id % 2 == 0,
             fullscreen: false,
             output: Some("Virtual-1".into()),
+            space: 1,
         }
     }
 
@@ -423,6 +435,7 @@ mod tests {
                 maximized: false,
                 fullscreen: false,
                 output: Some(worst.clone()),
+                space: 1,
             })
             .collect();
         let line = encode(&CompositorMessage::Windows {

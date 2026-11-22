@@ -90,6 +90,8 @@ struct DebugState {
     shell_running: bool,
     wayland_display: Option<String>,
     x11_display: Option<u32>,
+    /// The Space whose windows are shown.
+    visible_space: u64,
 }
 
 /// The keyboard's settings as the compositor applied them: the xkb layouts in their
@@ -363,6 +365,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             keyboard_focus,
             outputs,
             switcher: self.wm.switcher().cloned(),
+            visible_space: self.visible_space,
             keyboard: self.keyboard_settings.applied().map(|keyboard| {
                 let (repeat_rate, repeat_delay) = keyboard.repeat();
                 DebugKeyboard {

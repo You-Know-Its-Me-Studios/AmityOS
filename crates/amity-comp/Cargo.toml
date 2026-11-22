@@ -36,6 +36,7 @@ xwayland = ["smithay/xwayland", "x11rb", "smithay/x11rb_event_source", "xcursor"
 amity-config = { path = "../amity-config" }
 libc = "0.2"
 amity-ipc = { path = "../amity-ipc" }
+amity-spaces = { path = "../amity-spaces" }
 bitflags = "2.2.1"
 profiling = "1.0"
 serde = { workspace = true }

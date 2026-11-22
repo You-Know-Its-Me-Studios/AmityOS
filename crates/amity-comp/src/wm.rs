@@ -35,6 +35,10 @@ pub struct WindowRecord {
     restore: Cell<Option<Rectangle<i32, Logical>>>,
     /// Where the window was when it was minimized; `Some` while minimized.
     minimized_at: Cell<Option<Point<i32, Logical>>>,
+    /// The Space its application runs in (decision 0011): 1 is Personal.
+    space: u64,
+    /// Where it was when its Space stopped being shown; `Some` while it is hidden.
+    hidden_at: Cell<Option<Point<i32, Logical>>>,
     /// False until the first content arrives and the position has been fitted.
     placed: Cell<bool>,
     /// Set while the window is fullscreen.
@@ -65,9 +69,21 @@ impl WindowElement {
             .unwrap_or_default()
     }
 
+    /// Whether it is off the screen: minimized, or its Space is not shown.
     pub fn is_minimized(&self) -> bool {
         self.record()
-            .is_some_and(|record| record.minimized_at.get().is_some())
+            .is_some_and(|record| record.minimized_at.get().is_some() || record.hidden_at.get().is_some())
+    }
+
+    /// The Space its application runs in.
+    pub fn space(&self) -> u64 {
+        self.record().map_or(1, |record| record.space)
+    }
+
+    /// Whether it is hidden because its Space is not shown.
+    pub fn is_hidden(&self) -> bool {
+        self.record()
+            .is_some_and(|record| record.hidden_at.get().is_some())
     }
 
     /// Geometry of the client's content, without the compositor-drawn title bar.
@@ -263,12 +279,20 @@ impl<BackendData: Backend> AmityState<BackendData> {
         let id = self.wm.next_id;
         let slot = self.wm.cascade;
         self.wm.cascade = self.wm.cascade.wrapping_add(1);
+        // The Space is the one of the process: its systemd slice, which it cannot
+        // change (decision 0011).
+        let space = self
+            .window_pid(window)
+            .and_then(amity_spaces::launch::space_of_process)
+            .unwrap_or(amity_spaces::places::PERSONAL);
         window.user_data().insert_if_missing(|| WindowRecord {
             id,
             slot,
             tiling: Cell::new(Tiling::Floating),
             restore: Cell::new(None),
             minimized_at: Cell::new(None),
+            space,
+            hidden_at: Cell::new(None),
             placed: Cell::new(false),
             fullscreen: RefCell::new(None),
         });
@@ -281,9 +305,16 @@ impl<BackendData: Backend> AmityState<BackendData> {
             });
         }
         let location = area.loc + layout::cascade_offset(slot, area.size);
-        self.space.map_element(window.clone(), location, false);
         // Behind the other windows in the use order until it receives focus.
         self.wm.mru.push(window.clone());
+        if space != self.visible_space {
+            // A window of a Space that is not shown stays hidden until it is.
+            if let Some(record) = window.record() {
+                record.hidden_at.set(Some(location));
+            }
+            return;
+        }
+        self.space.map_element(window.clone(), location, false);
 
         let size = window.geometry().size;
         if size.w > 0 && size.h > 0 {
@@ -321,7 +352,10 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 Some(fixed) => fixed,
                 None => layout::place_new(record.slot, size, area),
             };
-            if size == asked {
+            if record.hidden_at.get().is_some() {
+                // Its Space is not shown: it keeps the place it gets until it is.
+                record.hidden_at.set(Some(location));
+            } else if size == asked {
                 self.space.map_element(window.clone(), location, false);
                 self.sync_x11_geometry(window);
             } else {
@@ -329,7 +363,9 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 self.configure_window(window, Rectangle::new(location, size), Tiling::Floating);
             }
         }
-        self.focus_window(window);
+        if !window.is_hidden() {
+            self.focus_window(window);
+        }
     }
 
     /// Stops managing a window that was closed or withdrawn.
@@ -384,10 +420,78 @@ impl<BackendData: Backend> AmityState<BackendData> {
         }
     }
 
+    /// The process of a window's client.
+    fn window_pid(&self, window: &WindowElement) -> Option<u32> {
+        #[cfg(feature = "xwayland")]
+        if let Some(surface) = window.0.x11_surface() {
+            return surface.pid();
+        }
+        #[allow(irrefutable_let_patterns)]
+        let toplevel = window.0.toplevel()?;
+        let client = toplevel.wl_surface().client()?;
+        let credentials = client.get_credentials(&self.display_handle).ok()?;
+        u32::try_from(credentials.pid).ok()
+    }
+
+    /// Shows the windows of Space `id` and hides those of the others, which keep running;
+    /// the most recently used window of the Space gets the keyboard.
+    pub fn show_space(&mut self, id: u64) {
+        if self.visible_space == id {
+            return;
+        }
+        self.visible_space = id;
+        let windows: Vec<WindowElement> = self
+            .wm
+            .mru
+            .iter()
+            .filter(|window| window.alive())
+            .cloned()
+            .collect();
+        for window in &windows {
+            let Some(record) = window.record() else {
+                continue;
+            };
+            if record.space == id {
+                if let Some(location) = record.hidden_at.take() {
+                    if record.minimized_at.get().is_none() {
+                        #[cfg(feature = "xwayland")]
+                        if let Some(surface) = window.0.x11_surface() {
+                            let _ = surface.set_mapped(true);
+                        }
+                        let location = self.visible_location(window, location);
+                        self.space.map_element(window.clone(), location, false);
+                        self.sync_x11_geometry(window);
+                        self.rearrange(window);
+                    }
+                }
+            } else if record.hidden_at.get().is_none() {
+                let location = record
+                    .minimized_at
+                    .get()
+                    .or_else(|| self.space.element_location(window))
+                    .unwrap_or_default();
+                record.hidden_at.set(Some(location));
+                if record.minimized_at.get().is_none() {
+                    window.set_activate(false);
+                    self.space.unmap_elem(window);
+                    #[cfg(feature = "xwayland")]
+                    if let Some(surface) = window.0.x11_surface() {
+                        let _ = surface.set_mapped(false);
+                    }
+                }
+            }
+        }
+        self.focus_top_window();
+        for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+            self.backend_data.reset_buffers(&output);
+        }
+    }
+
     /// Gives a window keyboard focus: restores it if minimized, raises it and
     /// moves it to the front of the use order.
     pub fn focus_window(&mut self, window: &WindowElement) {
-        if !window.alive() {
+        // A window of a Space that is not shown is not brought forward.
+        if !window.alive() || window.is_hidden() {
             return;
         }
         if let Some(record) = window.record() {
@@ -806,11 +910,12 @@ impl<BackendData: Backend> AmityState<BackendData> {
                     minimized: record.minimized_at.get().is_some(),
                     maximized: record.tiling.get() == Tiling::Maximized,
                     fullscreen: window.is_fullscreen(),
-                    output: if record.minimized_at.get().is_some() {
+                    output: if record.minimized_at.get().is_some() || record.hidden_at.get().is_some() {
                         None
                     } else {
                         self.output_of(window).map(|output| output.name())
                     },
+                    space: record.space,
                 })
             })
             .collect();
@@ -1097,11 +1202,12 @@ impl<BackendData: Backend> AmityState<BackendData> {
             switcher.selected = layout::step_index(switcher.selected, switcher.candidates.len(), reverse);
             return;
         }
+        let visible = self.visible_space;
         let candidates: Vec<u64> = self
             .wm
             .mru
             .iter()
-            .filter(|window| window.alive())
+            .filter(|window| window.alive() && window.space() == visible)
             .filter_map(|window| window.id())
             .take(MAX_WINDOWS)
             .collect();

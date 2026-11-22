@@ -212,6 +212,8 @@ pub struct AmityState<BackendData: Backend + 'static> {
     pub wm: Wm,
     /// Settings > Displays: what was applied, and the report written for Settings.
     pub displays: crate::displays::DisplayKeeper,
+    /// The Space whose windows are shown (decision 0011); 1 is Personal.
+    pub visible_space: u64,
     /// The shell process and its private channel.
     pub shell: ShellLink,
     /// True when this compositor is the user's session (DRM/KMS), false when
@@ -810,6 +812,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             glass: HashMap::new(),
             wm: Wm::default(),
             displays: crate::displays::DisplayKeeper::default(),
+            visible_space: amity_spaces::places::PERSONAL,
             shell: ShellLink::default(),
             session_owner: false,
             work_areas: HashMap::new(),
