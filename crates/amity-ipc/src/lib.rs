@@ -14,7 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate. Version 4 added the
 /// messages for the shortcut sheet, Settings, a terminal and the user's own shortcuts.
-pub const SHELL_PROTOCOL_VERSION: u32 = 7;
+pub const SHELL_PROTOCOL_VERSION: u32 = 8;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -160,6 +160,21 @@ pub enum CompositorMessage {
     ToggleLauncher,
     /// The overview's shortcut was pressed: it opens, or closes when it is open.
     Overview,
+    /// The screenshot's shortcut was pressed.
+    Screenshot,
+    /// What a `Capture` asked for: the frame written to `path` (a binary PPM picture of
+    /// `width` by `height` pixels), or why it was not.
+    Captured {
+        path: String,
+        width: u32,
+        height: u32,
+        error: Option<String>,
+    },
+    /// A recording ended: the video in `path`, or why there is none.
+    Recorded {
+        path: String,
+        error: Option<String>,
+    },
     /// The shortcut for the next (1) or previous (-1) workspace was pressed.
     StepWorkspace {
         step: i32,
@@ -279,6 +294,18 @@ pub enum ShellMessage {
     Overview {
         thumbnails: Vec<Thumbnail>,
     },
+    /// Writes the next settled frame of the screen the pointer is on, without the pointer,
+    /// to `path` as a binary PPM picture, and answers `Captured`.
+    Capture {
+        path: String,
+    },
+    /// Records the screen the pointer is on, or the part `region` of it (logical pixels),
+    /// into the video `path`, until `StopRecording`; answers `Recorded`.
+    Record {
+        path: String,
+        region: Option<[i32; 4]>,
+    },
+    StopRecording,
     /// Puts window `id` into zone `zone` of snap layout `layout` ([`snap::LAYOUTS`]).
     Snap {
         id: u64,
