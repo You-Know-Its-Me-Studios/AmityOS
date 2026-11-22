@@ -28,15 +28,71 @@ pub trait Tool {
 /// The system's `nmcli`.
 pub struct Nmcli;
 
+/// How long NetworkManager's tool may take: what it is told to wait (`--wait N`) and
+/// 15 seconds more, or 15 seconds. A tool that takes longer is stopped: a reading or a
+/// request that never ends would keep everything after it waiting.
+fn time_allowed(arguments: &[&str]) -> std::time::Duration {
+    let told = arguments
+        .windows(2)
+        .find(|pair| pair[0] == "--wait")
+        .and_then(|pair| pair[1].parse::<u64>().ok())
+        .unwrap_or(0);
+    std::time::Duration::from_secs(told + 15)
+}
+
 impl Tool for Nmcli {
     fn run(&self, arguments: &[&str]) -> Result<String, String> {
-        let output = Command::new("nmcli")
+        let mut child = Command::new("nmcli")
             .args(arguments)
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             // Its words are read here: they are asked for in one language.
             .env("LC_ALL", "C")
-            .output()
+            .spawn()
             .map_err(|error| format!("NetworkManager's tool could not be run: {error}"))?;
+        // Its output is read on threads of their own, so that a full pipe cannot stall it.
+        let reader = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut text = Vec::new();
+                if let Some(mut pipe) = pipe {
+                    let _ = std::io::Read::read_to_end(&mut pipe, &mut text);
+                }
+                text
+            })
+        };
+        let stdout = reader(
+            child
+                .stdout
+                .take()
+                .map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        );
+        let stderr = reader(
+            child
+                .stderr
+                .take()
+                .map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        );
+        let deadline = std::time::Instant::now() + time_allowed(arguments);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("NetworkManager did not answer in time.".to_owned());
+                }
+                Err(error) => return Err(format!("NetworkManager's tool could not be waited for: {error}")),
+            }
+        };
+        let output = std::process::Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        };
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
@@ -216,6 +272,20 @@ pub fn wifi_device(status: &str) -> Option<(String, String)> {
     })
 }
 
+/// The profile a device is connected with, in `nmcli -t -f DEVICE,TYPE,STATE,CONNECTION
+/// device status`.
+pub fn active_profile(status: &str, device: &str) -> Option<String> {
+    status.lines().find_map(|line| {
+        let fields = fields(line);
+        match fields.as_slice() {
+            [name, _, _, profile, ..] if name == device && !profile.is_empty() && profile != "--" => {
+                Some(profile.clone())
+            }
+            _ => None,
+        }
+    })
+}
+
 /// The first address of `nmcli -t -f IP4.ADDRESS device show DEVICE`, without the
 /// length of its network: "192.168.1.24".
 pub fn address(shown: &str) -> Option<String> {
@@ -255,6 +325,9 @@ pub struct Wifi {
     /// The network the computer is connected to, and its address there.
     pub connected: Option<Network>,
     pub address: Option<String>,
+    /// The name of the profile NetworkManager connected it with (not always the
+    /// network's name).
+    pub profile: Option<String>,
     /// The other networks in reach, the strongest first.
     pub others: Vec<Network>,
     /// The names of the networks NetworkManager has kept: these need no password again.
@@ -276,15 +349,20 @@ pub fn read(tool: &dyn Tool, scan: bool) -> Wifi {
             }
         }
     };
-    let Some((device, _)) = wifi_device(&status) else {
+    let Some((device, state)) = wifi_device(&status) else {
         return Wifi::default();
     };
+    let profile = state
+        .starts_with("connected")
+        .then(|| active_profile(&status, &device))
+        .flatten();
     let enabled = tool
         .run(&["-t", "-f", "WIFI", "radio"])
         .is_ok_and(|said| said.trim() == "enabled");
     let mut wifi = Wifi {
         device: Some(device.clone()),
         enabled,
+        profile,
         ..Wifi::default()
     };
     if !enabled {
@@ -605,6 +683,21 @@ mod tests {
             .speed(),
             "2 Gbps"
         );
+    }
+
+    #[test]
+    fn nmcli_is_given_the_time_it_is_told_to_wait_and_more() {
+        assert_eq!(time_allowed(&["-t", "radio"]).as_secs(), 15);
+        assert_eq!(time_allowed(&["--wait", "30", "connection", "up"]).as_secs(), 45);
+        assert_eq!(
+            active_profile(
+                "wlan0:wifi:connected:Harbour 5G 1\nenp3s0:ethernet:unavailable:\n",
+                "wlan0"
+            )
+            .as_deref(),
+            Some("Harbour 5G 1")
+        );
+        assert_eq!(active_profile("wlan0:wifi:disconnected:--\n", "wlan0"), None);
     }
 
     #[test]

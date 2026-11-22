@@ -5,11 +5,13 @@
 
 use crate::{fields, Tool};
 
-/// A connection NetworkManager keeps, from `nmcli -t -f NAME,TYPE,AUTOCONNECT,ACTIVE
+/// A connection NetworkManager keeps, from `nmcli -t -f NAME,UUID,TYPE,AUTOCONNECT,ACTIVE
 /// connection show`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     pub name: String,
+    /// What NetworkManager knows it by: names need not be unique, this is.
+    pub uuid: String,
     /// NetworkManager's word for its kind: "802-11-wireless", "802-3-ethernet", "vpn",
     /// "wireguard", ...
     pub kind: String,
@@ -29,7 +31,7 @@ impl Kept {
     }
 }
 
-/// The connections of `nmcli -t -f NAME,TYPE,AUTOCONNECT,ACTIVE connection show`, in
+/// The connections of `nmcli -t -f NAME,UUID,TYPE,AUTOCONNECT,ACTIVE connection show`, in
 /// the order NetworkManager lists them (the ones in use first, then the ones used most
 /// recently).
 pub fn kept(shown: &str) -> Vec<Kept> {
@@ -39,8 +41,9 @@ pub fn kept(shown: &str) -> Vec<Kept> {
         .filter_map(|line| {
             let fields = fields(line);
             match fields.as_slice() {
-                [name, kind, auto_join, active] if !name.is_empty() => Some(Kept {
+                [name, uuid, kind, auto_join, active] if !name.is_empty() && !uuid.is_empty() => Some(Kept {
                     name: name.clone(),
+                    uuid: uuid.clone(),
                     kind: kind.clone(),
                     auto_join: auto_join == "yes",
                     active: active == "yes",
@@ -53,17 +56,23 @@ pub fn kept(shown: &str) -> Vec<Kept> {
 
 /// The connections NetworkManager keeps.
 pub fn read_kept(tool: &dyn Tool) -> Result<Vec<Kept>, String> {
-    tool.run(&["-t", "-f", "NAME,TYPE,AUTOCONNECT,ACTIVE", "connection", "show"])
-        .map(|shown| kept(&shown))
+    tool.run(&[
+        "-t",
+        "-f",
+        "NAME,UUID,TYPE,AUTOCONNECT,ACTIVE",
+        "connection",
+        "show",
+    ])
+    .map(|shown| kept(&shown))
 }
 
 /// Has NetworkManager join a kept network by itself, or wait until it is asked.
-pub fn set_auto_join(tool: &dyn Tool, name: &str, on: bool) -> Result<(), String> {
+pub fn set_auto_join(tool: &dyn Tool, uuid: &str, on: bool) -> Result<(), String> {
     tool.run(&[
         "connection",
         "modify",
-        "id",
-        name,
+        "uuid",
+        uuid,
         "connection.autoconnect",
         if on { "yes" } else { "no" },
     ])
@@ -71,14 +80,14 @@ pub fn set_auto_join(tool: &dyn Tool, name: &str, on: bool) -> Result<(), String
 }
 
 /// Starts or stops a kept VPN.
-pub fn switch_vpn(tool: &dyn Tool, name: &str, on: bool) -> Result<(), String> {
+pub fn switch_vpn(tool: &dyn Tool, uuid: &str, on: bool) -> Result<(), String> {
     tool.run(&[
         "--wait",
         "30",
         "connection",
         if on { "up" } else { "down" },
-        "id",
-        name,
+        "uuid",
+        uuid,
     ])
     .map(drop)
 }
@@ -277,12 +286,13 @@ mod tests {
 
     #[test]
     fn kept_connections_and_what_they_are() {
-        let shown = "Studio 5G:802-11-wireless:yes:yes\n\
-                     Wired connection 1:802-3-ethernet:yes:no\n\
-                     Cafe\\: Guest:802-11-wireless:no:no\n\
-                     office:wireguard:no:no\n\
-                     work:vpn:yes:no\n\
-                     lo:loopback:no:yes\n\
+        let shown = "Studio 5G:u1:802-11-wireless:yes:yes\n\
+                     Wired connection 1:u2:802-3-ethernet:yes:no\n\
+                     Cafe\\: Guest:u3:802-11-wireless:no:no\n\
+                     office:u4:wireguard:no:no\n\
+                     work:u5:vpn:yes:no\n\
+                     lo:u6:loopback:no:yes\n\
+                     no uuid::802-11-wireless:no:no\n\
                      \n";
         let all = kept(shown);
         assert_eq!(all.len(), 6);
@@ -290,7 +300,10 @@ mod tests {
         assert_eq!(wifi.len(), 2);
         assert_eq!(wifi[0].name, "Studio 5G");
         assert!(wifi[0].auto_join && wifi[0].active);
-        assert_eq!(wifi[1].name, "Cafe: Guest");
+        assert_eq!(
+            (wifi[1].name.as_str(), wifi[1].uuid.as_str()),
+            ("Cafe: Guest", "u3")
+        );
         assert!(!wifi[1].auto_join && !wifi[1].active);
         let vpns: Vec<_> = all
             .iter()
