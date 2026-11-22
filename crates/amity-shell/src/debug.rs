@@ -77,6 +77,12 @@ pub fn state(shell: &Shell) -> Value {
             },
             "user": dialog.user,
             "unsaved": dialog.unsaved.len(),
+            "unsaved_apps": dialog.unsaved.iter().map(|app| (app.app.clone(), app.file.clone(), app.saveable)).collect::<Vec<_>>(),
+            "confirm": crate::logic::confirm_label(
+                dialog.choice,
+                dialog.unsaved.iter().filter(|app| app.saveable).count(),
+                dialog.unsaved.iter().filter(|app| !app.saveable).count(),
+            ),
             "error": dialog.error,
         })),
         "sheet": shell.sheet_state().map(|sheet| json!({

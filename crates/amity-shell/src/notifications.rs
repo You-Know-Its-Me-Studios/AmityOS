@@ -79,6 +79,85 @@ pub enum Event {
     Install(String),
     /// A permission prompt the desktop portal asks for; it waits for the answer.
     Access(std::sync::Arc<AccessAsk>),
+    /// What would be lost by signing out or shutting down (design screenshot 14): one of
+    /// AmityOS's own applications has a document with changes (it can be asked to save it),
+    /// or an application holds back signing out through the desktop portal (with its
+    /// reason). `key` names it: the application's bus name and the document, or the
+    /// portal's request.
+    Unsaved(Unsaved),
+    /// What was named so is no longer: saved, or the hold let go.
+    Kept(String),
+}
+
+/// An application's unsaved work, as the shell is told of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsaved {
+    pub key: String,
+    /// The application's id (its desktop entry, or the portal's app id).
+    pub app: String,
+    /// The document with changes, or the reason the application gave.
+    pub what: String,
+    /// The bus name to ask to save the document (AmityOS's own applications).
+    pub saver: Option<String>,
+}
+
+/// The portal's request for a hold on signing out: let go when it is closed.
+struct InhibitRequest {
+    events: mpsc::UnboundedSender<Event>,
+    key: String,
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Request")]
+impl InhibitRequest {
+    async fn close(&self, #[zbus(object_server)] server: &zbus::ObjectServer) {
+        let _ = self.events.unbounded_send(Event::Kept(self.key.clone()));
+        let _ = server.remove::<InhibitRequest, _>(self.key.as_str()).await;
+    }
+}
+
+/// The desktop portal's back end for holds on signing out, switching user, sleeping and
+/// idling (`org.freedesktop.impl.portal.Inhibit`): the ones on signing out (flag 1) are
+/// listed by the power dialog.
+struct InhibitService {
+    events: mpsc::UnboundedSender<Event>,
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Inhibit")]
+impl InhibitService {
+    #[zbus(name = "Inhibit")]
+    async fn inhibit(
+        &self,
+        handle: zbus::zvariant::OwnedObjectPath,
+        app_id: String,
+        _window: String,
+        flags: u32,
+        options: std::collections::HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+    ) {
+        let key = handle.as_str().to_owned();
+        let request = InhibitRequest {
+            events: self.events.clone(),
+            key: key.clone(),
+        };
+        if server.at(handle.as_ref(), request).await.is_err() {
+            return;
+        }
+        if flags & 1 == 0 {
+            return;
+        }
+        let reason = options
+            .get("reason")
+            .and_then(|value| value.try_clone().ok())
+            .and_then(|value| String::try_from(value).ok())
+            .map(|reason| reason.chars().take(80).collect::<String>())
+            .unwrap_or_default();
+        let _ = self.events.unbounded_send(Event::Unsaved(Unsaved {
+            key,
+            app: app_id.chars().take(128).collect(),
+            what: reason,
+            saver: None,
+        }));
+    }
 }
 
 /// What the user answered a permission prompt.
@@ -169,6 +248,33 @@ struct ShellService {
 
 #[interface(name = "org.amityos.Shell")]
 impl ShellService {
+    /// One of AmityOS's own applications (`app`, its desktop entry's id) has `document`
+    /// with changes; it saves it when asked (`org.amityos.Document.Save` on the caller's
+    /// bus name, at `/org/amityos/Document`) and says `Saved` when it has.
+    #[zbus(name = "Unsaved")]
+    fn unsaved(&self, app: String, document: String, #[zbus(header)] header: zbus::message::Header<'_>) {
+        let Some(sender) = header.sender().map(|sender| sender.to_string()) else {
+            return;
+        };
+        if document.is_empty() || document.len() > 255 || app.len() > 128 {
+            return;
+        }
+        let _ = self.events.unbounded_send(Event::Unsaved(Unsaved {
+            key: format!("{sender} {document}"),
+            app,
+            what: document,
+            saver: Some(sender),
+        }));
+    }
+
+    /// The caller's `document` has no changes any more.
+    #[zbus(name = "Saved")]
+    fn saved(&self, document: String, #[zbus(header)] header: zbus::message::Header<'_>) {
+        if let Some(sender) = header.sender() {
+            let _ = self.events.unbounded_send(Event::Kept(format!("{sender} {document}")));
+        }
+    }
+
     /// Opens the install dialog for a `.flatpakref` file, `remote/id` or an application's
     /// id (the handler of `.flatpakref` files calls this).
     #[zbus(name = "Install")]
@@ -434,6 +540,12 @@ pub fn service() -> impl Stream<Item = Event> {
                                     events: sender.clone(),
                                 },
                             )?
+                            .serve_at(
+                                PORTAL_PATH,
+                                InhibitService {
+                                    events: sender.clone(),
+                                },
+                            )?
                             .build()
                             .await
                     }
@@ -525,3 +637,35 @@ mod tests {
         assert_eq!(actions(&many).len(), ACTIONS);
     }
 }
+
+/// Asks one of AmityOS's own applications to save a document: `Save(document)` on
+/// `org.amityos.Document` at `/org/amityos/Document` of its bus name; true when it saved.
+pub async fn ask_to_save(connection: zbus::Connection, saver: String, document: String) -> Result<(), String> {
+    let reply = connection
+        .call_method(
+            Some(saver.as_str()),
+            "/org/amityos/Document",
+            Some("org.amityos.Document"),
+            "Save",
+            &(document.as_str(),),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    match reply.body().deserialize::<bool>() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("it did not save".to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Whether a bus name still has an owner (an application that quit has none).
+pub async fn has_owner(connection: zbus::Connection, name: String) -> bool {
+    let Ok(proxy) = zbus::fdo::DBusProxy::new(&connection).await else {
+        return false;
+    };
+    let Ok(name) = zbus::names::BusName::try_from(name.as_str()) else {
+        return false;
+    };
+    proxy.name_has_owner(name).await.unwrap_or(false)
+}
+

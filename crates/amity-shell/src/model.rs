@@ -442,8 +442,12 @@ impl PowerChoice {
 pub struct UnsavedApp {
     pub app: String,
     pub picture: Picture,
-    /// The file that has changes.
+    /// The file that has changes, or the reason the application gave.
     pub file: String,
+    /// Whether the application can be asked to save it (AmityOS's own applications).
+    pub saveable: bool,
+    /// What the shell knows it by.
+    pub key: String,
 }
 
 /// The power dialog (design screenshot 14).

@@ -111,14 +111,20 @@ fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
         );
         content = content.push(space().height(8));
         for (index, app) in dialog.unsaved.iter().enumerate() {
-            let save = button_with(
+            let save: Element<'_, Message> = if !app.saveable {
+                // An application that only holds back signing out cannot be asked to save.
+                space().width(0).into()
+            } else {
+                button_with(
                 label("Save", typography::BUTTON.weight(400).size(12.0, 18.0)),
                 ButtonKind::Secondary,
                 ButtonSize::Inline,
             )
             .height(30)
             .padding(Padding::from([0.0, 11.3]))
-            .on_press(Message::PowerSave(index));
+            .on_press(Message::PowerSave(index))
+            .into()
+            };
             content = content.push(
                 row![
                     space().width(2),
@@ -127,7 +133,12 @@ fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
                     space().width(10),
                     label(app.app.clone(), typography::LABEL.size(14.0, 20.0)).color(theme::text()),
                     space().width(10),
-                    label(app.file.clone(), typography::CODE.size(13.0, 20.0)).color(theme::body()),
+                    // A document's name in monospace; an application's reason in words.
+                    if app.saveable {
+                        label(app.file.clone(), typography::CODE.size(13.0, 20.0)).color(theme::body())
+                    } else {
+                        label(app.file.clone(), typography::BODY.size(13.0, 20.0)).color(theme::body())
+                    },
                     space().width(Length::Fill),
                     save,
                 ]
@@ -208,7 +219,11 @@ pub fn view(dialog: &PowerDialog) -> Element<'_, Message> {
     }
 
     let confirm = button(
-        confirm_label(dialog.choice, dialog.unsaved.len()),
+        confirm_label(
+            dialog.choice,
+            dialog.unsaved.iter().filter(|app| app.saveable).count(),
+            dialog.unsaved.iter().filter(|app| !app.saveable).count(),
+        ),
         ButtonKind::Primary,
         ButtonSize::Large,
     )

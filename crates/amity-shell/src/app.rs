@@ -35,6 +35,7 @@ use crate::{
         AmityLink, AppButton, CalendarState, ControlCentre, CrashDialog, DesktopItem, Dim, FoundFile,
         LauncherAction, LauncherMode, LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice,
         PowerDialog, Press, Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind,
+        UnsavedApp,
         WifiPicker, WorkspaceKind,
     },
     surface::{
@@ -238,6 +239,11 @@ pub enum Message {
     /// cannot say that they have unsaved work yet: the list is empty and nothing is saved.
     #[allow(dead_code)]
     PowerSave(usize),
+    /// An application's answer to being asked to save (its key), whether a bus name still
+    /// has an owner, and the answers to "Save all".
+    UnsavedSaved(String, Result<(), String>),
+    UnsavedOwner(String, bool),
+    PowerSavedAll(Vec<(String, Result<(), String>)>),
     /// The command of the power dialog ended; the text says what went wrong, if anything.
     PowerDone(String),
     /// A card of the launcher's "Start a workspace" was pressed.
@@ -530,6 +536,8 @@ pub struct Shell {
     /// The notification service's connection, once it is on the bus: what the user does
     /// with an application's notification goes back through it.
     service: Option<zbus::Connection>,
+    /// What would be lost by signing out or shutting down (screenshot 14).
+    unsaved: Vec<crate::notifications::Unsaved>,
     /// The notifications that are kept for the notification centre, the newest first.
     history: Vec<Toast>,
     /// The workspaces (Spaces, decision 0011): where their files are and their catalogue
@@ -1150,6 +1158,7 @@ impl Shell {
             cpu_before: None,
             control_task: 0,
             service: None,
+            unsaved: Vec::new(),
             history: Vec::new(),
             closing: Vec::new(),
             spaces: None,
@@ -5009,13 +5018,29 @@ impl Shell {
                 choice: PowerChoice::ShutDown,
                 user: real_name(&passwd, &user),
                 since: self.started.format("%H:%M").to_string(),
-                // Applications cannot say yet that they have unsaved work, and Amity's
-                // tasks are not known to the shell.
+                // Amity's tasks are not known to the shell yet.
                 unsaved: Vec::new(),
                 amity_tasks: 0,
                 error: None,
             });
         }
+        self.refresh_unsaved();
+        // An application that quit says nothing more: its documents are let go.
+        let owners: Vec<Task<Message>> = match &self.service {
+            Some(connection) => self
+                .unsaved
+                .iter()
+                .filter_map(|unsaved| Some((unsaved.key.clone(), unsaved.saver.clone()?)))
+                .map(|(key, saver)| {
+                    let connection = connection.clone();
+                    Task::perform(crate::notifications::has_owner(connection, saver), move |owned| {
+                        Message::UnsavedOwner(key.clone(), owned)
+                    })
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let close_launcher = Task::batch([close_launcher, Task::batch(owners)]);
         let id = window::Id::unique();
         self.power_surface = Some(id);
         // The whole surface is a scrim: the desktop behind it is blurred beyond
@@ -5057,8 +5082,68 @@ impl Shell {
         }
     }
 
+    /// The power dialog's list of unsaved work, from what the shell was told.
+    fn refresh_unsaved(&mut self) {
+        let listed: Vec<UnsavedApp> = self
+            .unsaved
+            .iter()
+            .map(|unsaved| UnsavedApp {
+                app: crate::logic::entry_for(&unsaved.app, &self.catalogue)
+                    .map(|entry| entry.name.clone())
+                    .unwrap_or_else(|| application_name(&unsaved.app, &self.catalogue)),
+                picture: app_picture(&unsaved.app, &self.catalogue),
+                file: unsaved.what.clone(),
+                saveable: unsaved.saver.is_some(),
+                key: unsaved.key.clone(),
+            })
+            .collect();
+        if let Some(dialog) = &mut self.power {
+            dialog.unsaved = listed;
+        }
+    }
+
+    /// Asks the application of `key` to save its document.
+    fn ask_to_save(&self, key: &str) -> Task<Message> {
+        let (Some(connection), Some(unsaved)) = (self.service.clone(), self.unsaved.iter().find(|known| known.key == key))
+        else {
+            return Task::none();
+        };
+        let Some(saver) = unsaved.saver.clone() else {
+            return Task::none();
+        };
+        let (key, document) = (key.to_owned(), unsaved.what.clone());
+        Task::perform(crate::notifications::ask_to_save(connection, saver, document), move |result| {
+            Message::UnsavedSaved(key.clone(), result)
+        })
+    }
+
     /// Carries out the dialog's choice. The dialog stays until the command has ended:
     /// it closes when all went well and says what went wrong otherwise.
+    /// The confirm button: the applications that can save are asked to first ("Save all
+    /// and …"), and the choice is carried out once all of them have.
+    fn confirm_power_saving(&mut self) -> Task<Message> {
+        let saveable: Vec<crate::notifications::Unsaved> =
+            self.unsaved.iter().filter(|unsaved| unsaved.saver.is_some()).cloned().collect();
+        let Some(connection) = self.service.clone().filter(|_| !saveable.is_empty()) else {
+            return self.confirm_power();
+        };
+        if let Some(dialog) = &mut self.power {
+            dialog.error = None;
+        }
+        Task::perform(
+            async move {
+                let mut results = Vec::new();
+                for unsaved in saveable {
+                    let saver = unsaved.saver.clone().unwrap_or_default();
+                    let result = crate::notifications::ask_to_save(connection.clone(), saver, unsaved.what.clone()).await;
+                    results.push((unsaved.key, result));
+                }
+                results
+            },
+            Message::PowerSavedAll,
+        )
+    }
+
     fn confirm_power(&mut self) -> Task<Message> {
         let Some(choice) = self.power.as_ref().map(|dialog| dialog.choice) else {
             return Task::none();
@@ -6764,6 +6849,19 @@ impl Shell {
                     )
                 }
                 crate::notifications::Event::Access(ask) => self.ask_permission(ask),
+                crate::notifications::Event::Unsaved(unsaved) => {
+                    self.unsaved.retain(|known| known.key != unsaved.key);
+                    if self.unsaved.len() < 64 {
+                        self.unsaved.push(unsaved);
+                    }
+                    self.refresh_unsaved();
+                    Task::none()
+                }
+                crate::notifications::Event::Kept(key) => {
+                    self.unsaved.retain(|known| known.key != key);
+                    self.refresh_unsaved();
+                    Task::none()
+                }
                 crate::notifications::Event::Close(number) => {
                     let id = self
                         .history
@@ -6825,9 +6923,51 @@ impl Shell {
                 Task::none()
             }
             Message::PowerCancel => self.close_power(),
-            Message::PowerConfirm => self.confirm_power(),
+            Message::PowerConfirm => self.confirm_power_saving(),
             // Applications cannot be asked to save yet.
-            Message::PowerSave(_) => Task::none(),
+            Message::PowerSave(index) => {
+                let Some(app) = self.power.as_ref().and_then(|dialog| dialog.unsaved.get(index)).cloned() else {
+                    return Task::none();
+                };
+                self.ask_to_save(&app.key)
+            }
+            Message::UnsavedSaved(key, result) => {
+                if let Err(why) = result {
+                    let name = self.power.as_ref().and_then(|dialog| {
+                        dialog.unsaved.iter().find(|app| app.key == key).map(|app| app.app.clone())
+                    });
+                    if let Some(dialog) = &mut self.power {
+                        dialog.error = Some(format!("{} did not save: {why}", name.unwrap_or_default()));
+                    }
+                }
+                Task::none()
+            }
+            Message::UnsavedOwner(key, owned) => {
+                if !owned {
+                    self.unsaved.retain(|unsaved| unsaved.key != key);
+                    self.refresh_unsaved();
+                }
+                Task::none()
+            }
+            Message::PowerSavedAll(results) => {
+                let failed: Vec<String> = results
+                    .iter()
+                    .filter(|(_, result)| result.is_err())
+                    .filter_map(|(key, _)| {
+                        self.power.as_ref().and_then(|dialog| {
+                            dialog.unsaved.iter().find(|app| app.key == *key).map(|app| app.app.clone())
+                        })
+                    })
+                    .collect();
+                if failed.is_empty() {
+                    self.confirm_power()
+                } else {
+                    if let Some(dialog) = &mut self.power {
+                        dialog.error = Some(format!("{} did not save, so nothing was done.", failed.join(", ")));
+                    }
+                    Task::none()
+                }
+            }
             Message::PowerDone(problem) => {
                 if problem.is_empty() {
                     return self.close_power();
@@ -6855,7 +6995,7 @@ impl Shell {
                         dialog.choice = PowerChoice::ALL[(at + 1).min(PowerChoice::ALL.len() - 1)];
                         Task::none()
                     }
-                    Key::Named(Named::Enter) => self.confirm_power(),
+                    Key::Named(Named::Enter) => self.confirm_power_saving(),
                     _ => Task::none(),
                 }
             }
