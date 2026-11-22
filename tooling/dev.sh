@@ -93,7 +93,7 @@ main() {
         export)
             profile=${1:-release}
             mkdir -p "$ROOT/image/out/bin"
-            for name in amity-comp amity-shell amity-settings amity-editor amity-terminal amity-monitor amity-chat amity-files amity-store amity-setup amity-code amity-space-run amity-auth amity-recovery-key; do
+            for name in amity-comp amity-shell amity-settings amity-editor amity-terminal amity-monitor amity-chat amity-files amity-store amity-setup amity-code amity-task amity-space-run amity-auth amity-recovery-key; do
                 if [ -x "$WORK/target/$profile/$name" ]; then
                     cp -f "$WORK/target/$profile/$name" "$ROOT/image/out/bin/$name"
                     echo "exported $name ($profile, $(du -h "$ROOT/image/out/bin/$name" | cut -f1))"
@@ -105,9 +105,9 @@ main() {
             rm -rf "$WORK/image-stage"
             enter sh -c 'set -e
                 # The compositor, the shell, Settings, the Editor, the Terminal, the System Monitor,
-                # the window of Amity, Files, the Store, the first-run setup, Amity Code, the confinement of workspaces (amity-space-run) and the lock screen password
+                # the window of Amity, Files, the Store, the first-run setup, Amity Code, project tasks (amity-task), the confinement of workspaces (amity-space-run) and the lock screen password
                 # check (amity-auth).
-                for name in amity-comp amity-shell amity-settings amity-editor amity-terminal amity-monitor amity-chat amity-files amity-store amity-setup amity-code amity-space-run amity-auth amity-recovery-key; do
+                for name in amity-comp amity-shell amity-settings amity-editor amity-terminal amity-monitor amity-chat amity-files amity-store amity-setup amity-code amity-task amity-space-run amity-auth amity-recovery-key; do
                     install -D -m 755 "/work/target/release/$name" "/work/image-stage/usr/bin/$name"
                     strip --strip-debug "/work/image-stage/usr/bin/$name"
                 done'
