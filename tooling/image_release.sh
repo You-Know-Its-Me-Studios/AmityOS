@@ -9,6 +9,7 @@
 #   AMITY_UPDATE_URL     where the parts of updates are published (the folder that holds
 #                        SHA256SUMS); written into the image's update definitions
 #   AMITY_RELEASE_KEYS   the key set (default .deps/keys/dev, made by tooling/release_keys.sh)
+#   AMITY_UPDATE_ALLOW_HTTP=1   lets a test build take an http:// update address
 #   AMITY_RELEASE_TYPE   stable (default), lts, development or experimental: os-release's
 #                        RELEASE_TYPE, which Settings > About shows after the version
 #
@@ -35,6 +36,9 @@ main() {
     local url=${AMITY_UPDATE_URL:-}
     case $url in
         https://*/) ;;
+        # A test build only (AMITY_UPDATE_ALLOW_HTTP=1): the VM's host serves the updates. The
+        # list's signature is checked either way.
+        http://*/) [ "${AMITY_UPDATE_ALLOW_HTTP:-}" = 1 ] || { echo "AMITY_UPDATE_URL must be https:// (AMITY_UPDATE_ALLOW_HTTP=1 for a test build)"; exit 2; } ;;
         *) echo "AMITY_UPDATE_URL must be an https:// address ending in / (the update folder)"; exit 2 ;;
     esac
     local release_type=${AMITY_RELEASE_TYPE:-stable}
