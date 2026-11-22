@@ -87,6 +87,274 @@ pub enum Event {
     Unsaved(Unsaved),
     /// What was named so is no longer: saved, or the hold let go.
     Kept(String),
+    /// An application asks which file to open or where to save (design screenshot 21);
+    /// it waits for the answer.
+    Choose(std::sync::Arc<ChooseAsk>),
+    /// The portal took back the request of that handle (the application no longer waits).
+    ChooseClosed(String),
+}
+
+/// A request of the desktop portal's file chooser.
+#[derive(Debug)]
+pub struct ChooseAsk {
+    pub handle: String,
+    pub app_id: String,
+    pub request: crate::chooser::Request,
+    reply: std::sync::Mutex<Option<iced::futures::channel::oneshot::Sender<Chosen>>>,
+}
+
+/// The answer to the file chooser: 0 with the files and the kind of file chosen, 1 when
+/// the user cancelled, 2 when it could not be asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    pub code: u32,
+    pub paths: Vec<std::path::PathBuf>,
+    pub filter: Option<usize>,
+}
+
+impl ChooseAsk {
+    /// Gives the answer to the portal (once).
+    pub fn answer(&self, chosen: Chosen) {
+        if let Some(reply) = self.reply.lock().ok().and_then(|mut reply| reply.take()) {
+            let _ = reply.send(chosen);
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.answer(Chosen {
+            code: 1,
+            paths: Vec::new(),
+            filter: None,
+        });
+    }
+}
+
+/// The portal's request object of a file chooser that waits: closed, it is taken back.
+struct ChooserRequest {
+    events: mpsc::UnboundedSender<Event>,
+    handle: String,
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Request")]
+impl ChooserRequest {
+    async fn close(&self) {
+        let _ = self
+            .events
+            .unbounded_send(Event::ChooseClosed(self.handle.clone()));
+    }
+}
+
+/// An option of a portal request, of the type asked for.
+fn option<T>(options: &std::collections::HashMap<String, OwnedValue>, name: &str) -> Option<T>
+where
+    T: TryFrom<OwnedValue>,
+{
+    options
+        .get(name)
+        .and_then(|value| value.try_clone().ok())
+        .and_then(|value| T::try_from(value).ok())
+}
+
+/// The kinds of file of a portal request: `a(sa(us))`, 0 for a glob and 1 for a MIME type.
+fn filters_of(value: Vec<(String, Vec<(u32, String)>)>) -> Vec<crate::chooser::Filter> {
+    value
+        .into_iter()
+        .take(32)
+        .map(|(name, patterns)| {
+            let mut filter = crate::chooser::Filter {
+                name: name.chars().take(80).collect(),
+                ..Default::default()
+            };
+            for (kind, pattern) in patterns.into_iter().take(32) {
+                match kind {
+                    0 => filter.globs.push(pattern),
+                    _ => filter.mimes.push(pattern),
+                }
+            }
+            filter
+        })
+        .collect()
+}
+
+/// The desktop portal's back end for opening and saving files: the shell's dialog.
+struct FileChooserService {
+    events: mpsc::UnboundedSender<Event>,
+}
+
+impl FileChooserService {
+    async fn choose(
+        &self,
+        server: &zbus::ObjectServer,
+        handle: zbus::zvariant::OwnedObjectPath,
+        app_id: String,
+        title: String,
+        options: std::collections::HashMap<String, OwnedValue>,
+        mode: crate::chooser::Mode,
+    ) -> (u32, std::collections::HashMap<String, OwnedValue>) {
+        use crate::chooser::{path_from_bytes, Mode};
+        let filters = option::<Vec<(String, Vec<(u32, String)>)>>(&options, "filters")
+            .map(filters_of)
+            .unwrap_or_default();
+        let current = option::<(String, Vec<(u32, String)>)>(&options, "current_filter")
+            .and_then(|current| filters_of(vec![current]).pop());
+        let mut filters = filters;
+        let filter = match current {
+            Some(current) => match filters.iter().position(|filter| filter.name == current.name) {
+                Some(index) => Some(index),
+                None => {
+                    filters.insert(0, current);
+                    Some(0)
+                }
+            },
+            None => None,
+        };
+        let file = option::<Vec<u8>>(&options, "current_file").and_then(|bytes| path_from_bytes(&bytes));
+        let folder = option::<Vec<u8>>(&options, "current_folder")
+            .and_then(|bytes| path_from_bytes(&bytes))
+            .or_else(|| {
+                file.as_ref()
+                    .and_then(|file| file.parent().map(|parent| parent.to_owned()))
+            });
+        let name = option::<String>(&options, "current_name")
+            .or_else(|| {
+                file.as_ref()
+                    .and_then(|file| file.file_name())
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default();
+        let files: Vec<String> = option::<Vec<Vec<u8>>>(&options, "files")
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|bytes| path_from_bytes(bytes))
+            .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .take(1000)
+            .collect();
+        let mode = match mode {
+            Mode::Open { .. } => Mode::Open {
+                directory: option::<bool>(&options, "directory").unwrap_or(false),
+                multiple: option::<bool>(&options, "multiple").unwrap_or(false),
+            },
+            other => other,
+        };
+        let request = crate::chooser::Request {
+            mode,
+            title: title.chars().take(120).collect(),
+            accept: option::<String>(&options, "accept_label").map(|label| label.chars().take(40).collect()),
+            name: name.chars().take(255).collect(),
+            folder,
+            filters,
+            filter,
+            files,
+        };
+        let key = handle.as_str().to_owned();
+        let _ = server
+            .at(
+                handle.as_ref(),
+                ChooserRequest {
+                    events: self.events.clone(),
+                    handle: key.clone(),
+                },
+            )
+            .await;
+        let (sender, receiver) = iced::futures::channel::oneshot::channel();
+        let ask = std::sync::Arc::new(ChooseAsk {
+            handle: key.clone(),
+            app_id: app_id.chars().take(128).collect(),
+            request: request.clone(),
+            reply: std::sync::Mutex::new(Some(sender)),
+        });
+        let chosen = if self.events.unbounded_send(Event::Choose(ask)).is_err() {
+            Chosen {
+                code: 2,
+                paths: Vec::new(),
+                filter: None,
+            }
+        } else {
+            receiver.await.unwrap_or(Chosen {
+                code: 2,
+                paths: Vec::new(),
+                filter: None,
+            })
+        };
+        let _ = server.remove::<ChooserRequest, _>(key.as_str()).await;
+        let mut results = std::collections::HashMap::new();
+        if chosen.code == 0 {
+            let uris: Vec<String> = chosen
+                .paths
+                .iter()
+                .map(|path| crate::chooser::uri(path))
+                .collect();
+            if let Ok(value) = OwnedValue::try_from(zbus::zvariant::Value::from(uris)) {
+                results.insert("uris".to_owned(), value);
+            }
+            if let Some(filter) = chosen.filter.and_then(|index| request.filters.get(index)) {
+                let mut patterns: Vec<(u32, String)> =
+                    filter.globs.iter().map(|glob| (0, glob.clone())).collect();
+                patterns.extend(filter.mimes.iter().map(|mime| (1, mime.clone())));
+                if let Ok(value) =
+                    OwnedValue::try_from(zbus::zvariant::Value::from((filter.name.clone(), patterns)))
+                {
+                    results.insert("current_filter".to_owned(), value);
+                }
+            }
+        }
+        (chosen.code, results)
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.FileChooser")]
+impl FileChooserService {
+    #[zbus(name = "OpenFile")]
+    async fn open_file(
+        &self,
+        handle: zbus::zvariant::OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        title: String,
+        options: std::collections::HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+    ) -> (u32, std::collections::HashMap<String, OwnedValue>) {
+        let mode = crate::chooser::Mode::Open {
+            directory: false,
+            multiple: false,
+        };
+        self.choose(server, handle, app_id, title, options, mode).await
+    }
+
+    #[zbus(name = "SaveFile")]
+    async fn save_file(
+        &self,
+        handle: zbus::zvariant::OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        title: String,
+        options: std::collections::HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+    ) -> (u32, std::collections::HashMap<String, OwnedValue>) {
+        self.choose(server, handle, app_id, title, options, crate::chooser::Mode::Save)
+            .await
+    }
+
+    #[zbus(name = "SaveFiles")]
+    async fn save_files(
+        &self,
+        handle: zbus::zvariant::OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        title: String,
+        options: std::collections::HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+    ) -> (u32, std::collections::HashMap<String, OwnedValue>) {
+        self.choose(
+            server,
+            handle,
+            app_id,
+            title,
+            options,
+            crate::chooser::Mode::SaveFiles,
+        )
+        .await
+    }
 }
 
 /// An application's unsaved work, as the shell is told of it.
@@ -545,6 +813,12 @@ pub fn service() -> impl Stream<Item = Event> {
                             .serve_at(
                                 PORTAL_PATH,
                                 InhibitService {
+                                    events: sender.clone(),
+                                },
+                            )?
+                            .serve_at(
+                                PORTAL_PATH,
+                                FileChooserService {
                                     events: sender.clone(),
                                 },
                             )?

@@ -3,6 +3,7 @@
 pub mod background;
 pub mod calendar;
 pub mod capture;
+pub mod chooser;
 pub mod control;
 pub mod crash;
 pub mod identify;

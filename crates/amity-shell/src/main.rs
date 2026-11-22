@@ -9,6 +9,7 @@ mod app;
 mod calendar;
 mod capture;
 mod channel;
+mod chooser;
 mod crash;
 mod debug;
 mod desktop;

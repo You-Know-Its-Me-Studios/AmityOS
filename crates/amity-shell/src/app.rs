@@ -368,6 +368,18 @@ pub enum Message {
     InstallToggle(usize),
     InstallCancel,
     InstallConfirm,
+    /// The file chooser (screenshot 21): the name typed, a press on a row, a folder to go
+    /// to, the formats, a new folder, the buttons.
+    ChooserName(String),
+    ChooserRow(usize),
+    ChooserGo(PathBuf),
+    ChooserFormats,
+    ChooserFormat(usize),
+    ChooserNewFolder,
+    ChooserFolderName(String),
+    ChooserMakeFolder,
+    ChooserConfirm,
+    ChooserCancel,
     InstallDone(Option<Result<(), String>>),
     PromptAnswer(u8),
     CapturePointer(iced::Point),
@@ -578,6 +590,13 @@ pub struct Shell {
     /// shown on its own surface.
     install_surface: Option<window::Id>,
     install_dialog: Option<crate::surface::install::Dialog>,
+    /// The file chooser, the request it answers, those waiting after it, its surface, and
+    /// the folder it last saved or opened in.
+    chooser: Option<crate::chooser::Chooser>,
+    chooser_ask: Option<std::sync::Arc<crate::notifications::ChooseAsk>>,
+    chooser_queue: Vec<std::sync::Arc<crate::notifications::ChooseAsk>>,
+    chooser_surface: Option<window::Id>,
+    chooser_folder: Option<PathBuf>,
     prompt_surface: Option<window::Id>,
     prompts: std::collections::VecDeque<(
         std::sync::Arc<crate::notifications::AccessAsk>,
@@ -1177,6 +1196,11 @@ impl Shell {
             lock: None,
             install_surface: None,
             install_dialog: None,
+            chooser: None,
+            chooser_ask: None,
+            chooser_queue: Vec::new(),
+            chooser_surface: None,
+            chooser_folder: None,
             prompt_surface: None,
             prompts: std::collections::VecDeque::new(),
             capture_surface: None,
@@ -2453,6 +2477,115 @@ impl Shell {
 
     /// The desktop portal asks whether an application may have something: the prompt is
     /// shown (after those asked before it).
+    /// An application asks which file to open or where to save: the dialog is shown, or
+    /// the request waits for the one shown.
+    fn ask_chooser(&mut self, ask: std::sync::Arc<crate::notifications::ChooseAsk>) -> Task<Message> {
+        if self.chooser_ask.is_some() {
+            if self.chooser_queue.len() >= 8 {
+                ask.answer(crate::notifications::Chosen {
+                    code: 2,
+                    paths: Vec::new(),
+                    filter: None,
+                });
+            } else {
+                self.chooser_queue.push(ask);
+            }
+            return Task::none();
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let workspaces = amity_fs::projects::find(&home, 6)
+            .into_iter()
+            .map(|project| crate::chooser::Place {
+                name: project.name,
+                path: project.path,
+            })
+            .collect();
+        let app = crate::logic::entry_for(&ask.app_id, &self.catalogue)
+            .map(|entry| entry.name.clone())
+            .unwrap_or_else(|| application_name(&ask.app_id, &self.catalogue));
+        self.chooser = Some(crate::chooser::Chooser::new(
+            ask.request.clone(),
+            app,
+            home,
+            workspaces,
+            self.chooser_folder.clone(),
+        ));
+        self.chooser_ask = Some(ask);
+        if self.chooser_surface.is_some() {
+            return iced::widget::operation::focus(crate::surface::chooser::NAME_ID);
+        }
+        let close = Task::batch([self.close_menu(), self.close_launcher(), self.close_overview()]);
+        let id = window::Id::unique();
+        self.chooser_surface = Some(id);
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-chooser".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    /// Answers the file chooser's request and shows the next one, or closes the dialog.
+    fn finish_chooser(&mut self, chosen: crate::notifications::Chosen) -> Task<Message> {
+        if let Some(ask) = self.chooser_ask.take() {
+            ask.answer(chosen);
+        }
+        self.chooser = None;
+        if !self.chooser_queue.is_empty() {
+            let next = self.chooser_queue.remove(0);
+            return self.ask_chooser(next);
+        }
+        match self.chooser_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    fn cancel_chooser(&mut self) -> Task<Message> {
+        self.finish_chooser(crate::notifications::Chosen {
+            code: 1,
+            paths: Vec::new(),
+            filter: None,
+        })
+    }
+
+    /// The confirm button, or Enter: the files chosen go back to the application.
+    fn confirm_chooser(&mut self) -> Task<Message> {
+        let Some(chooser) = &mut self.chooser else {
+            return Task::none();
+        };
+        match chooser.confirm() {
+            Some(paths) => {
+                let filter = chooser.filter;
+                self.chooser_folder = paths.first().and_then(|path| {
+                    if matches!(
+                        chooser.request.mode,
+                        crate::chooser::Mode::Open { directory: true, .. }
+                    ) {
+                        Some(path.clone())
+                    } else {
+                        path.parent().map(|parent| parent.to_owned())
+                    }
+                });
+                self.finish_chooser(crate::notifications::Chosen {
+                    code: 0,
+                    paths,
+                    filter,
+                })
+            }
+            None => iced::widget::operation::focus(crate::surface::chooser::NAME_ID),
+        }
+    }
+
     fn ask_permission(&mut self, ask: std::sync::Arc<crate::notifications::AccessAsk>) -> Task<Message> {
         // At most a few wait: an application cannot fill the screen with prompts.
         if self.prompts.len() >= 8 {
@@ -4165,6 +4298,14 @@ impl Shell {
                 }
                 None => space().into(),
             }
+        } else if Some(id) == self.chooser_surface {
+            match &self.chooser {
+                Some(chooser) => {
+                    let reserved = self.taskbar_reserved();
+                    responsive(move |size| crate::surface::chooser::view(chooser, size, reserved)).into()
+                }
+                None => space().into(),
+            }
         } else if Some(id) == self.install_surface {
             match &self.install_dialog {
                 Some(dialog) => {
@@ -4321,6 +4462,11 @@ impl Shell {
 
     pub fn launcher_open(&self) -> bool {
         self.launcher.is_some()
+    }
+
+    /// The file chooser while it is shown.
+    pub fn chooser(&self) -> Option<&crate::chooser::Chooser> {
+        self.chooser.as_ref().filter(|_| self.chooser_surface.is_some())
     }
 
     pub fn power_dialog(&self) -> Option<&PowerDialog> {
@@ -5261,6 +5407,7 @@ impl Shell {
             .or(self.lock_surface)
             .or(self.snap_surface)
             .or(self.install_surface)
+            .or(self.chooser_surface)
             .or(self.capture_surface)
             .or(self.crash_surface)
             .or(self.menu_surface)
@@ -5499,6 +5646,9 @@ impl Shell {
                 } else if Some(id) == self.lock_surface {
                     // And for the lock screen's password.
                     iced::widget::operation::focus(crate::surface::lock::PASSWORD_ID)
+                } else if Some(id) == self.chooser_surface {
+                    // And for the file chooser's name.
+                    iced::widget::operation::focus(crate::surface::chooser::NAME_ID)
                 } else {
                     Task::none()
                 }
@@ -5556,6 +5706,17 @@ impl Shell {
                 if Some(id) == self.install_surface {
                     self.install_surface = None;
                     self.install_dialog = None;
+                }
+                // The chooser's surface went away: its request is answered as cancelled.
+                if Some(id) == self.chooser_surface {
+                    self.chooser_surface = None;
+                    self.chooser = None;
+                    if let Some(ask) = self.chooser_ask.take() {
+                        ask.cancel();
+                    }
+                    for ask in self.chooser_queue.drain(..) {
+                        ask.cancel();
+                    }
                 }
                 // The lock screen's surface went away while the session is still locked
                 // (the compositor keeps it locked): it is shown again.
@@ -6320,6 +6481,69 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::ChooserName(name) => {
+                if let Some(chooser) = &mut self.chooser {
+                    chooser.rename(name);
+                }
+                Task::none()
+            }
+            Message::ChooserRow(index) => {
+                let Some(chooser) = &mut self.chooser else {
+                    return Task::none();
+                };
+                let file = chooser.entries.get(index).is_some_and(|entry| !entry.folder);
+                match chooser.press(index) {
+                    crate::chooser::Pressed::Activated if file => self.confirm_chooser(),
+                    _ => Task::none(),
+                }
+            }
+            Message::ChooserGo(folder) => {
+                if let Some(chooser) = &mut self.chooser {
+                    chooser.formats_open = false;
+                    chooser.go(folder);
+                }
+                iced::widget::operation::focus(crate::surface::chooser::NAME_ID)
+            }
+            Message::ChooserFormats => {
+                if let Some(chooser) = &mut self.chooser {
+                    chooser.formats_open = !chooser.formats_open;
+                }
+                Task::none()
+            }
+            Message::ChooserFormat(index) => {
+                if let Some(chooser) = &mut self.chooser {
+                    chooser.set_filter(index);
+                }
+                iced::widget::operation::focus(crate::surface::chooser::NAME_ID)
+            }
+            Message::ChooserNewFolder => {
+                if let Some(chooser) = &mut self.chooser {
+                    chooser.new_folder = Some(String::new());
+                    chooser.problem = None;
+                }
+                iced::widget::operation::focus(crate::surface::chooser::FOLDER_ID)
+            }
+            Message::ChooserFolderName(name) => {
+                if let Some(chooser) = &mut self.chooser {
+                    if chooser.new_folder.is_some() {
+                        chooser.new_folder = Some(name);
+                    }
+                }
+                Task::none()
+            }
+            Message::ChooserMakeFolder => {
+                let Some(chooser) = &mut self.chooser else {
+                    return Task::none();
+                };
+                chooser.make_folder();
+                if chooser.new_folder.is_some() {
+                    iced::widget::operation::focus(crate::surface::chooser::FOLDER_ID)
+                } else {
+                    iced::widget::operation::focus(crate::surface::chooser::NAME_ID)
+                }
+            }
+            Message::ChooserConfirm => self.confirm_chooser(),
+            Message::ChooserCancel => self.cancel_chooser(),
             Message::InstallCancel => {
                 if self
                     .install_dialog
@@ -6865,6 +7089,21 @@ impl Shell {
                     self.refresh_unsaved();
                     Task::none()
                 }
+                crate::notifications::Event::Choose(ask) => self.ask_chooser(ask),
+                crate::notifications::Event::ChooseClosed(handle) => {
+                    self.chooser_queue.retain(|ask| {
+                        let keep = ask.handle != handle;
+                        if !keep {
+                            ask.cancel();
+                        }
+                        keep
+                    });
+                    if self.chooser_ask.as_ref().is_some_and(|ask| ask.handle == handle) {
+                        self.cancel_chooser()
+                    } else {
+                        Task::none()
+                    }
+                }
                 crate::notifications::Event::Kept(key) => {
                     self.unsaved.retain(|known| known.key != key);
                     self.refresh_unsaved();
@@ -7020,6 +7259,44 @@ impl Shell {
                         Task::none()
                     }
                     Key::Named(Named::Enter) => self.confirm_power_saving(),
+                    _ => Task::none(),
+                }
+            }
+            Message::Key(id, key) if Some(id) == self.chooser_surface => {
+                let Some(chooser) = &mut self.chooser else {
+                    return Task::none();
+                };
+                match key {
+                    Key::Named(Named::Escape) if chooser.formats_open => {
+                        chooser.formats_open = false;
+                        Task::none()
+                    }
+                    Key::Named(Named::Escape) if chooser.new_folder.is_some() => {
+                        chooser.new_folder = None;
+                        iced::widget::operation::focus(crate::surface::chooser::NAME_ID)
+                    }
+                    Key::Named(Named::Escape) => self.cancel_chooser(),
+                    Key::Named(Named::ArrowDown) => {
+                        chooser.step(1);
+                        Task::none()
+                    }
+                    Key::Named(Named::ArrowUp) => {
+                        chooser.step(-1);
+                        Task::none()
+                    }
+                    Key::Named(Named::Enter) => match chooser
+                        .selected
+                        .and_then(|index| chooser.entries.get(index))
+                        .cloned()
+                    {
+                        Some(entry)
+                            if entry.folder && chooser.request.mode != crate::chooser::Mode::SaveFiles =>
+                        {
+                            chooser.go(entry.path);
+                            Task::none()
+                        }
+                        _ => self.confirm_chooser(),
+                    },
                     _ => Task::none(),
                 }
             }

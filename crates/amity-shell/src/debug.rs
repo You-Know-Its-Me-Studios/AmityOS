@@ -68,6 +68,26 @@ fn launcher(shell: &Shell) -> Value {
 pub fn state(shell: &Shell) -> Value {
     json!({
         "launcher": shell.launcher_open().then(|| launcher(shell)),
+        "chooser": shell.chooser().map(|chooser| json!({
+            "mode": format!("{:?}", chooser.request.mode),
+            "title": chooser.request.title,
+            "app": chooser.app,
+            "folder": chooser.folder,
+            "entries": chooser.entries.iter().map(|entry| (entry.name.clone(), entry.kind.clone(), entry.folder)).collect::<Vec<_>>(),
+            "selected": chooser.selected,
+            "name": chooser.name,
+            "filter": chooser.filter,
+            "formats": chooser.request.filters.iter().map(|filter| filter.name.clone()).collect::<Vec<_>>(),
+            "formats_open": chooser.formats_open,
+            "places": chooser.places.iter().map(|place| place.name.clone()).collect::<Vec<_>>(),
+            "workspaces": chooser.workspaces.iter().map(|place| place.name.clone()).collect::<Vec<_>>(),
+            "current_place": chooser.current_place(),
+            "crumbs": chooser.crumbs().into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            "suggestion": chooser.suggestion.as_ref().map(|suggestion| (suggestion.folder.clone(), suggestion.reason.clone())),
+            "new_folder": chooser.new_folder,
+            "problem": chooser.problem,
+            "accept": chooser.accept_label(),
+        })),
         "power": shell.power_dialog().map(|dialog| json!({
             "choice": match dialog.choice {
                 PowerChoice::ShutDown => "shut_down",
