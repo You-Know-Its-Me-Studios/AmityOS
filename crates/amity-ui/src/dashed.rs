@@ -106,7 +106,12 @@ pub fn dashed_outline<'a>(width: f32, height: f32, corner: f32, color: Color) ->
     ))
     .width(Length::Fixed(width))
     .height(Length::Fixed(height))
-    .style(move |_theme, _status| svg::Style { color: Some(color) })
+    // The toolkit tints a drawing with a colour's red, green and blue only: how much of
+    // what is behind it the colour lets through is given as the drawing's own.
+    .opacity(color.a)
+    .style(move |_theme, _status| svg::Style {
+        color: Some(Color { a: 1.0, ..color }),
+    })
 }
 
 #[cfg(test)]

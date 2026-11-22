@@ -181,15 +181,23 @@ pub fn icon_stroked<'a>(icon: Icon, size: f32, color: Color, stroke: f32) -> Svg
     svg(svg::Handle::from_memory(source.into_bytes()))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
-        .style(move |_theme, _status| svg::Style { color: Some(color) })
+        .opacity(color.a)
+        .style(move |_theme, _status| svg::Style {
+            color: Some(Color { a: 1.0, ..color }),
+        })
 }
 
-/// An icon at `size` logical pixels in one colour.
+/// An icon at `size` logical pixels in one colour. The toolkit tints a drawing with a
+/// colour's red, green and blue only: a colour that lets through what is behind it gives
+/// that as the drawing's own opacity.
 pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Svg<'a> {
     svg(svg::Handle::from_memory(icon.source()))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
-        .style(move |_theme, _status| svg::Style { color: Some(color) })
+        .opacity(color.a)
+        .style(move |_theme, _status| svg::Style {
+            color: Some(Color { a: 1.0, ..color }),
+        })
 }
 
 macro_rules! art {
