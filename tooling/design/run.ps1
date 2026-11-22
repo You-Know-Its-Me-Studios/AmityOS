@@ -2,7 +2,7 @@
 #
 #   tooling\design\run.ps1 -Screen 04 -Package amity-gallery [-Size 2880x2360] [-Wait 3]
 #                          [-Client "/work/target/release/amity-gallery --bare"]
-#                          [-Env "NAME=VALUE","NAME=VALUE"] [-Save] [-Crop "x0,y0,x1,y1"] [-All]
+#                          [-Env "NAME=VALUE","NAME=VALUE"] [-Layers 1] [-Save] [-Crop "x0,y0,x1,y1"] [-All]
 #
 # Prints the build errors if the build fails; otherwise the difference to the reference
 # and the parts that are off by more than a pixel (-All prints every part).
@@ -13,6 +13,8 @@ param(
     [string] $Wait = '3',
     [string] $Client = '',
     [string[]] $Env = @(),
+    # How many of the shell's surfaces must have drawn (2: the desktop and the taskbar).
+    [string] $Layers = '',
     [string] $Crop = '',
     [switch] $Save,
     [switch] $All,
@@ -36,6 +38,7 @@ if (-not $NoBuild -and $Package.Count -gt 0) {
 $capture = "/mnt/f/AmityOS/.cache/tmp/captures/$Screen.ppm"
 $arguments = @('tooling/design_capture.sh', $capture, '-s', $Size, '-w', $Wait)
 foreach ($pair in $Env) { $arguments += @('-e', $pair) }
+if ($Layers) { $arguments += @('-l', $Layers) }
 # How the screen is reached in the running build, if it is not there from the start.
 if (Test-Path (Join-Path $PSScriptRoot "steps\$Screen.txt")) {
     $arguments += @('-t', "/mnt/f/AmityOS/tooling/design/steps/$Screen.txt")

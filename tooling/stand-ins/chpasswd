@@ -1,0 +1,9 @@
+#!/bin/bash
+# A stand-in for chpasswd, for tests and captures on a machine without it: what it was
+# asked (and, for chpasswd, the user whose password was set) is written to chpasswd.log
+# beside the file AMITY_STANDIN_VOLUME names. The password itself is not written anywhere.
+folder=$(dirname "${AMITY_STANDIN_VOLUME:?}")
+echo "$*" >>"$folder/chpasswd.log"
+IFS=: read -r user password
+[ -n "$password" ] || exit 1
+echo "password set for $user" >>"$folder/chpasswd.log"

@@ -61,12 +61,14 @@ $screens = @(
     # Files in the stand-in computer's project, where the reference has its window.
     @{ Id = '08'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/files-project' },
     # The Store on the stand-in computer's remote, kit and toolchains.
-    @{ Id = '11'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/store-catalog' }
+    @{ Id = '11'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/store-catalog' },
+    # The first-run setup's session: the shell starts the setup itself, without a taskbar.
+    @{ Id = '06'; Layers = '1'; Env = @('AMITY_SETUP=1', 'AMITY_SETUP_PROGRAM=/work/target/release/amity-setup', 'AMITY_COMP_HEADLESS_PLACE=200,110', 'AMITY_CAPTURE_EMPTY_DESKTOP=1') }
 )
 
 if (-not $NoBuild) {
     $build = wsl -d Ubuntu-24.04 -u root -- bash /mnt/f/AmityOS/tooling/dev.sh cargo build --release `
-        -p amity-comp -p amity-shell -p amity-gallery -p amity-settings -p amity-editor -p amity-terminal -p amity-monitor -p amity-chat -p amity-files -p amity-store 2>&1
+        -p amity-comp -p amity-shell -p amity-gallery -p amity-settings -p amity-editor -p amity-terminal -p amity-monitor -p amity-chat -p amity-files -p amity-store -p amity-setup 2>&1
     if ($LASTEXITCODE -ne 0) {
         $build | Select-String -Pattern '^(error|warning: unused)|^\s+-->' -Context 0, 12 |
             Select-Object -First 12 | ForEach-Object { $_.ToString() }
@@ -80,6 +82,7 @@ foreach ($screen in $screens) {
     $arguments = @{ Screen = $screen.Id; NoBuild = $true; Wait = '3' }
     if ($screen.Size) { $arguments.Size = $screen.Size }
     if ($screen.Env) { $arguments.Env = $screen.Env }
+    if ($screen.Layers) { $arguments.Layers = $screen.Layers }
     if ($screen.Client) { $arguments.Client = $screen.Client }
     if ($Save) { $arguments.Save = $true }
     & $run @arguments 2>&1 | Where-Object { "$_" -notmatch '^CAPTURED' } | ForEach-Object {

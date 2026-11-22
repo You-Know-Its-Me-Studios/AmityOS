@@ -1,0 +1,13 @@
+#!/bin/bash
+# A stand-in for useradd, for tests and captures on a machine without it: what it was
+# asked (and, for chpasswd, the user whose password was set) is written to useradd.log
+# beside the file AMITY_STANDIN_VOLUME names. It adds the user to /etc/passwd under --root and makes the home.
+folder=$(dirname "${AMITY_STANDIN_VOLUME:?}")
+echo "$*" >>"$folder/useradd.log"
+root=/
+for argument in "$@"; do case $argument in --root=*) root=${argument#--root=} ;; esac; done
+user=${!#}
+grep -q "^$user:" "$root/etc/passwd" 2>/dev/null && { echo "useradd: user '$user' already exists" >&2; exit 9; }
+id=$((1001 + $(wc -l <"$root/etc/passwd")))
+echo "$user:x:$id:$id::/home/$user:/bin/bash" >>"$root/etc/passwd"
+mkdir -p "$root/home/$user"

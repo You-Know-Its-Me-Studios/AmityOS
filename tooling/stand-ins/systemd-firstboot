@@ -1,0 +1,14 @@
+#!/bin/bash
+# A stand-in for systemd-firstboot, for tests and captures on a machine without it: what it was
+# asked (and, for chpasswd, the user whose password was set) is written to systemd-firstboot.log
+# beside the file AMITY_STANDIN_VOLUME names. It writes the locale and time zone files under --root as systemd-firstboot does.
+folder=$(dirname "${AMITY_STANDIN_VOLUME:?}")
+echo "$*" >>"$folder/systemd-firstboot.log"
+root=/
+for argument in "$@"; do
+    case $argument in
+        --root=*) root=${argument#--root=} ;;
+        --locale=*) mkdir -p "$root/etc"; echo "LANG=${argument#--locale=}" >"$root/etc/locale.conf" ;;
+        --timezone=*) mkdir -p "$root/etc"; ln -sfn "../usr/share/zoneinfo/${argument#--timezone=}" "$root/etc/localtime" ;;
+    esac
+done

@@ -1,0 +1,14 @@
+# The first-run setup (06) at step 4, Amity's model: the setup is started by the shell;
+# the first steps are passed with an account typed in (it is not applied).
+wait 4
+click 1130,736
+click 1130,736
+click 700,366
+type Robin Ashby
+click 600,534
+type lantern path 7
+click 900,534
+type lantern path 7
+click 1130,736
+pointer 1300,860
+wait 1

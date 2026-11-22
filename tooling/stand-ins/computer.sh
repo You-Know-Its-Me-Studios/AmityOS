@@ -37,7 +37,15 @@ stand_in_computer() {
     echo 0.62 >"$folder/volume"
     install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" \
         "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$stand_ins/coredumpctl" \
-        "$stand_ins/flatpak" "$stand_ins/updatectl" "$stand_ins/pkcon" "$folder/bin/"
+        "$stand_ins/flatpak" "$stand_ins/updatectl" "$stand_ins/pkcon" "$stand_ins/systemd-firstboot" \
+        "$stand_ins/useradd" "$stand_ins/chpasswd" "$folder/bin/"
+    # The languages glibc offers (the image has them all; the build root none).
+    mkdir -p "$folder/i18n/locales"
+    printf 'de_DE.UTF-8 UTF-8\nen_GB.UTF-8 UTF-8\nen_US.UTF-8 UTF-8\nfr_FR.UTF-8 UTF-8\nja_JP.UTF-8 UTF-8\n' >"$folder/i18n/SUPPORTED"
+    for pair in "de_DE:German locale for Germany" "en_GB:English locale for Britain" "en_US:English locale for the USA" \
+        "fr_FR:French locale for France" "ja_JP:Japanese language locale for Japan"; do
+        printf 'LC_IDENTIFICATION\ntitle      "%s"\nEND LC_IDENTIFICATION\n' "${pair#*:}" >"$folder/i18n/locales/${pair%%:*}"
+    done
     # Updates: the running version, a newer one published with its notes (in the
     # computer's own words), and the update definitions that name where it is.
     mkdir -p "$folder/sysupdate.d" "$folder/updates"
@@ -115,6 +123,7 @@ on_stand_in_computer() {
         AMITY_STANDIN_RFKILL="$folder/rfkill" AMITY_STANDIN_COREDUMP="$folder/coredump" \
         AMITY_SYSUPDATE_DIR="$folder/sysupdate.d" AMITY_OS_RELEASE="$folder/os-release" \
         AMITY_STANDIN_BACKLIGHT="$folder/devices/backlight/intel_backlight/brightness" \
+        AMITY_SETUP_I18N="$folder/i18n" \
         exec python3 "$stand_ins/devices.py" "$folder/devices" -- "$@"
 }
 

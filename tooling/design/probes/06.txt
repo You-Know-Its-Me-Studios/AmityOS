@@ -1,0 +1,25 @@
+# The first-run setup (06) at step 4. The model card's words are Amity Cloud's stand-in's
+# (gap 2.104), and there is one card: their words are measured for where they begin.
+06 v 300 100 800 1
+06 h 340 180 1260 1
+06 corner 201,111 tl
+06 text 226,145,262,178
+06 text 268,150,370,172
+06 text 233,220,258,245
+06 text 265,225,415,243
+06 text 265,271,345,289
+06 text 265,316,375,335
+06 v 440 330 410 1
+06 h 356 200 480 1
+06 text 268,362,375,382
+06 text 265,408,390,426
+06 text 265,453,370,472
+06 text 265,500,330,518
+06 text 535,158,605,175
+06 text 535,185,1085,222
+06 words 535,237,1075,275
+06 text 553,330,580,355
+06 text 593,328,640,348
+06 words 593,352,1085,372
+06 text 553,728,590,750
+06 text 1095,728,1170,750
