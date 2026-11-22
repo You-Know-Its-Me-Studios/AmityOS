@@ -301,6 +301,41 @@ impl Settings for Amity {
     const NAME: &'static str = "amity";
 }
 
+/// The applications pinned to the taskbar (design screenshots 01 and 20), by their
+/// desktop file's id ("org.gnome.TextEditor"), in the order they stand. None are pinned
+/// at first: the system installs no applications of its own yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pinned {
+    pub apps: Vec<String>,
+}
+
+impl Settings for Pinned {
+    const NAME: &'static str = "pinned";
+}
+
+impl Pinned {
+    /// At most this many: the taskbar has room for no more beside the prompt.
+    pub const MOST: usize = 12;
+
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.apps.iter().any(|app| app == id)
+    }
+
+    /// Pins an application at the end, or takes it off: whether it is pinned now.
+    pub fn toggle(&mut self, id: &str) -> bool {
+        if self.is_pinned(id) {
+            self.apps.retain(|app| app != id);
+            false
+        } else if self.apps.len() < Self::MOST && !id.is_empty() {
+            self.apps.push(id.to_owned());
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Settings > Developer (design screenshot 36).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -513,6 +548,21 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_keep_their_order_and_are_limited() {
+        let mut pinned = Pinned::default();
+        assert!(pinned.toggle("org.test.Notes"));
+        assert!(pinned.toggle("org.test.Files"));
+        assert_eq!(pinned.apps, ["org.test.Notes", "org.test.Files"]);
+        assert!(!pinned.toggle("org.test.Notes"));
+        assert_eq!(pinned.apps, ["org.test.Files"]);
+        assert!(!pinned.toggle(""));
+        for n in 0..20 {
+            pinned.toggle(&format!("app{n}"));
+        }
+        assert_eq!(pinned.apps.len(), Pinned::MOST);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("amity-config-{name}-{}", std::process::id()));
