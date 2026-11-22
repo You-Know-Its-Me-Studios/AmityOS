@@ -1,5 +1,5 @@
 [portal]
 # The shell's back end for permission prompts (design screenshot 22).
 DBusName=org.freedesktop.impl.portal.desktop.amity
-Interfaces=org.freedesktop.impl.portal.Access;
+Interfaces=org.freedesktop.impl.portal.Access;org.freedesktop.impl.portal.Inhibit;
 UseIn=AmityOS
