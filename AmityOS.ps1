@@ -16,7 +16,7 @@ param(
     # Chrome, VS Code and Blender from the launcher (-SkipApps leaves those out).
     # phase3-apps: only the applications part. phase3-multi: two monitors.
     # exec: run -Exec commands on the guest.
-    [ValidateSet('phase2','phase3','phase3-apps','phase3-multi','exec')][string]$Suite = 'phase2',
+    [ValidateSet('phase2','phase3','phase3-apps','phase3-multi','phase7','exec')][string]$Suite = 'phase2',
     # Reuse the previous test VM disk instead of starting from the image.
     [switch]$KeepVm,
     # Test the binaries exported by "tooling/dev.sh export" instead of those in the image.

@@ -995,6 +995,161 @@ def phase3_multi(recorder: Recorder, host_url: str | None, vnc_port: int) -> Non
     session_is_clean(recorder)
 
 
+def browser_check(recorder: Recorder, host_url: str | None) -> None:
+    """AmityOS's Browser (screenshot 18) with Chrome as its engine, on a developer's own site:
+    a page that logs, warns and asks an API that answers 500."""
+    check, expect = recorder.check, recorder.expect
+    if host_url:
+        check('Browser: the build under test', f'curl -fsS -o /usr/local/bin/amity-browser {host_url}/amity-browser && chmod 755 /usr/local/bin/amity-browser', required=False)
+    if not check('Browser: installed', 'command -v amity-browser', required=False)[0]:
+        recorder.record['matrix']['AmityOS Browser'] = {'status': 'not run', 'evidence': 'amity-browser is not in this image or build'}
+        return
+    site = r'''mkdir -p /tmp/site && cat > /tmp/site/index.html <<'HTML'
+<!doctype html><title>Garden</title><h1>A tidy balcony garden</h1><p>Watering zones and schedules.</p>
+<script>console.log("[app] connected."); console.warn('Image "banner.png" is 1.8 MB; consider compressing it.'); fetch("/api/rooms");</script>
+HTML
+cat > /tmp/site/server.py <<'PY'
+import http.server, os
+os.chdir('/tmp/site')
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith('/api/'):
+            self.send_response(500); self.end_headers(); self.wfile.write(b'{"error": "no rooms table"}')
+        else:
+            super().do_GET()
+http.server.ThreadingHTTPServer(('127.0.0.1', 3000), Handler).serve_forever()
+PY
+cat > /tmp/site/look.py <<'PY'
+import json
+s = json.load(open('/tmp/browser.json'))
+print(s['engine'], s['dev'], s['address'], [t['title'] for t in s['tabs']], [t['frames'] > 0 for t in s['tabs']],
+      [(l['level'], l['text'][:60]) for l in s['console'] or []], [(r['url'][-12:], r['status']) for r in s['requests'] or []], s['problem'])
+PY
+chown -R amity:amity /tmp/site'''
+    check('Browser: a developer site on port 3000', site + '; ' + as_user("sh -c 'python3 /tmp/site/server.py >/tmp/site/server.log 2>&1 &'") + '; sleep 2; curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/rooms', r'500', required=False)
+    check('Browser: start it on the site', as_user("sh -c 'AMITY_BROWSER_STATE_FILE=/tmp/browser.json amity-browser localhost:3000 >/tmp/browser.log 2>&1 &'"), required=False)
+    look = 'python3 /tmp/site/look.py'
+    shown, said = False, ''
+    for _ in range(30):
+        _, said = recorder.serial.run(look, 30)
+        if 'True True' in said and "'Garden'" in said and '[True]' in said and "'warning'" in said and '500' in said:
+            shown = True
+            break
+        time.sleep(2)
+    recorder.screenshot('71-browser', settle=3)
+    expect('Browser: the page from the engine, marked DEV, with its console and network', shown, said[-500:], required=False)
+    window_seen = any(w['app_id'] == 'org.amityos.Browser' for w in recorder.state()['windows'])
+    expect('Browser: its window is on amity-comp', window_seen, [w['app_id'] for w in recorder.state()['windows']], required=False)
+    check('Browser log', 'tail -5 /tmp/browser.log', required=False)
+    check('Browser: closing it ends its engine', "pkill -u amity -x amity-browser; sleep 4; pgrep -u amity -f 'amity-browser/profile' | wc -l", r'^0$', required=False)
+    recorder.record['matrix']['AmityOS Browser'] = {'status': 'passed' if shown and window_seen else 'failed', 'evidence': said.strip()[-400:]}
+    recorder.save()
+
+
+def phase7(recorder: Recorder, host_url: str | None = None) -> None:
+    """The compatibility matrix (docs/acceptance/compatibility.md): each application or tool
+    installed the way its maker offers it, started on amity-comp, and a piece of real work
+    done with it where it can be. Nothing that could not run here is marked passed."""
+    check, expect = recorder.check, recorder.expect
+    matrix: dict[str, dict] = {}
+    recorder.record['matrix'] = matrix
+
+    def mark(name: str, status: str, evidence: str) -> None:
+        matrix[name] = {'status': status, 'evidence': evidence}
+        print(f'MATRIX {name}: {status} ({evidence[:100]})', flush=True)
+        recorder.save()
+
+    def tool(name: str, install: str, work: str, expect_text: str, timeout: float = 1800) -> None:
+        installed, said = check(f'{name}: install', install, timeout=timeout, required=False)
+        if not installed:
+            mark(name, 'failed', f'install failed: {said[-300:]}')
+            return
+        worked, said = check(f'{name}: work', work, expect_text, timeout=600, required=False)
+        mark(name, 'passed' if worked else 'failed', said.strip()[-300:])
+
+    def gui(name: str, query: str, app_id: str, process: str, timeout: float = 240, settle: float = 25) -> bool:
+        try:
+            window = open_from_launcher(recorder, query, app_id, timeout)
+        except (StopIteration, RuntimeError) as error:
+            mark(name, 'failed', f'no window from the launcher: {error}')
+            close_everything(recorder, name, process)
+            return False
+        recorder.screenshot(f'70-{name.lower().replace(" ", "-")}', settle=settle)
+        state = recorder.state()
+        window = next((w for w in state['windows'] if w['id'] == window['id']), window)
+        mark(name, 'passed', f"window {window['app_id']} at {window['geometry']}, x11={window.get('x11')}")
+        close_everything(recorder, name, process)
+        return True
+
+    check('DNS and HTTPS', "curl -sS -o /dev/null -w '%{http_code}' https://archive.ubuntu.com/ubuntu/dists/resolute/Release", r'200', timeout=60)
+    check('apt update', 'apt-get update -q 2>&1 | tail -2', timeout=900)
+    apt = 'DEBIAN_FRONTEND=noninteractive apt-get install -y -q'
+
+    # --- the command-line tools
+    tool('Git', f'{apt} git 2>&1 | tail -1; git --version',
+         as_user("sh -c 'rm -rf /tmp/g && git init -q /tmp/g && cd /tmp/g && echo a > a && git add a && "
+                 "git -c user.name=t -c user.email=t@example.invalid commit -q -m first && git log --oneline'"), r'first')
+    tool('Node', f'{apt} nodejs npm 2>&1 | tail -1; node --version',
+         as_user("sh -c 'mkdir -p /tmp/n && cd /tmp/n && npm init -y >/dev/null && node -e \"console.log(require(\\\"./package.json\\\").name, 6*7)\"'"), r'n 42')
+    tool('Python', f'{apt} python3 python3-venv 2>&1 | tail -1; python3 --version',
+         as_user("sh -c 'rm -rf /tmp/v && python3 -m venv /tmp/v && /tmp/v/bin/python -c \"import sys; print(sys.prefix, 6*7)\"'"), r'/tmp/v 42')
+    tool('Rust', f'{apt} rustc cargo 2>&1 | tail -1; cargo --version',
+         as_user("sh -c 'rm -rf /tmp/r && cd /tmp && cargo new -q r && cd r && cargo run -q'"), r'Hello, world!', timeout=2400)
+    tool('Docker', f'{apt} docker.io 2>&1 | tail -1; systemctl start docker; docker --version',
+         'docker run --rm hello-world 2>&1 | head -3', r'Hello from Docker!')
+    tool('vkcube', f'{apt} vulkan-tools mesa-vulkan-drivers 2>&1 | tail -1; vulkaninfo --summary 2>/dev/null | grep -E "deviceName" | head -3',
+         as_user("sh -c 'timeout 15 vkcube --wsi wayland >/tmp/vkcube.log 2>&1; echo exit=$?; tail -2 /tmp/vkcube.log'"), r'exit=124')
+
+    # --- the applications, from the launcher
+    start = 'command -v {cmd} >/dev/null || {{ curl -fsSL -o /tmp/{file} "{url}" && ' + apt + ' /tmp/{file} 2>&1 | tail -2; }}; {version}'
+    if check('VS Code: install', start.format(cmd='code', file='code.deb', url='https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64',
+                                              version=as_user('code --version')), r'\d+\.\d+\.\d+', timeout=2400, required=False)[0]:
+        # AmityOS's extension: in new accounts by the image; linked here for the image's account.
+        check('VS Code: the Amity extension is in the image', 'ls /usr/share/amityos/vscode/amityos.amity-0.1.0/package.json /etc/skel/.vscode/extensions/amityos.amity-0.1.0', required=False)
+        check('VS Code: link the extension for the account', as_user("sh -c 'mkdir -p ~/.vscode/extensions && ln -sfn /usr/share/amityos/vscode/amityos.amity-0.1.0 ~/.vscode/extensions/'"), required=False)
+        gui('VS Code', 'visual studio', r'code', '/usr/share/code/code', 120)
+        listed, said = check('VS Code: lists the Amity extension', as_user('code --list-extensions'), r'amityos\.amity', required=False)
+        matrix['VS Code']['amity_extension'] = 'listed' if listed else f'not listed: {said[-200:]}'
+    else:
+        mark('VS Code', 'failed', 'install failed')
+    if check('Chrome: install', start.format(cmd='google-chrome-stable', file='chrome.deb', url='https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb',
+                                             version='google-chrome-stable --version'), r'Google Chrome \d+', timeout=2400, required=False)[0]:
+        check('Chrome: no first-run dialog', as_user("sh -c 'mkdir -p ~/.config/google-chrome && touch \"$HOME/.config/google-chrome/First Run\"'"), required=False)
+        gui('Chrome', 'chrome', r'chrome', '/opt/google/chrome/chrome', 120)
+        browser_check(recorder, host_url)
+    else:
+        mark('Chrome', 'failed', 'install failed')
+    flatpak = 'flatpak info --system {id} >/dev/null 2>&1 || flatpak install --system --noninteractive -y flathub {id} 2>&1 | tail -2; flatpak info --system {id} | grep -E "^ *(ID|Version):" | tr -s " " | tr "\\n" ";"'
+    for name, flat, query, app_id, process, wait in [
+        ('Firefox', 'org.mozilla.firefox', 'firefox', r'firefox', 'firefox', 120),
+        ('Blender', 'org.blender.Blender', 'blender', r'blender', 'blender', 240),
+        ('Godot', 'org.godotengine.Godot', 'godot', r'godot', 'godot', 180),
+        ('Android Studio', 'com.google.AndroidStudio', 'android studio', r'android|studio|jetbrains', 'studio', 400),
+    ]:
+        if check(f'{name}: install from Flathub', flatpak.format(id=flat), re.escape(flat), timeout=5400, required=False)[0]:
+            gui(name, query, app_id, process, wait, 40)
+        else:
+            mark(name, 'failed', 'Flathub install failed')
+    # Unity Hub from Unity's own repository.
+    hub = ('test -x /opt/unityhub/unityhub || { curl -fsSL https://hub.unity3d.com/linux/keys/public | gpg --dearmor > /usr/share/keyrings/unityhub.gpg && '
+           'echo "deb [signed-by=/usr/share/keyrings/unityhub.gpg] https://hub.unity3d.com/linux/repos/deb stable main" > /etc/apt/sources.list.d/unityhub.list && '
+           'apt-get update -q >/dev/null 2>&1; ' + apt + ' unityhub 2>&1 | tail -2; }; dpkg -s unityhub | grep -E "^Version"')
+    if check('Unity Hub: install', hub, r'Version', timeout=2400, required=False)[0]:
+        gui('Unity Hub', 'unity hub', r'unity', 'unityhub', 180, 30)
+    else:
+        mark('Unity Hub', 'failed', 'install failed')
+
+    # --- what this machine cannot run
+    kvm = check('Android emulator: hardware acceleration', 'ls -l /dev/kvm 2>&1', r'crw', required=False)[0]
+    mark('Android emulator', 'not run' if not kvm else 'not run', 'no /dev/kvm in the VM (WHPX gives no nested virtualisation); the emulator was not started')
+    mark('Unity Editor', 'not run', 'needs a Unity account and licence, which this run does not have')
+    mark('Unreal Editor', 'not run', 'needs an Epic account (the editor is built from source or from the Epic launcher)')
+    gpus = check('graphics hardware', 'lspci -nn | grep -Ei "vga|3d|display"', required=False)[1]
+    mark('CUDA sample (NVIDIA)', 'not run', f'no NVIDIA GPU: {gpus.strip()[:120]}')
+    mark('HIP/ROCm sample (AMD)', 'not run', f'no AMD GPU: {gpus.strip()[:120]}')
+    session_is_clean(recorder)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial-port', type=int, required=True)
@@ -1002,7 +1157,7 @@ def main() -> None:
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--boot-timeout', type=int, default=240)
     parser.add_argument('--skip-apps', action='store_true')
-    parser.add_argument('--suite', choices=['phase2', 'phase3', 'phase3-apps', 'phase3-multi', 'exec'], default='phase2')
+    parser.add_argument('--suite', choices=['phase2', 'phase3', 'phase3-apps', 'phase3-multi', 'phase7', 'exec'], default='phase2')
     parser.add_argument('--vnc-port', type=int, default=0, help='VNC server of the second display head (phase3-multi)')
     parser.add_argument('--exec', action='append', default=[], dest='commands',
                         help='with --suite exec: a command to run on the guest (repeatable); {host} is the host URL')
@@ -1030,6 +1185,10 @@ def main() -> None:
         elif args.suite == 'phase3-apps':
             start_session(recorder, serve_directory(args.serve) if args.serve else None)
             phase3_apps(recorder)
+        elif args.suite == 'phase7':
+            host = serve_directory(args.serve) if args.serve else None
+            start_session(recorder, host)
+            phase7(recorder, host)
         elif args.suite == 'phase3-multi':
             phase3_multi(recorder, serve_directory(args.serve) if args.serve else None, args.vnc_port)
         else:

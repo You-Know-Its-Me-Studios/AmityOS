@@ -97,7 +97,7 @@ function Test-AmityVm {
     # Boots a fresh, disposable test VM from the development image without a
     # window and runs tooling\vm_harness.py against its serial console and QMP.
     param([int]$MemoryMiB = 8192, [int]$Cpus = 4, [ValidateSet('whpx','tcg')][string]$Accel = 'whpx', [switch]$SkipApps,
-          [ValidateSet('phase2','phase3','phase3-apps','phase3-multi','exec')][string]$Suite = 'phase2', [switch]$KeepVm,
+          [ValidateSet('phase2','phase3','phase3-apps','phase3-multi','phase7','exec')][string]$Suite = 'phase2', [switch]$KeepVm,
           [string[]]$Exec = @(), [switch]$Screenshot, [switch]$DevBuild)
     $python = (Get-Command python -ErrorAction SilentlyContinue).Source
     if (-not $python) { throw 'The image acceptance harness needs Python 3 on Windows (python.exe on PATH).' }
