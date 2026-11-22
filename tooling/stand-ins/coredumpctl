@@ -1,0 +1,18 @@
+#!/bin/sh
+# A stand-in for systemd's `coredumpctl`, for tests and captures on a machine without
+# systemd-coredump: `coredumpctl info ... COREDUMP_USER_UNIT=UNIT` prints the crash report
+# in the file AMITY_STANDIN_COREDUMP names (as `coredumpctl info` prints one) when that
+# file's first line is UNIT, and says it found none otherwise. What it was asked is
+# written to `coredumpctl.log` beside that file.
+file=${AMITY_STANDIN_COREDUMP:-}
+[ -n "$file" ] || exit 1
+echo "$*" >>"$(dirname "$file")/coredumpctl.log"
+[ "$1" = info ] || exit 1
+for argument; do :; done
+unit=${argument#COREDUMP_USER_UNIT=}
+if [ -r "$file" ] && [ "$(head -n 1 "$file")" = "$unit" ]; then
+    tail -n +2 "$file"
+else
+    echo "No coredumps found." >&2
+    exit 1
+fi

@@ -36,7 +36,7 @@ stand_in_computer() {
     echo blocked >"$folder/rfkill"
     echo 0.62 >"$folder/volume"
     install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" \
-        "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$folder/bin/"
+        "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$stand_ins/coredumpctl" "$folder/bin/"
     # The sound server: two outputs (the second the default, whose volume is the file
     # above), a microphone, two applications playing sound, and how loud each device is.
     cat >"$folder/sound.json" <<'EOF'
@@ -67,7 +67,7 @@ EOF
 on_stand_in_computer() {
     local folder=$1; shift
     PATH="$folder/bin:$PATH" AMITY_STANDIN_NMCLI="$folder/nmcli.json" AMITY_STANDIN_VOLUME="$folder/volume" \
-        AMITY_STANDIN_RFKILL="$folder/rfkill" \
+        AMITY_STANDIN_RFKILL="$folder/rfkill" AMITY_STANDIN_COREDUMP="$folder/coredump" \
         AMITY_STANDIN_BACKLIGHT="$folder/devices/backlight/intel_backlight/brightness" \
         exec python3 "$stand_ins/devices.py" "$folder/devices" -- "$@"
 }

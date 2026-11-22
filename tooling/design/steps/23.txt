@@ -1,0 +1,5 @@
+# The dialog that says an application quit unexpectedly (23): the capture's own
+# application quits with a crash report.
+crash
+layer amity-crash
+wait 2

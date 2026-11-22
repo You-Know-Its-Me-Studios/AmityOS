@@ -1,0 +1,73 @@
+# The crash dialog (23), centred on the veiled desktop, its technical details open. The
+# application's name, the recovery copy's file, what Amity found, the process, signal,
+# frames and uptime are this system's: they are measured where they begin.
+23 corner 420,100 tl
+23 corner 1020,100 tr
+23 corner 420,650 bl
+23 corner 1020,650 br
+23 v 720 90 140 0.5
+# The header
+23 corner 449,129 tl
+23 corner 501,181 br
+23 text 455,140,495,170
+23 words 510,130,840,160
+23 words 515,165,935,184
+23 words 515,186,830,204
+# What Amity found
+23 corner 449,224 tl
+23 corner 991,375 br
+23 v 720 200 240 0.5
+23 text 462,240,488,262
+23 text 490,242,670,260
+23 words 462,272,970,292
+23 words 462,294,890,314
+23 corner 466,324 tl
+23 corner 548,358 br
+23 text 470,332,545,350
+23 h 330 550 690 0.5
+23 corner 556,324 tl
+23 text 562,332,672,350
+# The technical details: the words of the first column are the system's too
+23 corner 449,393 tl
+23 corner 991,563 br
+23 h 430 440 1000 2
+23 text 460,406,475,422
+23 text 475,406,590,422
+23 words 460,435,520,450
+23 words 530,435,700,450
+23 words 460,454,520,469
+23 words 530,454,860,469
+23 words 460,473,520,488
+23 words 530,473,680,488
+23 words 682,473,830,488
+23 words 460,492,520,507
+23 words 530,492,680,507
+23 words 682,492,830,507
+23 words 460,511,520,526
+23 words 530,511,680,526
+23 words 682,511,830,526
+23 words 460,530,520,545
+23 words 530,530,600,545
+# The footer
+23 h 601 445 475 0.5
+23 v 461 585 615 0.5
+23 text 476,592,690,610
+23 text 705,592,760,610
+23 corner 777,581 tl
+23 corner 890,621 br
+23 v 830 575 630 0.5
+23 text 785,592,880,610
+23 corner 900,581 tl
+23 corner 991,621 br
+23 text 910,592,980,610
+# The taskbar
+23 corner 16,824 tl
+23 corner 1424,888 br
+23 v 300 815 900 0.5
+23 corner 27,832 tl
+23 text 30,836,72,876
+23 corner 492,834 tl
+23 corner 932,878 br
+23 text 500,848,800,866
+23 wordsr 1350,840,1405,857
+23 wordsr 1340,857,1405,870

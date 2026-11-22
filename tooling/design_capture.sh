@@ -25,6 +25,9 @@
 #   amity STATE      what Amity's stand-in is to act as from here on (offline, connected)
 #   notify ARGS      send a notification as an application does (notify-send ARGS, read
 #                    as a shell reads them); the session has a bus of its own
+#   crash            the capture's application ("Sketchbook") quits unexpectedly: its
+#                    service says so on the bus as its hook does, and the stand-in
+#                    coredumpctl has a crash report of it (the capture's own words)
 #
 # The session runs in a home directory that is made for the capture and removed after
 # it, so that a capture neither depends on nor changes anybody's files. It holds two
@@ -52,6 +55,14 @@ capture_home() {
     # What stands on the desktop: three folders and a file in the Desktop folder.
     mkdir -p "$home/Desktop/Projects" "$home/Desktop/Sketches" "$home/Desktop/Website drafts 2026"
     echo 'Read me first.' >"$home/Desktop/README.txt"
+    # An application of the capture's own, which a step can have quit unexpectedly.
+    mkdir -p "$home/.local/share/applications"
+    printf '[Desktop Entry]
+Type=Application
+Name=Sketchbook
+Exec=true
+Categories=Graphics;
+'         >"$home/.local/share/applications/org.capture.Sketchbook.desktop"
     echo '{ "name": "website" }' >"$home/projects/website/package.json"
     echo '{}' >"$home/projects/website/package-lock.json"
     echo 'console.log(1)' >"$home/projects/website/src/index.js"
@@ -207,6 +218,12 @@ main() {
                     wait) sleep "$rest" ;;
                     amity) echo "$rest" >"$runtime/link" ;;
                     notify) eval "notify-send $rest" >/dev/null 2>&1 & sleep 0.6 ;;
+                    crash)
+                        local unit=app-AmityOS-org.capture.Sketchbook-1.service
+                        printf '%s
+' "$unit"                             '           PID: 2716 (sketchbook)'                             '        Signal: 6 (ABRT)'                             '  Command Line: sketchbook drawings/harbour.sketch'                             ''                             '                Stack trace of thread 2716:'                             '                #0  0x00007f1a2b3c raise (libc.so.6 + 0x3c4e2)'                             '                #1  0x00007f1a2b4d canvas::flatten_layers (sketchbook + 0x8d1f0)'                             '                #2  0x00007f1a2b5e document::export (sketchbook + 0x4a2c8)'                             >"$runtime/computer/coredump"
+                        dbus-send --session --type=method_call --dest=org.amityos.Shell /org/amityos/Shell                             org.amityos.Shell.AppEnded "string:$unit" string:core-dump string:dumped string:ABRT
+                        sleep 0.6 ;;
                     *) echo "FAIL: unknown step: $verb $rest"; status=1; break ;;
                 esac
             done <"$steps"
