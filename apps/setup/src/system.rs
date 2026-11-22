@@ -252,6 +252,8 @@ pub struct Plan {
     pub user: String,
     pub kinds: Vec<Kind>,
     pub amity: amity_config::Amity,
+    #[serde(default)]
+    pub diagnostics: amity_config::Diagnostics,
 }
 
 /// A user name from a full name: its first word, in small letters, without what a user
@@ -409,12 +411,18 @@ pub fn apply(plan: &Plan, password: &str, root: &Path) -> Result<(), String> {
         serde_json::json!({ "kinds": plan.kinds }).to_string(),
     )
     .map_err(|error| error.to_string())?;
+    std::fs::write(
+        config.join("diagnostics.json"),
+        serde_json::to_string_pretty(&plan.diagnostics).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
     if let Some((uid, gid)) = ids(root, &plan.user) {
         for path in [
             home.join(".config"),
             config.clone(),
             config.join("amity.json"),
             config.join("setup.json"),
+            config.join("diagnostics.json"),
         ] {
             let _ = std::os::unix::fs::chown(&path, Some(uid), Some(gid));
         }

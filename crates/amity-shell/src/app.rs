@@ -3705,7 +3705,20 @@ impl Shell {
     }
 
     /// Opens the crash dialog, in place of any other of the shell's dialogs.
-    fn open_crash(&mut self, dialog: CrashDialog) -> Task<Message> {
+    fn open_crash(&mut self, mut dialog: CrashDialog) -> Task<Message> {
+        // With crash reports allowed (Settings > Privacy & permissions), the report is kept
+        // to be sent without a press on "Send report".
+        if <amity_config::Diagnostics as amity_config::Settings>::load().crash_reports {
+            if let Some(home) = home_directory() {
+                let application = dialog.entry.clone().unwrap_or_else(|| dialog.name.clone());
+                dialog.sent = Some(
+                    match crate::crash::keep(&home, &application, &crash_report_text(&dialog)) {
+                        Ok(_) => "Report kept for sending".to_owned(),
+                        Err(error) => format!("The report was not kept: {error}"),
+                    },
+                );
+            }
+        }
         let close = Task::batch([
             self.close_menu(),
             self.close_launcher(),

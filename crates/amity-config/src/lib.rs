@@ -318,6 +318,22 @@ impl Settings for Amity {
     const NAME: &'static str = "amity";
 }
 
+/// Diagnostics (Phase 8): what the user lets AmityOS keep to send about problems. Both
+/// are off until the user turns them on (the first-run setup, Settings > Privacy &
+/// permissions). AmityOS has no service that receives reports yet: what is to be sent is
+/// kept in `~/.local/state/amityos/crash-reports`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Diagnostics {
+    /// A report of every application that quits unexpectedly is kept to be sent, without
+    /// asking each time.
+    pub crash_reports: bool,
+}
+
+impl Settings for Diagnostics {
+    const NAME: &'static str = "diagnostics";
+}
+
 /// Settings > Desktops & workspaces (design screenshot 29): how workspaces behave. The
 /// workspaces themselves are the Spaces' catalogue (`amity-spaces`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

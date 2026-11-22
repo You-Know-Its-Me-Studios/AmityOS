@@ -116,6 +116,7 @@ enum Message {
     Allow(u8, Allowance),
     Remember(bool),
     Improve(bool),
+    CrashReports(bool),
     Applied(Result<(), String>),
 }
 
@@ -141,6 +142,7 @@ struct Setup {
     amity_status: amityd::Status,
     kinds: Vec<Kind>,
     amity: amity_config::Amity,
+    crash_reports: bool,
     applying: bool,
     problem: Option<String>,
 }
@@ -203,6 +205,7 @@ impl Setup {
             amity_status: amityd::provider().status(),
             kinds: Vec::new(),
             amity: amity_config::Amity::default(),
+            crash_reports: false,
             applying: false,
             problem: None,
         };
@@ -236,6 +239,9 @@ impl Setup {
             user: self.user.clone(),
             kinds: self.kinds.clone(),
             amity: self.amity.clone(),
+            diagnostics: amity_config::Diagnostics {
+                crash_reports: self.crash_reports,
+            },
         }
     }
 
@@ -396,6 +402,10 @@ impl Setup {
             }
             Message::Improve(on) => {
                 self.amity.improve_amity = on;
+                Task::none()
+            }
+            Message::CrashReports(on) => {
+                self.crash_reports = on;
                 Task::none()
             }
             Message::Applied(result) => {
@@ -990,6 +1000,11 @@ impl Setup {
                 self.amity.improve_amity,
                 Message::Improve
             ),
+            toggle_row(
+                "Keep crash reports to send to AmityOS",
+                self.crash_reports,
+                Message::CrashReports
+            ),
         ]
         .spacing(10)
         .into()
@@ -1067,6 +1082,7 @@ impl Setup {
             "full_name": self.full_name,
             "kinds": self.kinds,
             "amity": self.amity,
+            "crash_reports": self.crash_reports,
             "applying": self.applying,
             "problem": self.problem,
         });

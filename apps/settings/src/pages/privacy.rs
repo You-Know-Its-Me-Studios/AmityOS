@@ -64,6 +64,7 @@ pub struct Model {
     notice: Option<(String, bool)>,
     /// The first press on "Delete history", waiting for the second.
     deleting: Option<Instant>,
+    diagnostics: amity_config::Diagnostics,
 }
 
 #[derive(Clone, Debug)]
@@ -74,6 +75,7 @@ pub enum Message {
     Revoked(Option<String>),
     History(History),
     SwitchImprove,
+    SwitchCrashReports,
     Delete,
     ActivityLog,
 }
@@ -82,6 +84,7 @@ impl Model {
     pub fn load() -> Model {
         Model {
             amity: amity_config::Amity::load(),
+            diagnostics: amity_config::Diagnostics::load(),
             open: vec![Kind::Files],
             ..Model::default()
         }
@@ -89,6 +92,7 @@ impl Model {
 
     pub fn shown(&mut self) -> Task<Message> {
         self.amity = amity_config::Amity::load();
+        self.diagnostics = amity_config::Diagnostics::load();
         self.read()
     }
 
@@ -181,6 +185,12 @@ impl Model {
                 self.amity.improve_amity = !self.amity.improve_amity;
                 self.store();
             }
+            Message::SwitchCrashReports => {
+                self.diagnostics.crash_reports = !self.diagnostics.crash_reports;
+                if let Err(error) = self.diagnostics.save() {
+                    self.notice = Some((format!("The setting was not stored: {error}"), true));
+                }
+            }
             Message::Delete => {
                 // A second press within six seconds deletes.
                 let confirmed = self.deleting.is_some_and(|first| first.elapsed().as_secs() < 6);
@@ -238,6 +248,7 @@ impl Model {
             "location": permission(Kind::Location),
             "history": History(self.amity.history_days).to_string(),
             "improve": self.amity.improve_amity,
+            "crash_reports": self.diagnostics.crash_reports,
             "deleting": self.deleting.is_some(),
             "notice": self.notice.as_ref().map(|(text, _)| text.clone()),
         })
@@ -608,6 +619,18 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         sends_card(),
         space().height(10),
         data_card(model),
+        space().height(22),
+        container(section("Diagnostics")).height(16),
+        space().height(10),
+        card(rows([data_row(
+            "Keep crash reports to send",
+            "Off by default. A report of each application that quits is kept for AmityOS",
+            switch(model.diagnostics.crash_reports)
+                .on_press(Message::SwitchCrashReports)
+                .into(),
+            63.0,
+        )]))
+        .width(Length::Fill),
     ]
     .width(Length::FillPortion(1));
     let mut page: Column<'_, Message> =
