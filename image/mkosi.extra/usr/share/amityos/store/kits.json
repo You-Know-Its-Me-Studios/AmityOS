@@ -1,0 +1,8 @@
+[
+  {"name": "Game dev kit", "kind": "Starter kit", "shelf": "game-dev",
+   "description": "An engine, a sprite editor, a level editor and audio tools from Flathub. One install, each application shown with what it asks for.",
+   "apps": ["org.godotengine.Godot", "com.github.libresprite.LibreSprite", "org.mapeditor.Tiled", "org.audacityteam.Audacity"]},
+  {"name": "Design kit", "kind": "Starter kit", "shelf": "design",
+   "description": "Vector drawing, photo editing and painting from Flathub.",
+   "apps": ["org.inkscape.Inkscape", "org.gimp.GIMP", "org.kde.krita"]}
+]

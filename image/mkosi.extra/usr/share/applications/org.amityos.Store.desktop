@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Amity Store
+Comment=Install applications, toolchains and kits
+Exec=amity-store
+Icon=org.amityos.Store
+Terminal=false
+Categories=System;PackageManager;
+Keywords=install;apps;flatpak;toolchains;software;
+StartupWMClass=org.amityos.Store
