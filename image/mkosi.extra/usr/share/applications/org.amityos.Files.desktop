@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Find and manage your files
+Exec=amity-files %U
+Icon=org.amityos.Files
+Terminal=false
+Categories=System;FileManager;
+MimeType=inode/directory;
+Keywords=folders;files;browse;trash;
+StartupWMClass=org.amityos.Files
