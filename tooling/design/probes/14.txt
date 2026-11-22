@@ -1,10 +1,10 @@
 # The power dialog (14).
 #
-# The reference lists two applications with unsaved work and a task of Amity's. Nothing
-# can report either yet, so the dialog of the running build has no list: it is 197
-# shorter and, standing above the middle of the screen in the same proportion, 75 lower.
-# What is above the list is measured there; the list's parts are not measured.
-14 moved 0,75
+# The reference lists two documents with unsaved work and a task of Amity's. The capture
+# lists two applications that hold back signing out (the stand-in computer's); Amity's
+# tasks do not exist yet, so the card has no third line: the dialog is 39 shorter and,
+# standing in the middle of the screen, 15 lower. What is above the card is measured there.
+14 moved 0,15
 14 corner 400,150 tl
 14 text 428,178,478,228
 14 words 488,184,700,208
@@ -17,10 +17,13 @@
 14 text 886,316,1000,338
 14 text 628,274,664,308
 14 text 1014,274,1050,308
-# The buttons stand under the tiles, 122 higher than under the reference's list. The
-# first button's words are the reference's ("Cancel"); the second says what is chosen
-# without "Save all and", so it is measured by where it ends.
-14 moved 0,-122
+# The card's heading and the first line of its list, 15 lower.
+14 text 444,412,470,436
+14 words 470,414,700,434
+# The buttons stand under the card, 24 higher than under the reference's. The first
+# button's words are the reference's ("Cancel"); the second says what is chosen ("Shut
+# down anyway": nothing listed can be saved), so it is measured by where it ends.
+14 moved 0,-24
 14 wordsr 915,590,1000,616
 14 moved 0,0
 14 p 20,20 720,20 1420,20 20,880 720,880 1420,880
