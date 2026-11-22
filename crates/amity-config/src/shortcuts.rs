@@ -367,6 +367,10 @@ impl Action {
                 | Action::OpenTerminal
                 | Action::PowerDialog
                 | Action::SwitchLayout
+                | Action::Overview
+                | Action::NextWorkspace
+                | Action::PreviousWorkspace
+                | Action::SnapLayouts
         )
     }
 
