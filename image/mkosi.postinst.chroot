@@ -55,4 +55,9 @@ systemctl disable systemd-networkd.service systemd-networkd.socket systemd-netwo
 systemctl mask systemd-networkd-wait-online.service
 systemctl enable NetworkManager.service NetworkManager-wait-online.service systemd-resolved.service systemd-timesyncd.service
 systemctl enable amity-session.service amity-flathub.service amity-recovery-key.service
+# Every account's session runs the Amity runtime (decision 0006).
+systemctl --global enable amityd.service
+# New accounts' VS Code has Amity's extension (staged into /usr/share/amityos/vscode).
+mkdir -p /etc/skel/.vscode/extensions
+ln -sfn /usr/share/amityos/vscode/amityos.amity-0.1.0 /etc/skel/.vscode/extensions/amityos.amity-0.1.0
 systemctl set-default graphical.target

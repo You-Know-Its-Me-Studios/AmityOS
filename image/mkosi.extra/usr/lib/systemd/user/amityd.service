@@ -1,0 +1,13 @@
+# amityd, the Amity runtime of a session (decision 0006): Amity's socket
+# ($XDG_RUNTIME_DIR/amityd.sock) and D-Bus API (org.amityos.Amity1) for the session's
+# programs and the VS Code extension.
+[Unit]
+Description=Amity runtime
+
+[Service]
+ExecStart=/usr/bin/amityd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
