@@ -7,3 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+amity-apps = { path = "../amity-apps" }
+amity-spaces = { path = "../amity-spaces" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The integrity check of kept definitions (docs/specs/tasks.md §3.2) (MIT OR Apache-2.0).
+sha2 = "0.10"

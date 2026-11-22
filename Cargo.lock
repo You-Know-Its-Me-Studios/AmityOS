@@ -322,6 +322,13 @@ dependencies = [
 [[package]]
 name = "amity-tasks"
 version = "0.1.0"
+dependencies = [
+ "amity-apps",
+ "amity-spaces",
+ "serde",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "amity-terminal"
