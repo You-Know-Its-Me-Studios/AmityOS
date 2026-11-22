@@ -10,6 +10,8 @@
 #                        SHA256SUMS); written into the image's update definitions
 #   AMITY_RELEASE_KEYS   the key set (default .deps/keys/dev, made by tooling/release_keys.sh)
 #   AMITY_UPDATE_ALLOW_HTTP=1   lets a test build take an http:// update address
+#   AMITY_RELEASE_PROFILE=devel a test build with the development profile (a root shell on
+#                        the serial console for the VM harness): never ship one
 #   AMITY_RELEASE_TYPE   stable (default), lts, development or experimental: os-release's
 #                        RELEASE_TYPE, which Settings > About shows after the version
 #
@@ -79,7 +81,12 @@ main() {
 
     rm -rf "$WORK/release-out"
     cd "$WORK/src/release"
-    run_mkosi \
+    local -a profile=()
+    if [ "${AMITY_RELEASE_PROFILE:-}" = devel ]; then
+        profile=(--profile devel)
+        echo "TEST BUILD with the development profile: a root shell on the serial console. Never ship it."
+    fi
+    run_mkosi "${profile[@]}" \
         --image-version "$version" \
         --environment "AMITY_RELEASE_TYPE=$release_type" \
         --output-directory "$WORK/release-out" \
