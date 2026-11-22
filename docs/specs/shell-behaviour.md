@@ -744,6 +744,8 @@ Content by pointer location:
 
 This section is brief because it is mostly file-manager behaviour.
 
+**On the Linux base** (design screenshot 01; checked by `tooling/launcher_test.sh`): the desktop shows "Home", the user's home folder, and after it what is in the user's Desktop folder (`XDG_DESKTOP_DIR` of `~/.config/user-dirs.dirs`, else `~/Desktop`; none when that file names the home folder itself), by name. It is read when the shell starts and again within a second of an entry being added, removed or renamed. A press selects, a press beside the items takes the selection away, and a second press on the same item within 500 ms opens it with `xdg-open`; when nothing opens it within five seconds of trying, a notification says so. Of what follows below, the keyboard, the context menu, the dialogs and deleting are not there yet, and there are no Spaces: the folder is the user's, not a Space's.
+
 - **Icons.** The visible Space's folder is shown as icons. Index 0 is always "Home", the folder itself. Icons fill column by column; rows per column = floor((display height − taskbar − 40·s) / (100·s)).
 - **Keyboard**, when no window is focused:
   - Up and Down move by one item.
