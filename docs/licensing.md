@@ -62,6 +62,7 @@ remove it from that set; the gate then fails until the crates that need it are r
 | chrono | MIT OR Apache-2.0 | `amity-shell` | the clock |
 | tz-rs | MIT OR Apache-2.0 | `amity-shell` | the clocks of other places: reads the system's zone files for the calendar's events and world clocks |
 | serde, serde_json | MIT OR Apache-2.0 | `amity-ipc`, `amity-comp` | shell channel messages |
+| pulldown-cmark | MIT | `amity-editor` | reading Markdown for the Editor's preview (screenshot 19) |
 
 ### Patched third-party code in this repository
 

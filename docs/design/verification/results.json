@@ -62,6 +62,13 @@
     "percent_over_8": 1.59,
     "percent_over_32": 1.28
   },
+  "19": {
+    "reference": "19 - Text Editor.png",
+    "comparison": "19-text-editor.jpg",
+    "mean_difference": 5.006,
+    "percent_over_8": 4.12,
+    "percent_over_32": 3.29
+  },
   "20": {
     "reference": "20 - Right-click Menus.png",
     "comparison": "20-right-click-menus.jpg",
