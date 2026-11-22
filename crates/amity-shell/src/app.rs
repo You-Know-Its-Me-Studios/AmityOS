@@ -101,6 +101,43 @@ const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 /// delivers the default.
 use crate::machine::ControlReading;
 
+/// The wallpaper at `path` made small, blurred and drawn large again: only its colours
+/// remain.
+fn blurred(path: &std::path::Path) -> Option<image::Handle> {
+    let picture = ::image::open(path).ok()?;
+    let small = picture.resize(240, 240, ::image::imageops::FilterType::Triangle);
+    let soft = ::image::imageops::fast_blur(&small.to_rgba8(), 5.0);
+    let (width, height) = soft.dimensions();
+    Some(image::Handle::from_rgba(width, height, soft.into_raw()))
+}
+
+/// Whether this is the first-run setup's session (`AMITY_SETUP=1`): no taskbar, no
+/// notifications, only the setup.
+fn setup_mode() -> bool {
+    std::env::var_os("AMITY_SETUP").is_some_and(|value| value == "1")
+}
+
+/// Runs the first-run setup (`AMITY_SETUP_PROGRAM`, else `amity-setup`) and says when it
+/// ends.
+fn run_setup() -> Task<Message> {
+    on_worker(
+        || {
+            let program = std::env::var_os("AMITY_SETUP_PROGRAM").unwrap_or_else(|| "amity-setup".into());
+            let finished = std::process::Command::new(program)
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            // The mark the setup leaves when it applied everything says so too, whatever
+            // its exit status.
+            let root = std::env::var_os("AMITY_SETUP_ROOT")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/"));
+            finished || root.join("var/lib/amityos/setup-done").is_file()
+        },
+        Message::SetupEnded,
+    )
+}
+
 fn on_worker<T: Default + Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     done: impl Fn(T) -> Message + Send + 'static,
@@ -454,6 +491,8 @@ pub enum Message {
     ItemOpened(String, Option<String>),
     /// What the system says of its Wi-Fi, sound and battery was read.
     StatusRead(Status),
+    /// The first-run setup ended: whether it finished (the setup session then ends).
+    SetupEnded(bool),
     /// An action button of a notification: its id and the action's key.
     ToastAction(u32, String),
 }
@@ -691,7 +730,11 @@ pub struct Shell {
 fn backdrop_for(wallpaper: &Wallpaper) -> Backdrop {
     let image = |path: PathBuf| {
         if path.is_file() {
-            Backdrop::Image(image::Handle::from_path(path))
+            // The first-run setup's session shows the wallpaper softened (screenshot 06).
+            match setup_mode().then(|| blurred(&path)).flatten() {
+                Some(soft) => Backdrop::Image(soft),
+                None => Backdrop::Image(image::Handle::from_path(path)),
+            }
         } else {
             Backdrop::Color(theme::ground())
         }
@@ -1270,6 +1313,10 @@ impl Shell {
             id: taskbar,
         });
         shell.sync_taskbar_glass();
+        // The first-run setup's session (screenshot 06): the wallpaper and the setup only.
+        if setup_mode() {
+            return (shell, run_setup());
+        }
         let toasts = shell.sync_toast_surface();
         let status = on_worker(crate::status::read_status, Message::StatusRead);
         (shell, Task::batch([open_taskbar, toasts, status]))
@@ -4660,6 +4707,10 @@ impl Shell {
             path: Some(entry.path),
         });
         let mut items: Vec<DesktopItem> = home.chain(entries).collect();
+        // Nobody's files stand on the first-run setup's desktop.
+        if setup_mode() {
+            items.clear();
+        }
         for item in &mut items {
             item.selected = selected.is_some() && item.path == selected;
         }
@@ -6468,6 +6519,9 @@ impl Shell {
                 }
                 Task::none()
             }
+            // Finished, the setup's session ends; closed without finishing, it is shown again.
+            Message::SetupEnded(true) => iced::exit(),
+            Message::SetupEnded(false) => run_setup(),
             Message::LockSubmit => self.check_lock(false),
             Message::LockKey => self.check_lock(true),
             Message::LockFocus => iced::widget::operation::focus(crate::surface::lock::PASSWORD_ID),
