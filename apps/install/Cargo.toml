@@ -1,0 +1,15 @@
+[package]
+name = "amity-install"
+description = "The installer of AmityOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+amity-config = { path = "../../crates/amity-config" }
+amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
+iced = { version = "0.14", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
