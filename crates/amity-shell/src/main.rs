@@ -15,6 +15,7 @@ mod logic;
 mod machine;
 mod model;
 mod notifications;
+mod overview;
 mod recent;
 mod status;
 mod surface;

@@ -482,6 +482,7 @@ mod tests {
             fullscreen: false,
             output: None,
             space: 1,
+            place: None,
         }
     }
 

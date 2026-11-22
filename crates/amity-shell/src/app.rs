@@ -39,7 +39,7 @@ use crate::{
     },
     surface::{
         background::{self, Backdrop},
-        calendar, control, crash, launcher, menu, offline, overlay, power, sheet, taskbar, toast, wifi,
+        calendar, control, crash, launcher, menu, offline, overlay, power, sheet, snap, taskbar, toast, wifi,
     },
 };
 
@@ -338,6 +338,22 @@ pub enum Message {
     DesktopMenu(Point),
     /// A press on the taskbar's workspace, where it stands in the bar.
     WorkspaceMenu(iced::Rectangle),
+    /// The workspace overview: a workspace's card, the card for a new one, a window
+    /// chosen, the snap layouts asked for at a point, Super with an arrow, a press on
+    /// nothing.
+    OverviewSpace(u64),
+    OverviewNew,
+    OverviewChose(u64),
+    OverviewSnap(u64, iced::Point),
+    OverviewStep(i32),
+    CloseOverview,
+    /// The snap layouts: the zone under the pointer, a zone chosen, Amity asked and its
+    /// answer, closed.
+    SnapHover(Option<(u8, u8)>),
+    SnapChose(u8, u8),
+    SnapAmity,
+    SnapAnswered(Option<Asked>),
+    CloseSnap,
     /// Updates were looked for (the newest version found), or one was installed.
     UpdateChecked(Option<Result<Option<String>, String>>),
     UpdateInstalled(String, Option<Result<(), String>>),
@@ -502,6 +518,11 @@ pub struct Shell {
     /// as the compositor was told.
     menu: Option<menu::Menu>,
     menu_surface: Option<window::Id>,
+    /// The workspace overview (screenshot 10) and its surface; the snap layouts and theirs.
+    overview_surface: Option<window::Id>,
+    overview: Option<crate::overview::Open>,
+    snap_surface: Option<window::Id>,
+    snap: Option<snap::Picker>,
     menu_glass: Option<(i32, i32, i32, i32)>,
     /// The applications pinned to the taskbar.
     pinned: amity_config::Pinned,
@@ -653,6 +674,9 @@ fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Op
             // Enter is handled by the search field when it has focus.
             Key::Named(Named::Enter) if status == event::Status::Captured => None,
             Key::Named(Named::Tab) if modifiers.shift() => Some(Message::BackTab(id)),
+            // In the overview, Super with an arrow shows the next or previous workspace.
+            Key::Named(Named::ArrowLeft) if modifiers.logo() => Some(Message::OverviewStep(-1)),
+            Key::Named(Named::ArrowRight) if modifiers.logo() => Some(Message::OverviewStep(1)),
             Key::Named(
                 Named::Escape
                 | Named::ArrowDown
@@ -999,6 +1023,10 @@ impl Shell {
             identify_left: 0,
             menu: None,
             menu_surface: None,
+            overview_surface: None,
+            overview: None,
+            snap_surface: None,
+            snap: None,
             menu_glass: None,
             pinned: <amity_config::Pinned as amity_config::Settings>::load(),
             control_reading: false,
@@ -2087,6 +2115,280 @@ impl Shell {
         }
     }
 
+    /// Opens the workspace overview (screenshot 10) on the screen the pointer is on: a
+    /// surface on the top layer that covers the screen, over the blurred desktop. The
+    /// compositor draws the windows' pictures into the places worked out here.
+    fn open_overview(&mut self) -> Task<Message> {
+        if self.overview_surface.is_some() {
+            return Task::none();
+        }
+        let close = Task::batch([
+            self.close_menu(),
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+            self.close_control(),
+            self.close_snap(),
+        ]);
+        self.read_spaces();
+        self.overview = Some(crate::overview::Open {
+            selected: self.focused,
+            ..crate::overview::Open::default()
+        });
+        self.relayout_overview();
+        let id = window::Id::unique();
+        self.overview_surface = Some(id);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-overview".to_owned(),
+            regions: vec![GlassRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                radius: 0,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Scrim,
+            }],
+        });
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Top,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-overview".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    fn close_overview(&mut self) -> Task<Message> {
+        let snap = self.close_snap();
+        if self.overview.take().is_some() {
+            channel::send(&ShellMessage::Overview {
+                thumbnails: Vec::new(),
+            });
+        }
+        match self.overview_surface.take() {
+            Some(id) => Task::batch([snap, Task::done(Message::RemoveWindow(id))]),
+            None => snap,
+        }
+    }
+
+    /// Works out again where the overview's parts stand (the windows or the workspaces
+    /// changed) and tells the compositor what to draw where.
+    fn relayout_overview(&mut self) {
+        if self.overview.is_none() {
+            return;
+        }
+        let spaces: Vec<(u64, String)> = self
+            .spaces
+            .as_ref()
+            .map(|(_, catalog)| {
+                catalog
+                    .listed()
+                    .map(|space| (space.id, amity_spaces::Catalog::title(space)))
+                    .collect()
+            })
+            .unwrap_or_else(|| vec![(amity_spaces::places::PERSONAL, "Personal".to_owned())]);
+        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+        let layout = crate::overview::layout(
+            screen,
+            self.taskbar_reserved(),
+            &spaces,
+            self.visible_space(),
+            &self.windows,
+        );
+        let focused = self.focused;
+        let Some(open) = &mut self.overview else {
+            return;
+        };
+        let present = |id: Option<u64>| id.filter(|id| layout.windows.iter().any(|shown| shown.id == *id));
+        open.selected = present(open.selected)
+            .or(present(focused))
+            .or(layout.windows.first().map(|shown| shown.id));
+        let thumbnails = layout.thumbnails();
+        open.layout = layout;
+        if open.sent != thumbnails {
+            open.sent = thumbnails.clone();
+            channel::send(&ShellMessage::Overview { thumbnails });
+        }
+    }
+
+    /// Shows the next (1) or previous (-1) workspace in the catalogue's order, around at
+    /// the ends.
+    fn step_workspace(&mut self, step: i32) -> Task<Message> {
+        self.read_spaces();
+        let Some((_, catalog)) = &self.spaces else {
+            return Task::none();
+        };
+        let listed: Vec<u64> = catalog.listed().map(|space| space.id).collect();
+        let Some(at) = listed.iter().position(|id| *id == catalog.visible) else {
+            return Task::none();
+        };
+        if listed.len() < 2 {
+            return Task::none();
+        }
+        let next = listed[(at as i32 + step).rem_euclid(listed.len() as i32) as usize];
+        self.switch_space(next)
+    }
+
+    /// The snap layouts' shortcut: in the overview for the window chosen there, beside its
+    /// picture; otherwise for the window with the keyboard (`id`, at `place`), beside it.
+    fn snap_layouts_asked(&mut self, id: u64, place: [i32; 4]) -> Task<Message> {
+        if self.snap_surface.is_some() {
+            return self.close_snap();
+        }
+        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+        let chosen = self.overview.as_ref().and_then(|open| {
+            let selected = open.selected?;
+            open.layout
+                .windows
+                .iter()
+                .find(|shown| shown.id == selected)
+                .map(|shown| (selected, shown.bounds))
+        });
+        let (window, bounds) = match chosen {
+            Some(chosen) => chosen,
+            None if id != 0 && self.overview.is_none() => (
+                id,
+                iced::Rectangle::new(
+                    Point::new(place[0] as f32, place[1] as f32),
+                    iced::Size::new(place[2] as f32, place[3] as f32),
+                ),
+            ),
+            None => return Task::none(),
+        };
+        self.open_snap(window, crate::overview::snap_anchor(bounds, screen, snap::SIZE))
+    }
+
+    /// Opens the snap layouts for `window`, their top left corner at `at`.
+    fn open_snap(&mut self, window: u64, at: Point) -> Task<Message> {
+        let close = self.close_menu();
+        self.snap = Some(snap::Picker {
+            window,
+            at,
+            hovered: None,
+            asking: false,
+        });
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-snap".to_owned(),
+            regions: vec![GlassRegion {
+                x: at.x.round() as i32,
+                y: at.y.round() as i32,
+                width: snap::SIZE.width as i32,
+                height: snap::SIZE.height as i32,
+                radius: snap::CORNER as u16,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Panel,
+            }],
+        });
+        if self.snap_surface.is_some() {
+            return close;
+        }
+        let id = window::Id::unique();
+        self.snap_surface = Some(id);
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-snap".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    fn close_snap(&mut self) -> Task<Message> {
+        self.snap = None;
+        match self.snap_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// "Let Amity arrange this workspace": Amity is asked, with the workspace's name and
+    /// its windows' titles; what it answers is shown in a notification.
+    fn ask_amity_to_arrange(&mut self) -> Task<Message> {
+        let Some(picker) = &mut self.snap else {
+            return Task::none();
+        };
+        if picker.asking {
+            return Task::none();
+        }
+        picker.asking = true;
+        let visible = self.visible_space();
+        let titles: Vec<String> = self
+            .windows
+            .iter()
+            .filter(|window| window.space == visible && !window.minimized)
+            .map(|window| window.title.clone())
+            .collect();
+        let workspace = self
+            .spaces
+            .as_ref()
+            .and_then(|(_, catalog)| catalog.space(visible).map(amity_spaces::Catalog::title));
+        let request = amityd::Request {
+            text: format!("Arrange the windows of this workspace: {}", titles.join(", ")),
+            workspace,
+            folder: None,
+            attachment: None,
+        };
+        on_worker(
+            move || {
+                let result = amityd::provider().ask(&request);
+                Some(Asked { request, result })
+            },
+            Message::SnapAnswered,
+        )
+    }
+
+    /// The overview's state for tests (debug state).
+    pub fn overview_state(&self) -> serde_json::Value {
+        let Some(open) = &self.overview else {
+            return serde_json::Value::Null;
+        };
+        let rectangle = |bounds: &iced::Rectangle| [bounds.x, bounds.y, bounds.width, bounds.height];
+        serde_json::json!({
+            "selected": open.selected,
+            "windows": open.layout.windows.iter().map(|shown| serde_json::json!({
+                "id": shown.id, "title": shown.title, "bounds": rectangle(&shown.bounds),
+            })).collect::<Vec<_>>(),
+            "cards": open.layout.cards.iter().map(|card| serde_json::json!({
+                "space": card.space, "title": card.title, "visible": card.visible,
+                "bounds": rectangle(&card.bounds), "windows": card.windows.len(),
+            })).collect::<Vec<_>>(),
+            "new": rectangle(&open.layout.new_card),
+        })
+    }
+
+    /// The snap layouts' state for tests (debug state).
+    pub fn snap_state(&self) -> serde_json::Value {
+        match &self.snap {
+            Some(picker) => serde_json::json!({
+                "window": picker.window,
+                "at": [picker.at.x, picker.at.y],
+                "hovered": picker.hovered,
+                "asking": picker.asking,
+            }),
+            None => serde_json::Value::Null,
+        }
+    }
+
     /// The visible workspace: Personal until the catalogue says another.
     fn visible_space(&self) -> u64 {
         self.spaces
@@ -2184,6 +2486,7 @@ impl Shell {
             .ok();
         channel::send(&ShellMessage::VisibleSpace { id });
         self.refresh_taskbar();
+        self.relayout_overview();
         if self.opened_spaces.insert(id) {
             for app in apps {
                 if let Some(entry) = self.catalogue.iter().find(|entry| entry.id == app).cloned() {
@@ -3047,6 +3350,35 @@ impl Shell {
                 }
                 None => space().into(),
             }
+        } else if Some(id) == self.overview_surface {
+            match &self.overview {
+                Some(open) => {
+                    let titles: Vec<crate::surface::overview::Titled> = open
+                        .layout
+                        .windows
+                        .iter()
+                        .filter_map(|shown| {
+                            let window = self.windows.iter().find(|window| window.id == shown.id)?;
+                            Some(crate::surface::overview::Titled {
+                                id: shown.id,
+                                title: window.title.clone(),
+                                picture: window_picture(window, &self.catalogue),
+                            })
+                        })
+                        .collect();
+                    let backdrop = &self.backdrop;
+                    responsive(move |size| {
+                        crate::surface::overview::view(&open.layout, &titles, open.selected, backdrop, size)
+                    })
+                    .into()
+                }
+                None => space().into(),
+            }
+        } else if Some(id) == self.snap_surface {
+            match &self.snap {
+                Some(picker) => snap::view(picker),
+                None => space().into(),
+            }
         } else if let Some((_, number)) = self.identify.iter().find(|(surface, _)| *surface == id) {
             crate::surface::identify::view(*number)
         } else if Some(id) == self.crash_surface {
@@ -3690,6 +4022,7 @@ impl Shell {
                     text,
                     workspace: self.prompt.workspace.map(|kind| kind.title().to_owned()),
                     folder: Some(self.prompt.folder_path.clone()).filter(|path| path.is_absolute()),
+                    attachment: None,
                 };
                 self.prompt.busy = true;
                 self.prompt.notice = None;
@@ -3962,7 +4295,8 @@ impl Shell {
     /// The surface that has the keyboard: the one dialog that is open. No other surface
     /// of the shell takes the keyboard.
     fn keyboard_surface(&self) -> Option<window::Id> {
-        self.crash_surface
+        self.snap_surface
+            .or(self.crash_surface)
             .or(self.menu_surface)
             .or(self.power_surface)
             .or(self.sheet_surface)
@@ -3971,6 +4305,7 @@ impl Shell {
             .or(self.control_surface)
             .or(self.offline_surface)
             .or(self.launcher)
+            .or(self.overview_surface)
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -4003,12 +4338,22 @@ impl Shell {
                         self.restored = true;
                         self.restore_session();
                     }
+                    self.relayout_overview();
                     self.refresh_taskbar();
                     self.sync_taskbar_glass();
                     self.place_taskbar(false)
                 }
                 CompositorMessage::Switcher { state } => self.set_switcher(state),
                 CompositorMessage::ToggleLauncher => self.update(Message::ToggleLauncher),
+                CompositorMessage::Overview => {
+                    if self.overview_surface.is_some() {
+                        self.close_overview()
+                    } else {
+                        self.open_overview()
+                    }
+                }
+                CompositorMessage::StepWorkspace { step } => self.step_workspace(step),
+                CompositorMessage::SnapLayouts { id, place } => self.snap_layouts_asked(id, place),
                 CompositorMessage::Dismiss => {
                     let launcher = self.close_launcher();
                     let power = self.close_power();
@@ -4217,6 +4562,18 @@ impl Shell {
                 if Some(id) == self.crash_surface {
                     self.crash_surface = None;
                     self.crash = None;
+                }
+                if Some(id) == self.overview_surface {
+                    self.overview_surface = None;
+                    if self.overview.take().is_some() {
+                        channel::send(&ShellMessage::Overview {
+                            thumbnails: Vec::new(),
+                        });
+                    }
+                }
+                if Some(id) == self.snap_surface {
+                    self.snap_surface = None;
+                    self.snap = None;
                 }
                 self.identify.retain(|(surface, _)| *surface != id);
                 if Some(id) == self.toast_surface {
@@ -4842,6 +5199,78 @@ impl Shell {
                 self.slide(1, fraction)
             }
             Message::WorkspaceMenu(bounds) => self.open_workspace_menu(bounds),
+            Message::OverviewSpace(id) => {
+                if id == self.visible_space() {
+                    self.close_overview()
+                } else {
+                    self.switch_space(id)
+                }
+            }
+            Message::OverviewNew => {
+                let close = self.close_overview();
+                match self.open_settings(Some("desktops --new-workspace")) {
+                    Ok(()) => close,
+                    Err(error) => Task::batch([close, self.say_not_started("Settings", error)]),
+                }
+            }
+            Message::OverviewChose(id) => {
+                channel::send(&ShellMessage::Activate { id });
+                self.close_overview()
+            }
+            Message::OverviewSnap(id, point) => {
+                let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+                self.open_snap(id, crate::overview::snap_at_point(point, screen, snap::SIZE))
+            }
+            // Super with an arrow steps through the workspaces in the overview only: over the
+            // launcher and other surfaces the keys are theirs.
+            Message::OverviewStep(step) if self.overview.is_some() => self.step_workspace(step),
+            Message::OverviewStep(_) => Task::none(),
+            Message::CloseOverview => self.close_overview(),
+            Message::SnapHover(hovered) => {
+                if let Some(picker) = &mut self.snap {
+                    picker.hovered = hovered;
+                }
+                Task::none()
+            }
+            Message::SnapChose(layout, zone) => {
+                if let Some(picker) = &self.snap {
+                    channel::send(&ShellMessage::Snap {
+                        id: picker.window,
+                        layout,
+                        zone,
+                    });
+                }
+                self.close_snap()
+            }
+            Message::SnapAmity => self.ask_amity_to_arrange(),
+            Message::SnapAnswered(asked) => {
+                let close = self.close_snap();
+                match asked {
+                    Some(Asked {
+                        result: Ok(reply), ..
+                    }) => {
+                        self.tell(
+                            ToastKind::Information,
+                            "Amity",
+                            reply.text,
+                            &[("Dismiss", "dismiss")],
+                        );
+                    }
+                    Some(Asked {
+                        result: Err(error), ..
+                    }) => {
+                        self.tell(
+                            ToastKind::Failure,
+                            "Amity could not be asked",
+                            error.to_string(),
+                            &[("Dismiss", "dismiss")],
+                        );
+                    }
+                    None => {}
+                }
+                Task::batch([close, self.sync_toast_surface()])
+            }
+            Message::CloseSnap => self.close_snap(),
             Message::UpdateChecked(result) => {
                 self.updating = false;
                 let (mut settings, _) = <amity_config::Updates as amity_config::Settings>::load_for_writing();
@@ -5158,6 +5587,31 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
+            Message::Key(id, key) if Some(id) == self.snap_surface => match key {
+                Key::Named(Named::Escape) => self.close_snap(),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.overview_surface => {
+                let Some(open) = &mut self.overview else {
+                    return Task::none();
+                };
+                match key {
+                    Key::Named(Named::Escape) => self.close_overview(),
+                    Key::Named(Named::ArrowRight | Named::ArrowDown | Named::Tab) => {
+                        open.selected = crate::overview::step(&open.layout.windows, open.selected, 1);
+                        Task::none()
+                    }
+                    Key::Named(Named::ArrowLeft | Named::ArrowUp) => {
+                        open.selected = crate::overview::step(&open.layout.windows, open.selected, -1);
+                        Task::none()
+                    }
+                    Key::Named(Named::Enter) => match open.selected {
+                        Some(chosen) => self.update(Message::OverviewChose(chosen)),
+                        None => self.close_overview(),
+                    },
+                    _ => Task::none(),
+                }
+            }
             Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseSheet),
                 _ => Task::none(),
@@ -5395,6 +5849,7 @@ mod tests {
             fullscreen: false,
             output: None,
             space: 1,
+            place: None,
         }
     }
 
