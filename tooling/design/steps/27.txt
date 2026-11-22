@@ -1,0 +1,4 @@
+# The shortcut sheet (27): its keys open it.
+key super+slash
+layer amity-shortcuts
+wait 1

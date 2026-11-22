@@ -12,8 +12,15 @@ Batch form: measure.py FILE, where each line of FILE is one probe:
     NN corner X,Y tl|tr|bl|br fitted corner radius; X,Y is the outer corner point
     NN rect X,Y [BORDER]      the element around a point in its top-left padding: outer
                               rectangle, fill, border colour and corner radius
-    NN text X0,Y0,X1,Y1       bounding box of the pixels that differ from the rectangle's
-                              most common colour (text height, icon size)
+    NN text X0,Y0,X1,Y1       bounding box of the pixels that differ from what the text
+                              stands on (text height, icon size)
+    NN words X0,Y0,X1,Y1      the same for text whose words are the system's own (a date, a
+                              name, a number): compare.py compares where it begins and
+                              how high it stands, not how wide it is
+    NN wordsr X0,Y0,X1,Y1     the same for such text set against its right edge
+    NN moved DX,DY            in a capture, what follows stands DX,DY from the reference's
+                              place (a dialog that is shorter than the reference's stands
+                              lower): it is measured there. `NN moved 0,0` ends it
 
 A single probe can also be given as arguments.
 """
@@ -31,6 +38,7 @@ CACHE = {}
 
 
 OVERRIDE = None  # an image to measure instead of the reference (a capture of the same screen)
+MOVED = (0.0, 0.0)  # how far what follows stands from the reference's place in the capture
 
 
 def load(number):
@@ -42,6 +50,15 @@ def load(number):
         else:
             matches = sorted(SRC.glob(f'{number} - *.png'))
             CACHE[number] = Image.open(matches[0]).convert('RGB')
+    if OVERRIDE is not None and MOVED != (0.0, 0.0):
+        # The capture as if the part stood where the reference has it: every probe then
+        # measures and prints in the reference's places.
+        key = (number, MOVED)
+        if key not in CACHE:
+            back = Image.new('RGB', CACHE[number].size)
+            back.paste(CACHE[number], (-round(MOVED[0] * 2), -round(MOVED[1] * 2)))
+            CACHE[key] = back
+        return CACHE[key]
     return CACHE[number]
 
 
@@ -170,7 +187,12 @@ def text_box(image, rect):
 
 
 def probe(args):
+    global MOVED
     number, mode = args[0], args[1]
+    if mode == 'moved':
+        MOVED = tuple(float(v) for v in args[2].split(','))
+        print(f'{" ".join(args)}:\n   what follows is measured {MOVED[0]:g},{MOVED[1]:g} from the reference\'s place')
+        return
     image = load(number)
     w, h = image.width / 2, image.height / 2
     label = ' '.join(args)
@@ -208,7 +230,10 @@ def probe(args):
         outer, fill, edge, radius, radius2, error = rect_around(image, x, y, border)
         print(f'{label}:\n   x {outer[0]:g}..{outer[2]:g} [{outer[2] - outer[0]:g}]  y {outer[1]:g}..{outer[3]:g}'
               f' [{outer[3] - outer[1]:g}]  fill {hexa(fill)}  edge {hexa(edge)}  radius {radius:.1f}/{radius2:.1f}')
-    elif mode == 'text':
+    elif mode in ('text', 'words', 'wordsr'):
+        # `words` and `wordsr` are text whose words are this system's and not the
+        # reference's: measured like any text, and compared by where it begins or ends
+        # (compare.py).
         result = text_box(image, [float(v) for v in args[2].split(',')])
         if result is None:
             print(f'{label}:\n   nothing')

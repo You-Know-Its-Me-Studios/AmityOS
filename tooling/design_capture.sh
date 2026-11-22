@@ -1,25 +1,68 @@
 #!/bin/bash
-# Capture one frame of the running interface with the headless compositor.
-# Runs inside the build root:
+# Capture one frame of the running interface with the headless compositor: the same
+# programs a session runs, showing this computer's state. Runs inside the build root:
 #
 #   tooling/dev.sh run bash tooling/design_capture.sh OUT.ppm [-s WxH] [-x SCALE] [-w SECONDS]
-#                                    [-l LAYERS] [-e NAME=VALUE]... [-- CLIENT [ARGS...]]
+#                                    [-l LAYERS] [-e NAME=VALUE]... [-t STEPS] [-- CLIENT [ARGS...]]
 #
 # LAYERS is the number of shell surfaces that must have drawn before the capture
 # (default 2: the desktop background and the taskbar).
 #
-# The compositor starts the shell as usual. Variables given with -e reach the
-# compositor and through it the shell (for example a screen to open on start).
-# CLIENT, if given, is started as a Wayland client once the shell is running.
-# The frame is written when the shell's surfaces and the client's window are on
-# screen and nothing has been redrawn for a moment.
+# The compositor starts the shell as usual. Variables given with -e reach the compositor
+# and through it the shell. CLIENT, if given, is started as a Wayland client once the
+# shell is running.
+#
+# STEPS is a file that says how the screen is reached, a step a line, done with the
+# compositor's test input once the shell (and the client) is on the screen:
+#
+#   key CHORD        press keys (super+space, Escape)
+#   type TEXT        type the rest of the line
+#   click X,Y        press the left button there (logical pixels)
+#   layer NAME       wait until the shell has a surface of that name (amity-launcher)
+#   wait SECONDS
+#   amity STATE      what Amity's stand-in is to act as from here on (offline, connected)
+#
+# The session runs in a home directory that is made for the capture and removed after
+# it, so that a capture neither depends on nor changes anybody's files. It holds two
+# small projects and three calendars with events of today and tomorrow: lists that
+# would be empty in an empty home have rows to look at. Everything else on the screen is
+# what the programs read from this system.
+#
+# The frame is written when everything asked for is on the screen and nothing has been
+# redrawn for a moment.
 #
 # AMITY_CAPTURE_KEEP=1 keeps the logs. Exit status: 0 captured, 1 failed, 3 not run
 # (binaries missing).
 set -u
+
+# Fills the capture's home directory.
+capture_home() {
+    local home=$1 today tomorrow
+    today=$(date +%Y%m%d); tomorrow=$(date -d tomorrow +%Y%m%d)
+    mkdir -p "$home/projects/website/src" "$home/projects/engine/src" "$home/Documents" "$home/Downloads" \
+        "$home/.local/share/amityos/calendars"
+    echo '{ "name": "website" }' >"$home/projects/website/package.json"
+    echo '{}' >"$home/projects/website/package-lock.json"
+    echo 'console.log(1)' >"$home/projects/website/src/index.js"
+    find "$home/projects/website" -exec touch -a -m -d '3 hours ago' {} +
+    printf '[package]\nname = "engine"\n' >"$home/projects/engine/Cargo.toml"
+    echo 'fn main() {}' >"$home/projects/engine/src/main.rs"
+    event() {  # event FILE TITLE START [END [PLACE]]
+        {
+            printf 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:%s\nDTSTART:%s\n' "$2" "$3"
+            [ -n "${4:-}" ] && printf 'DTEND:%s\n' "$4"
+            [ -n "${5:-}" ] && printf 'LOCATION:%s\n' "$5"
+            printf 'END:VEVENT\nEND:VCALENDAR\n'
+        } >"$home/.local/share/amityos/calendars/$1.ics"
+    }
+    event 1-work "Standup" "${today}T093000" "${today}T094500" "office"
+    event 2-team "Code review" "${today}T140000" "${today}T150000" "engine"
+    event 3-home "Dentist" "${tomorrow}T083000"
+}
+
 main() {
     local out=$1; shift
-    local size=2880x1800 scale=2 wait=2 profile=release layers=2
+    local size=2880x1800 scale=2 wait=2 profile=release layers=2 steps=
     local -a extra=()
     while [ $# -gt 0 ]; do
         case $1 in
@@ -29,17 +72,21 @@ main() {
             -p) profile=$2; shift 2 ;;
             -l) layers=$2; shift 2 ;;
             -e) extra+=("$2"); shift 2 ;;
+            -t) steps=$2; shift 2 ;;
             --) shift; break ;;
             *) echo "unknown option $1" >&2; return 1 ;;
         esac
     done
     local bin=/work/target/$profile
     [ -x "$bin/amity-comp" ] && [ -x "$bin/amity-shell" ] || { echo "NOT RUN: build amity-comp and amity-shell ($profile) first"; return 3; }
+    [ -z "$steps" ] || [ -r "$steps" ] || { echo "FAIL: no steps file $steps"; return 1; }
 
     local runtime; runtime=$(mktemp -d /tmp/amity-capture.XXXXXX)
     chmod 700 "$runtime"
-    local log=$runtime/amity-comp.log status=0
+    local log=$runtime/amity-comp.log status=0 home=$runtime/home
     rm -f "$out"
+    capture_home "$home"
+    echo connected >"$runtime/link"
 
     # Software rendering on purpose (Mesa llvmpipe and lavapipe): the same pixels on
     # every machine.
@@ -47,7 +94,12 @@ main() {
     # The image is not installed in the build root: the shell and the applications are
     # pointed at the wallpaper in the source tree.
     export AMITY_WALLPAPER="${AMITY_WALLPAPER:-/mnt/f/AmityOS/assets/wallpapers/amity-default.png}"
-    env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$runtime" \
+    # The session's own places. Amity is its stand-in, which acts as the file says.
+    local -a session=(HOME="$home" USER="${USER:-root}" XDG_RUNTIME_DIR="$runtime"
+        AMITY_CONFIG_DIR="$runtime/config" AMITY_STATE_DIR="$runtime/state"
+        AMITY_CLOUD_STAND_IN="file:$runtime/link")
+    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_SESSION_ID \
+        "${session[@]}" \
         AMITY_COMP_HEADLESS_SIZE="$size" AMITY_COMP_HEADLESS_SCALE="$scale" \
         AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
         "${extra[@]}" \
@@ -58,6 +110,14 @@ main() {
     # rendering at full size, shaders compiled on first use), so every question is asked
     # until it is answered.
     request() { curl -s --max-time 5 --unix-socket "$runtime/debug.sock" "http://localhost$1"; }
+    # Waits until the compositor's state has TEXT in it (60 s).
+    until_state() {
+        for _ in $(seq 1 240); do
+            request /state | grep -q -- "$1" && return 0
+            sleep 0.25
+        done
+        return 1
+    }
     local ready=0
     for _ in $(seq 1 240); do
         if request /state | grep -q '"shell_running":true'; then ready=1; break; fi
@@ -76,8 +136,8 @@ main() {
                 sleep 0.25
             done
             [ -n "$socket" ] || echo "WARNING: the compositor did not name its Wayland socket"
-            env -u DISPLAY XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" \
-                "${extra[@]}" "$@" >"$runtime/client.log" 2>&1 &
+            env -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME "${session[@]}" \
+                WAYLAND_DISPLAY="$socket" "${extra[@]}" "$@" >"$runtime/client.log" 2>&1 &
             client=$!
         fi
         # Wait for what the frame has to contain: the shell's surfaces (at least
@@ -94,6 +154,23 @@ main() {
             sleep 0.25
         done
         [ "$mapped" = 1 ] || echo "WARNING: not everything had drawn after 60 s"
+        # How the screen is reached.
+        if [ -n "$steps" ]; then
+            sleep 1
+            local verb rest
+            while read -r verb rest; do
+                case $verb in
+                    ''|'#'*) ;;
+                    key) request "/key?$rest" >/dev/null; sleep 0.4 ;;
+                    type) request "/type?$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$rest")" >/dev/null; sleep 0.4 ;;
+                    click) request "/click?$rest" >/dev/null; sleep 0.4 ;;
+                    layer) until_state "\"$rest\"" || { echo "FAIL: no surface $rest"; status=1; }; sleep 0.5 ;;
+                    wait) sleep "$rest" ;;
+                    amity) echo "$rest" >"$runtime/link" ;;
+                    *) echo "FAIL: unknown step: $verb $rest"; status=1 ;;
+                esac
+            done <"$steps"
+        fi
         sleep "$wait"
         for _ in $(seq 1 20); do
             request "/capture?$out" | grep -q queued && break
@@ -103,10 +180,10 @@ main() {
             [ -s "$out" ] && break
             sleep 0.25
         done
-        if [ -s "$out" ]; then
+        if [ -s "$out" ] && [ "$status" = 0 ]; then
             echo "CAPTURED: $out ($(head -c 20 "$out" | head -n 2 | tail -n 1))"
         else
-            echo "FAIL: no capture was written"; tail -n 15 "$log"; status=1
+            echo "FAIL: no capture was written, or a step failed"; tail -n 15 "$log"; status=1
         fi
         [ -n "$client" ] && { kill "$client" 2>/dev/null; grep -E "panicked|ERROR|Error" "$runtime/client.log" | head -5; }
     fi

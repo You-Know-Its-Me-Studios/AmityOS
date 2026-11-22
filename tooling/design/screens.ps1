@@ -1,9 +1,16 @@
-# Capture and compare every implemented design screen (run from Windows):
+# Capture every implemented design screen from the running build and compare it with its
+# reference (run from Windows):
 #
 #   tooling\design\screens.ps1 [-Only 01,07] [-Save] [-NoBuild]
 #
-# Each entry says how its reference state is reached. Prints one summary line per
-# screen and the parts that are off by more than the tolerance.
+# The programs are the ones a session runs and show this computer's state: nothing of a
+# reference's content is in them. A screen that is not there from the start is reached
+# with keys and presses (tooling\design\steps\NN.txt); a page of Settings by starting
+# Settings on it. What is compared is where things stand and how they look; the words and
+# numbers on the screen are this system's, not the reference's.
+#
+# Prints one summary line per screen and the measured parts that are off by more than
+# the tolerance.
 param(
     [string[]] $Only = @(),
     [switch] $Save,
@@ -11,20 +18,22 @@ param(
 )
 $run = Join-Path $PSScriptRoot 'run.ps1'
 $settings = '/work/target/release/amity-settings'
+# A window of Settings stands where the references have it.
+$place = @('AMITY_COMP_HEADLESS_PLACE=120,40')
 $screens = @(
-    @{ Id = '01'; Env = @('AMITY_SHELL_FIXTURE=01') },
-    @{ Id = '02'; Env = @('AMITY_SHELL_FIXTURE=02') },
-    @{ Id = '14'; Env = @('AMITY_SHELL_FIXTURE=14') },
-    @{ Id = '15'; Env = @('AMITY_SHELL_FIXTURE=15') },
-    @{ Id = '25'; Env = @('AMITY_SHELL_FIXTURE=25') },
-    @{ Id = '27'; Env = @('AMITY_SHELL_FIXTURE=27') },
+    @{ Id = '01' },
+    @{ Id = '02' },
+    @{ Id = '14' },
+    @{ Id = '15' },
+    @{ Id = '25' },
+    @{ Id = '27' },
     @{ Id = '04'; Size = '2880x2360'; Client = '/work/target/release/amity-gallery --bare' },
-    @{ Id = '07'; Env = @('AMITY_SHELL_FIXTURE=07', 'AMITY_FIXTURE=07', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
-    @{ Id = '28'; Env = @('AMITY_SHELL_FIXTURE=28', 'AMITY_FIXTURE=28', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
-    @{ Id = '33'; Env = @('AMITY_SHELL_FIXTURE=33', 'AMITY_FIXTURE=33', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
-    @{ Id = '35'; Env = @('AMITY_SHELL_FIXTURE=35', 'AMITY_FIXTURE=35', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
-    @{ Id = '36'; Env = @('AMITY_SHELL_FIXTURE=36', 'AMITY_FIXTURE=36', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings },
-    @{ Id = '38'; Env = @('AMITY_SHELL_FIXTURE=38', 'AMITY_FIXTURE=38', 'AMITY_COMP_HEADLESS_PLACE=120,40'); Client = $settings }
+    @{ Id = '07'; Env = $place; Client = "$settings --page amity" },
+    @{ Id = '28'; Env = $place; Client = "$settings --page appearance" },
+    @{ Id = '33'; Env = $place; Client = "$settings --page keyboard" },
+    @{ Id = '35'; Env = $place; Client = "$settings --page storage" },
+    @{ Id = '36'; Env = $place; Client = "$settings --page developer" },
+    @{ Id = '38'; Env = $place; Client = "$settings --page about" }
 )
 
 if (-not $NoBuild) {

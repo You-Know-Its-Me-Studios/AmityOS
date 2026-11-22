@@ -1,0 +1,4 @@
+# The power dialog (14): Ctrl+Alt+Delete opens it.
+key ctrl+alt+Delete
+layer amity-power
+wait 1

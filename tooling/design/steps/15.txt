@@ -1,0 +1,10 @@
+# Amity cannot be reached (15): its stand-in is taken offline, and a request is made.
+amity offline
+wait 8
+key super+space
+layer amity-launcher
+wait 1
+type Explain the build error
+key Return
+layer amity-offline
+wait 1

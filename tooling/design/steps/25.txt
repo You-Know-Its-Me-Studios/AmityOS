@@ -1,0 +1,4 @@
+# The calendar above the clock (25): a press on the clock opens it.
+click 1385,856
+layer amity-calendar
+wait 1.5

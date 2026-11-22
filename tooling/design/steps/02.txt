@@ -1,0 +1,4 @@
+# The launcher (02): its keys open it.
+key super+space
+layer amity-launcher
+wait 1.5

@@ -6,7 +6,10 @@ NN is the reference's number (01 to 38); CAPTURE is the frame written by
 tooling/design_capture.sh (PPM or PNG, same pixel size as the reference).
 
 It prints how different the two images are, and with --probes how far each measured
-part (probes as for measure.py) is from its place in the reference. It always writes,
+part (probes as for measure.py) is from its place in the reference. The capture shows
+this system's state, so its words and numbers are not the reference's: the difference of
+the pixels says how alike the two pictures are as a whole, and the probes say whether
+the parts stand where the reference has them. It always writes,
 for looking at while working (not committed):
 
     .cache/tmp/compare/NN-pair.png    reference above, capture below, at half size
@@ -73,6 +76,23 @@ def probe_report(probe_file, capture):
     worst = 0.0
     for (label, expected), (_, actual) in zip(probe_lines(probe_file), probe_lines(probe_file, capture)):
         kind = label.split()[1]
+        if kind in ('words', 'wordsr'):
+            # Text that says something else than the reference's (a date, a name, a
+            # number of this system): where it begins (`wordsr`: where it ends, for text
+            # that is set against its right edge) and how high its line stands.
+            e, a = numbers(expected), numbers(actual)
+            if len(e) >= 6 and len(a) >= 6:
+                side = 1 if kind == 'wordsr' else 0
+                dx, dy = a[side] - e[side], a[3] - e[3]
+                worst = max(worst, abs(dx), abs(dy))
+                flag = '' if max(abs(dx), abs(dy)) <= 1.0 else '   <<<'
+                ink_e, ink_a = expected.split()[-1], actual.split()[-1]
+                extra = '' if ink_e == ink_a else f'  ink {ink_a} (ref {ink_e})'
+                edge = 'right' if side else 'left'
+                print(f'{label:34} {edge} {dx:+6.1f} top {dy:+6.1f}{flag}{extra}')
+            else:
+                print(f'{label:34} nothing there   <<<')
+            continue
         if kind in ('text', 'rect'):
             e, a = numbers(expected), numbers(actual)
             if len(e) >= 6 and len(a) >= 6:

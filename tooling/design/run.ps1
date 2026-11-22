@@ -36,6 +36,10 @@ if (-not $NoBuild -and $Package.Count -gt 0) {
 $capture = "/mnt/f/AmityOS/.cache/tmp/captures/$Screen.ppm"
 $arguments = @('tooling/design_capture.sh', $capture, '-s', $Size, '-w', $Wait)
 foreach ($pair in $Env) { $arguments += @('-e', $pair) }
+# How the screen is reached in the running build, if it is not there from the start.
+if (Test-Path (Join-Path $PSScriptRoot "steps\$Screen.txt")) {
+    $arguments += @('-t', "/mnt/f/AmityOS/tooling/design/steps/$Screen.txt")
+}
 if ($Client) { $arguments += '--'; $arguments += $Client.Split(' ') }
 New-Item -ItemType Directory -Force (Join-Path $root '.cache\tmp\captures') | Out-Null
 $result = wsl -d Ubuntu-24.04 -u root -- bash $dev run bash @arguments 2>&1
