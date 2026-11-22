@@ -48,6 +48,13 @@
     "percent_over_8": 39.67,
     "percent_over_32": 11.64
   },
+  "12": {
+    "reference": "12 - System Monitor.png",
+    "comparison": "12-system-monitor.jpg",
+    "mean_difference": 5.61,
+    "percent_over_8": 6.1,
+    "percent_over_32": 2.91
+  },
   "14": {
     "reference": "14 - Shut Down & Restart.png",
     "comparison": "14-shut-down-restart.jpg",
