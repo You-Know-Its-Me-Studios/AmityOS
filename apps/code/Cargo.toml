@@ -1,0 +1,19 @@
+[package]
+name = "amity-code"
+description = "Amity Code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+alacritty_terminal = "0.25"
+amity-config = { path = "../../crates/amity-config" }
+amity-markdown = { path = "../../crates/amity-markdown" }
+amity-terminal = { path = "../terminal" }
+amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
+amityd = { path = "../../crates/amityd" }
+iced = { version = "0.14", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -112,6 +112,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-code"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "amity-config",
+ "amity-markdown",
+ "amity-terminal",
+ "amity-ui",
+ "amityd",
+ "iced",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amity-comp"
 version = "0.1.0"
 dependencies = [
