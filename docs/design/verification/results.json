@@ -27,6 +27,13 @@
     "percent_over_8": 2.89,
     "percent_over_32": 2.27
   },
+  "06": {
+    "reference": "06 - First-run Setup.png",
+    "comparison": "06-first-run-setup.jpg",
+    "mean_difference": 4.874,
+    "percent_over_8": 10.43,
+    "percent_over_32": 2.07
+  },
   "07": {
     "reference": "07 - Settings.png",
     "comparison": "07-settings.jpg",
@@ -58,16 +65,16 @@
   "11": {
     "reference": "11 - Amity Store.png",
     "comparison": "11-amity-store.jpg",
-    "mean_difference": 6.029,
-    "percent_over_8": 6.7,
+    "mean_difference": 6.026,
+    "percent_over_8": 6.69,
     "percent_over_32": 4.49
   },
   "12": {
     "reference": "12 - System Monitor.png",
     "comparison": "12-system-monitor.jpg",
-    "mean_difference": 5.61,
-    "percent_over_8": 6.1,
-    "percent_over_32": 2.91
+    "mean_difference": 5.66,
+    "percent_over_8": 6.07,
+    "percent_over_32": 2.96
   },
   "14": {
     "reference": "14 - Shut Down & Restart.png",

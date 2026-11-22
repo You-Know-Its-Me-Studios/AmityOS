@@ -271,6 +271,10 @@ Every application the shell starts runs in a service of its own (`amity_apps::la
 
 Design screenshot 14. Checked by `tooling/unsaved_test.sh`. The shell serves `org.freedesktop.impl.portal.Inhibit` beside the Access back end: each `Inhibit` call exports a Request object at its handle and, when its flags include signing out (1), lists the application (by its id and the reason in its options); the Request's `Close` lets it go. On `org.amityos.Shell`, `Unsaved(app, document)` lists a document of the caller (its bus name kept to ask it to save) and `Saved(document)` lets it go. The power dialog lists both; Save calls `org.amityos.Document.Save(document)` at `/org/amityos/Document` of the caller, which answers whether it saved; the confirm button asks every application that can save before carrying the choice out, and says so if one did not.
 
+### 2.26 The first-run setup's session
+
+With `AMITY_SETUP=1` the shell shows no taskbar, no notifications and nothing on the desktop, and the wallpaper softened (made small, blurred, drawn large); it starts the first-run setup (`AMITY_SETUP_PROGRAM`, else `amity-setup`) and exits when the setup finishes or `/var/lib/amityos/setup-done` (under `AMITY_SETUP_ROOT`) exists; a setup closed before that is started again. Checked by `tooling/setup_test.sh`; see `docs/specs/setup.md`.
+
 ### 2.25 Installing several applications
 
 The install dialog (2.20) takes what it is asked to install one at a time, in the order asked (`org.amityos.Shell.Install`, which the Store calls for each application of a kit): the next is read when the dialog closes (installed, cancelled or refused), at most 16 waiting, and one asked twice waits once. Checked by `tooling/store_test.sh` and `tooling/install_test.sh`.
