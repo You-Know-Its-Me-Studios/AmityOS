@@ -427,6 +427,24 @@ applications get the title bar above from the compositor.
     34%; symbol 22 in `violet_soft`; title 14 px in weight 600; two lines of 12 px in
     `body`; the time in the display face, 20 px in weight 500; a primary button 59 x
     34, radius 9, label 13 px in weight 600.
+- **Control centre (09):** 414 x 449, radius 18, glass as the popups, 17 above the
+  taskbar and 17 from the screen's right; padding 18. Tiles 184 x 60, 10 apart, radius
+  14: on, the accent with white words (the line `#EDE6FD`); off, `text` at 6%. The
+  symbol 18 at 15 from the tile's left, the title 14 px in weight 600 and the line 12
+  px 13.5 after it. Four buttons 87 x 52, 10 apart, radius 14, `text` at 6%, symbols 18
+  (the pencil 15). A card of `text` at 5%, radius 14, 76 high with two rows 12 apart: a
+  symbol 15 in `body` and a slider of 6 without a knob in `violet_soft` on `#2A2750`. A
+  card 50 high: "CPU" and "Memory" 12 px in `muted` with the share 12 px in weight 500
+  at the right, meters of 4 in `violet_mid` and `#60A5FA`. The battery 16 and its line
+  13 px in `body`; buttons 38 x 38, 6 apart, radius 10, the power one `danger` at 16%
+  with its symbol in `danger`.
+- **Notification column (09):** 380 wide, 17 left of the control centre, its cards from
+  the panel's lower edge upwards, 10 apart: glass, radius 14, border `text` at 10%,
+  padding 15; a symbol tile 32 (the kind's colour at 16%, radius 9), the title 14 px
+  in weight 600, the line 13 px in `body`, the age 12 px in `muted` at the right; 66
+  high, 106 with buttons 30 high (the first white with dark words, the others outlined).
+  Above them "Notifications" 15 px in weight 600 and "Clear all" 12.5 px on `#535260`
+  at 92%, radius 8.
 - **Wi-Fi picker (24):** 380 wide, as high as what it shows (566 with a connected
   network, four others and one of them opened); its right edge 3 before its button.
   Padding 21 at the top and 17 at the sides; text that stands alone 5 further in.

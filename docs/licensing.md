@@ -113,6 +113,8 @@ under `/usr/share/doc/<package>/copyright` in the image.
 | systemd, systemd-boot | LGPL-2.1-or-later | |
 | NetworkManager | GPL-2.0-or-later / LGPL-2.1-or-later | the shell's Wi-Fi picker and Settings run its `nmcli` as a separate program (`crates/amity-net`); nothing of it is linked |
 | ufw | GPL-3.0 | the firewall; Settings reads its configuration and runs it through `pkexec` as a separate program |
+| BlueZ, rfkill | GPL-2.0-or-later | Bluetooth; the control centre runs `rfkill` as a separate program |
+| D-Bus | AFL-2.1 / GPL-2.0-or-later | the session bus; the shell talks to it with zbus (MIT), nothing of it is linked |
 | pkexec (polkit) | LGPL-2.0-or-later | separate program |
 | Mesa, XWayland, PipeWire, WirePlumber | MIT | the shell asks WirePlumber's `wpctl` for the volume, as a separate program |
 | xdg-desktop-portal, Flatpak | LGPL-2.1-or-later | |
