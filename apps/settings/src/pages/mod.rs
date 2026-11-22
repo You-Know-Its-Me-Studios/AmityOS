@@ -10,6 +10,7 @@ pub mod network;
 pub mod privacy;
 pub mod sound;
 pub mod storage;
+pub mod updates;
 
 use amity_ui::{
     controls::{button_appearance, ButtonKind},

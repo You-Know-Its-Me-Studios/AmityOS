@@ -136,6 +136,7 @@ dependencies = [
  "iced",
  "libc",
  "rustix 1.1.6",
+ "serde",
  "serde_json",
 ]
 
@@ -154,6 +155,7 @@ dependencies = [
  "iced",
  "iced_layershell",
  "image",
+ "libc",
  "serde_json",
  "tokio",
  "tz-rs",

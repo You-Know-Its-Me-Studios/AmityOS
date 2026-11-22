@@ -9,6 +9,7 @@ mod pages;
 mod privacy;
 mod sound;
 mod system;
+mod updates;
 
 use amity_ui::{
     icon::{art, emblem, icon, Art, Icon},
@@ -64,6 +65,7 @@ pub enum Message {
     Sound(pages::sound::Message),
     Displays(pages::displays::Message),
     Privacy(pages::privacy::Message),
+    Updates(pages::updates::Message),
     Keyboard(pages::keyboard::Message),
 }
 
@@ -79,6 +81,7 @@ struct Settings {
     sound: pages::sound::Model,
     displays: pages::displays::Model,
     privacy: pages::privacy::Model,
+    updates: pages::updates::Model,
     keyboard: pages::keyboard::Model,
 }
 
@@ -122,6 +125,7 @@ impl Settings {
             sound: pages::sound::Model::load(),
             displays: pages::displays::Model::load(),
             privacy: pages::privacy::Model::load(),
+            updates: pages::updates::Model::load(),
             keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
@@ -142,6 +146,7 @@ impl Settings {
             "sound": (self.page == Page::Sound).then(|| self.sound.state()),
             "displays": (self.page == Page::Displays).then(|| self.displays.state()),
             "privacy": (self.page == Page::Privacy).then(|| self.privacy.state()),
+            "updates": (self.page == Page::Updates).then(|| self.updates.state()),
         });
         // In one step, so that a reader never sees half of it.
         let path = std::path::PathBuf::from(path);
@@ -191,6 +196,7 @@ impl Settings {
             Page::Sound => self.sound.shown().map(Message::Sound),
             Page::Displays => self.displays.shown().map(Message::Displays),
             Page::Privacy => self.privacy.shown().map(Message::Privacy),
+            Page::Updates => self.updates.shown().map(Message::Updates),
             // Another page may have changed Amity's settings since this one was made.
             Page::Amity => {
                 self.amity = pages::amity::Model::load();
@@ -236,6 +242,7 @@ impl Settings {
             Message::Sound(message) => return self.sound.update(message).map(Message::Sound),
             Message::Displays(message) => return self.displays.update(message).map(Message::Displays),
             Message::Privacy(message) => return self.privacy.update(message).map(Message::Privacy),
+            Message::Updates(message) => return self.updates.update(message).map(Message::Updates),
             Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
@@ -299,6 +306,7 @@ impl Settings {
             Page::Sound => pages::sound::view(&self.sound).map(Message::Sound),
             Page::Displays => pages::displays::view(&self.displays).map(Message::Displays),
             Page::Privacy => pages::privacy::view(&self.privacy).map(Message::Privacy),
+            Page::Updates => pages::updates::view(&self.updates).map(Message::Updates),
             Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
             other => pages::placeholder(other),
         };
