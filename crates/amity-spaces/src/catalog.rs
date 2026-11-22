@@ -41,7 +41,22 @@ pub struct Space {
     /// Whether it has a Desktop entry: one without is kept as retained storage.
     #[serde(default = "yes")]
     pub listed: bool,
+    /// What kind of workspace it is ("web", "game", "mobile", "design"); `None` for a
+    /// plain Space such as Personal.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The project folder it is for: shared into it (its alias is the folder's name).
+    #[serde(default)]
+    pub folder: Option<PathBuf>,
+    /// The applications it opens with, by their desktop file's id.
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
+
+/// The kinds of workspace.
+pub const KINDS: [&str; 4] = ["web", "game", "mobile", "design"];
+/// At most this many applications a workspace opens with.
+pub const APPS: usize = 8;
 
 fn yes() -> bool {
     true
@@ -102,6 +117,8 @@ pub enum CatalogError {
     NoSuchShare,
     /// The last listed Space cannot be removed from the list.
     LastSpace,
+    /// A workspace's kind is one of [`KINDS`].
+    Kind,
     /// The catalogue on disk breaks its rules: what is wrong.
     Corrupt(String),
     /// It could not be read or written.
@@ -112,6 +129,7 @@ impl fmt::Display for CatalogError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CatalogError::Name => write!(f, "Enter a name of 1–127 bytes without control characters."),
+            CatalogError::Kind => write!(f, "A workspace is for the web, a game, a mobile app or a design."),
             CatalogError::NoSuchSpace(id) => write!(f, "There is no Space {id}."),
             CatalogError::TooManySpaces => write!(f, "The Space limit has been reached."),
             CatalogError::BelowUsage(used) => {
@@ -170,6 +188,9 @@ impl Default for Catalog {
                 quota: 0,
                 restore_session: true,
                 listed: true,
+                kind: None,
+                folder: None,
+                apps: Vec::new(),
             }],
             shares: Vec::new(),
             visible: 1,
@@ -214,8 +235,74 @@ impl Catalog {
             quota,
             restore_session: true,
             listed: true,
+            kind: None,
+            folder: None,
+            apps: Vec::new(),
         });
         Ok(id)
+    }
+
+    /// Makes Space `id` a workspace: its kind, the project folder it is for and the
+    /// applications it opens with. The folder is shared into the Space (writable, its
+    /// alias the folder's name), and the one it was for before is no longer; Personal's
+    /// folder is in the user's own home and needs no share.
+    pub fn set_workspace(
+        &mut self,
+        id: SpaceId,
+        kind: Option<&str>,
+        folder: Option<&Path>,
+        apps: &[String],
+        places: &crate::Places,
+    ) -> Result<(), CatalogError> {
+        if kind.is_some_and(|kind| !KINDS.contains(&kind)) {
+            return Err(CatalogError::Kind);
+        }
+        let before = self
+            .space(id)
+            .ok_or(CatalogError::NoSuchSpace(id))?
+            .folder
+            .clone();
+        if before.as_deref() != folder && id != crate::places::PERSONAL {
+            if let Some(old) = &before {
+                let alias = self
+                    .shares_into(id)
+                    .find(|share| &share.source == old)
+                    .map(|share| share.alias.clone());
+                if let Some(alias) = alias {
+                    self.unshare(id, &alias)?;
+                }
+            }
+            if let Some(folder) = folder {
+                let alias = folder
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.share(id, folder, &alias, true, places)?;
+            }
+        }
+        let mut apps: Vec<String> = apps.iter().filter(|app| !app.is_empty()).cloned().collect();
+        apps.dedup();
+        apps.truncate(APPS);
+        let space = self.space_mut(id)?;
+        space.kind = kind.map(str::to_owned);
+        space.folder = folder.map(Path::to_path_buf);
+        space.apps = apps;
+        Ok(())
+    }
+
+    /// What a workspace is called: "Web · amity-web", or its name alone.
+    pub fn title(space: &Space) -> String {
+        match space.kind.as_deref() {
+            Some(kind) => {
+                let mut letters = kind.chars();
+                let kind: String = letters
+                    .next()
+                    .map(|c| c.to_uppercase().chain(letters).collect())
+                    .unwrap_or_default();
+                format!("{kind} · {}", space.name)
+            }
+            None => space.name.clone(),
+        }
     }
 
     pub fn rename(&mut self, id: SpaceId, name: &str) -> Result<(), CatalogError> {
@@ -486,6 +573,54 @@ fn shareable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_workspace_shares_its_folder_and_no_longer_the_one_before() {
+        let root = crate::testing::scratch("workspace");
+        let home = root.join("home");
+        let (web, game) = (home.join("projects/web"), home.join("projects/game"));
+        fs::create_dir_all(&web).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        let places = crate::Places::new(home.clone(), root.join("spaces"));
+        let mut catalog = Catalog::default();
+        let id = catalog.create("site", 0).unwrap();
+        catalog
+            .set_workspace(
+                id,
+                Some("web"),
+                Some(&web),
+                &["org.test.Editor".to_owned()],
+                &places,
+            )
+            .unwrap();
+        let aliases = |catalog: &Catalog| {
+            catalog
+                .shares_into(id)
+                .map(|share| share.alias.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(aliases(&catalog), ["web"]);
+        assert_eq!(Catalog::title(catalog.space(id).unwrap()), "Web · site");
+        catalog
+            .set_workspace(id, Some("game"), Some(&game), &[], &places)
+            .unwrap();
+        assert_eq!(aliases(&catalog), ["game"]);
+        assert_eq!(catalog.space(id).unwrap().apps, Vec::<String>::new());
+        assert_eq!(
+            catalog.set_workspace(id, Some("spreadsheet"), None, &[], &places),
+            Err(CatalogError::Kind)
+        );
+        // The share's link in the Space's home.
+        let space = places.space(id);
+        crate::storage::link_shares(&space, catalog.shares_into(id)).unwrap();
+        assert_eq!(fs::read_link(space.shared().join("game")).unwrap(), game);
+        catalog
+            .set_workspace(id, Some("game"), None, &[], &places)
+            .unwrap();
+        crate::storage::link_shares(&space, catalog.shares_into(id)).unwrap();
+        assert!(fs::symlink_metadata(space.shared().join("game")).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
     use crate::testing::scratch;
 
     #[test]

@@ -209,7 +209,11 @@ pub fn plan_save(
     retained: &[Record],
     catalog: &Catalog,
 ) -> Result<Saved, Full> {
-    let restores = |id: SpaceId| catalog.space(id).is_some_and(|space| space.listed && space.restore_session);
+    let restores = |id: SpaceId| {
+        catalog
+            .space(id)
+            .is_some_and(|space| space.listed && space.restore_session)
+    };
     let mut records: Vec<Record> = live
         .iter()
         .chain(launched)
@@ -348,7 +352,12 @@ pub fn fit(requested: i32, minimum: i32, available: i32) -> i32 {
 /// Where a record's window goes on `screen` at `scale` percent, given the application's
 /// logical minimum size. None when the record has no geometry: the window is placed as a
 /// new one. Malformed values (huge, negative, zero) never put a window off the screen.
-pub fn restore_geometry(record: &Record, scale: i32, screen: Screen, minimum: (i32, i32)) -> Option<Geometry> {
+pub fn restore_geometry(
+    record: &Record,
+    scale: i32,
+    screen: Screen,
+    minimum: (i32, i32),
+) -> Option<Geometry> {
     if record.w <= 0 {
         return None;
     }
@@ -429,12 +438,26 @@ mod tests {
         let quiet = catalog.create("Quiet", 0).unwrap();
         catalog.set_restore_session(quiet, false).unwrap();
         catalog.next_window = 20;
-        let live = [record("foot", 1, 12), record("files", quiet, 13), record("editor", work, 14)];
+        let live = [
+            record("foot", 1, 12),
+            record("files", quiet, 13),
+            record("editor", work, 14),
+        ];
         let mut launching = record("browser", work, 0);
         launching.w = 0;
-        let retained = [record("foot", 1, 12), record("music", work, 3), record("gone", 9, 4), record("old", 1, 0)];
+        let retained = [
+            record("foot", 1, 12),
+            record("music", work, 3),
+            record("gone", 9, 4),
+            record("old", 1, 0),
+        ];
         let saved = plan_save(&live, &[launching], &retained, &catalog).unwrap();
-        let windows = |space| saved.spaces[&space].iter().map(|record| record.window).collect::<Vec<_>>();
+        let windows = |space| {
+            saved.spaces[&space]
+                .iter()
+                .map(|record| record.window)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(windows(1), [12]);
         assert_eq!(windows(work), [14, 20, 3]);
         // Quiet keeps nothing, so what it had is dropped.
@@ -442,7 +465,10 @@ mod tests {
         assert_eq!(saved.next_window, 21);
         let many: Vec<Record> = (1..=65).map(|n| record("foot", 1, n)).collect();
         assert_eq!(plan_save(&many, &[], &[], &catalog), Err(Full));
-        assert_eq!(plan_save(&many[..64], &[], &[], &catalog).unwrap().next_window, 65);
+        assert_eq!(
+            plan_save(&many[..64], &[], &[], &catalog).unwrap().next_window,
+            65
+        );
     }
 
     #[test]
@@ -468,10 +494,15 @@ mod tests {
         assert_eq!(loaded.invalid, vec![]);
         assert_eq!(loaded.records, [foot.clone(), editor.clone()]);
         // Foot already runs in Personal; the editor is started in Work, which is hidden.
-        let plan = plan_restore(&loaded.records, &catalog, |space, app| space == 1 && app == "foot");
+        let plan = plan_restore(&loaded.records, &catalog, |space, app| {
+            space == 1 && app == "foot"
+        });
         assert_eq!(plan.retained.len(), 2);
         assert_eq!(plan.launches, [editor.clone()]);
-        assert_eq!(matching(&plan.retained, editor.window, "editor", work), Some(&editor));
+        assert_eq!(
+            matching(&plan.retained, editor.window, "editor", work),
+            Some(&editor)
+        );
         assert_eq!(matching(&plan.retained, editor.window, "editor", 1), None);
         let _ = fs::remove_dir_all(&home);
     }
@@ -504,9 +535,18 @@ mod tests {
         for broken in [
             record("editor", work, 10),
             record("editor", work, 1),
-            Record { flags: 8, ..record("editor", work, 4) },
-            Record { app: String::new(), ..record("editor", work, 4) },
-            Record { argument: "x".repeat(1024), ..record("editor", work, 4) },
+            Record {
+                flags: 8,
+                ..record("editor", work, 4)
+            },
+            Record {
+                app: String::new(),
+                ..record("editor", work, 4)
+            },
+            Record {
+                argument: "x".repeat(1024),
+                ..record("editor", work, 4)
+            },
             record("editor", school, 4),
         ] {
             let single = Saved {
@@ -515,7 +555,11 @@ mod tests {
             };
             write(&places, &single).unwrap();
             let loaded = load(&places, &catalog);
-            assert_eq!(loaded.invalid.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [work], "{broken:?}");
+            assert_eq!(
+                loaded.invalid.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+                [work],
+                "{broken:?}"
+            );
         }
         let _ = fs::remove_dir_all(&home);
     }
@@ -558,25 +602,65 @@ mod tests {
         let at = restore_geometry(&record("a", 1, 1), 150, screen, minimum).unwrap();
         assert_eq!((at.x, at.y, at.width, at.height), (15, 30, 1200, 900));
         // Larger than the screen: fitted, inside.
-        let huge = Record { x: -500, y: 5000, w: 9000, h: 9000, ..record("a", 1, 1) };
+        let huge = Record {
+            x: -500,
+            y: 5000,
+            w: 9000,
+            h: 9000,
+            ..record("a", 1, 1)
+        };
         let at = restore_geometry(&huge, 100, screen, minimum).unwrap();
         assert_eq!((at.width, at.height), (1904, 1080 - 88 - 16));
         assert_eq!((at.x, at.y), (0, 1080 - 88 - at.height));
         // Smaller than the application allows: its minimum.
-        let tiny = Record { w: 3, h: 3, ..record("a", 1, 1) };
+        let tiny = Record {
+            w: 3,
+            h: 3,
+            ..record("a", 1, 1)
+        };
         let at = restore_geometry(&tiny, 100, screen, minimum).unwrap();
         assert_eq!((at.width, at.height), (600, 360));
         // Maximized: the whole area now, the fitted rectangle afterwards.
-        let maximized = Record { flags: MAXIMIZED | MINIMIZED, ..record("a", 1, 1) };
+        let maximized = Record {
+            flags: MAXIMIZED | MINIMIZED,
+            ..record("a", 1, 1)
+        };
         let at = restore_geometry(&maximized, 100, screen, minimum).unwrap();
         assert_eq!((at.x, at.y, at.width, at.height), (0, 0, 1920, 992));
         assert_eq!(at.restore, (10, 20, 800, 600));
         assert!(at.minimized && at.maximized);
         // No geometry: placed as a new window.
-        assert_eq!(restore_geometry(&Record { w: 0, ..record("a", 1, 1) }, 100, screen, minimum), None);
+        assert_eq!(
+            restore_geometry(
+                &Record {
+                    w: 0,
+                    ..record("a", 1, 1)
+                },
+                100,
+                screen,
+                minimum
+            ),
+            None
+        );
         // Extremes never overflow.
-        let extreme = Record { x: i32::MAX, y: i32::MIN, w: i32::MAX, h: i32::MAX, ..record("a", 1, 1) };
-        let at = restore_geometry(&extreme, 150, Screen { width: 100, height: 50, reserved: 88 }, minimum).unwrap();
+        let extreme = Record {
+            x: i32::MAX,
+            y: i32::MIN,
+            w: i32::MAX,
+            h: i32::MAX,
+            ..record("a", 1, 1)
+        };
+        let at = restore_geometry(
+            &extreme,
+            150,
+            Screen {
+                width: 100,
+                height: 50,
+                reserved: 88,
+            },
+            minimum,
+        )
+        .unwrap();
         assert!(at.width >= 1 && at.height >= 1 && at.x >= 0 && at.y >= 0);
         assert_eq!(fit(500, 600, 900), 600);
         assert_eq!(fit(1000, 600, 900), 900);

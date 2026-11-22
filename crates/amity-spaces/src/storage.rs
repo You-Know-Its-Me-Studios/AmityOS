@@ -129,6 +129,42 @@ pub fn make(tool: &dyn Tool, space: &SpacePlaces) -> Result<Made, String> {
     Ok(made)
 }
 
+/// Makes the links of a Space's shares: `Shared/<alias>` in its home, each to the folder
+/// it shares. Links of shares that are gone are removed; nothing else there is touched.
+pub fn link_shares<'a>(
+    space: &SpacePlaces,
+    shares: impl IntoIterator<Item = &'a crate::Share>,
+) -> Result<(), String> {
+    if !space.confined {
+        return Ok(());
+    }
+    let folder = space.shared();
+    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let wanted: Vec<&crate::Share> = shares.into_iter().collect();
+    if let Ok(entries) = fs::read_dir(&folder) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_link = fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if is_link && !wanted.iter().any(|share| share.alias == name) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+    for share in wanted {
+        let link = folder.join(&share.alias);
+        if fs::read_link(&link).ok().as_deref() == Some(share.source.as_path()) {
+            continue;
+        }
+        if fs::symlink_metadata(&link).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            let _ = fs::remove_file(&link);
+        }
+        std::os::unix::fs::symlink(&share.source, &link)
+            .map_err(|error| format!("{}: {error}", link.display()))?;
+    }
+    Ok(())
+}
+
 fn make_folder(folder: &Path) -> Result<(), String> {
     fs::create_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))
 }
