@@ -1,9 +1,12 @@
 // The first-run setup (design screenshot 06) applies what was chosen as root: the system
 // user of its session may run `amity-setup` through pkexec without a password, since no
-// administrator exists yet. amity-setup --apply refuses once the setup is done.
+// administrator exists yet. amity-setup --apply refuses once the setup is done; the
+// installer (amity-install, started instead of the setup when AmityOS runs from its USB
+// stick) lays out a disk that is not the one it runs from.
 polkit.addRule(function (action, subject) {
     if (action.id == "org.freedesktop.policykit.exec" &&
-        action.lookup("program") == "/usr/bin/amity-setup" &&
+        (action.lookup("program") == "/usr/bin/amity-setup" ||
+         action.lookup("program") == "/usr/bin/amity-install") &&
         subject.user == "amity-setup") {
         return polkit.Result.YES;
     }

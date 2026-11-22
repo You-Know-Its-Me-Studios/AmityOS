@@ -13,4 +13,16 @@ if [ -s "$done" ]; then
     esac
     exec systemctl start --no-block "amity-session@$user.service"
 fi
+# Started from the release image on a USB stick (one /usr partition on the boot disk:
+# no slot B), the setup's session runs the installer (decision 0010).
+mkdir -p /run/amityos
+: > /run/amityos/setup.env
+esp_uuid=$(tr -d '\000' < /sys/firmware/efi/efivars/LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f 2>/dev/null | tail -c +2 | tr 'A-F' 'a-f')
+if [ -n "$esp_uuid" ] && [ -e "/dev/disk/by-partuuid/$esp_uuid" ]; then
+    disk=$(lsblk -no PKNAME "$(readlink -f "/dev/disk/by-partuuid/$esp_uuid")" 2>/dev/null | head -n 1)
+    usr=$(lsblk -no PARTTYPE "/dev/$disk" 2>/dev/null | grep -ci '8484680c-9521-48c6-9c11-b0720656f69e')
+    if [ -n "$disk" ] && [ "$usr" = 1 ]; then
+        echo AMITY_SETUP_PROGRAM=amity-install > /run/amityos/setup.env
+    fi
+fi
 exec systemctl start --no-block amity-setup.service

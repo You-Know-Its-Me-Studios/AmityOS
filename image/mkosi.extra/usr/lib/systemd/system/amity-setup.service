@@ -24,5 +24,7 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland AMITY_SETUP=1
+# Written by amity-start: the installer in place of the setup on the USB stick.
+EnvironmentFile=-/run/amityos/setup.env
 ExecStart=/usr/libexec/amity-session
 ExecStopPost=/usr/libexec/amity-start
