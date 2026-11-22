@@ -102,6 +102,8 @@ pub enum CompositorMessage {
     ShortcutSheet,
     /// The shortcut for Settings was pressed: start Settings.
     OpenSettings,
+    /// The shortcut of the control centre was pressed: show it, or close it.
+    ControlCenter,
     /// The shortcut for a terminal was pressed: start one.
     OpenTerminal,
     /// One of the user's own shortcuts was pressed: run its command. `keys` are the keys

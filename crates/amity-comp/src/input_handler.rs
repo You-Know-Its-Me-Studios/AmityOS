@@ -119,6 +119,10 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 self.shell_send(&CompositorMessage::ShortcutSheet);
             }
             KeyAction::OpenSettings => self.shell_send(&CompositorMessage::OpenSettings),
+            KeyAction::ControlCenter => {
+                self.switcher_cancel();
+                self.shell_send(&CompositorMessage::ControlCenter);
+            }
             KeyAction::OpenTerminal => self.shell_send(&CompositorMessage::OpenTerminal),
             // The shell is told the keys: it finds the shortcut that has them in the
             // settings as they are when it reads them.
@@ -1254,6 +1258,8 @@ pub enum KeyAction {
     ShortcutSheet,
     /// Start Settings.
     OpenSettings,
+    /// Show the control centre, or close it.
+    ControlCenter,
     /// Start a terminal.
     OpenTerminal,
     /// Run one of the user's own shortcuts, by its place in the settings.

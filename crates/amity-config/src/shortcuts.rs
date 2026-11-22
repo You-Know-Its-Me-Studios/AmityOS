@@ -355,6 +355,7 @@ impl Action {
         matches!(
             self,
             Action::Settings
+                | Action::ControlCenter
                 | Action::ShortcutSheet
                 | Action::AskAmity
                 | Action::SnapLeft

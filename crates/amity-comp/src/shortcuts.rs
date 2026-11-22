@@ -51,6 +51,7 @@ fn key_action(bound: &Bound) -> Option<KeyAction> {
         Bound::Action(Action::AskAmity) => KeyAction::ToggleLauncher,
         Bound::Action(Action::ShortcutSheet) => KeyAction::ShortcutSheet,
         Bound::Action(Action::Settings) => KeyAction::OpenSettings,
+        Bound::Action(Action::ControlCenter) => KeyAction::ControlCenter,
         Bound::Action(Action::OpenTerminal) => KeyAction::OpenTerminal,
         Bound::Action(Action::PowerDialog) => KeyAction::PowerDialog,
         Bound::Action(Action::SnapLeft) => KeyAction::Snap(Tiling::Left),
@@ -363,7 +364,8 @@ mod tests {
     #[test]
     fn changed_keys_and_the_users_own_shortcuts_are_matched() {
         let mut shortcuts = Shortcuts::default();
-        shortcuts.set(Action::AskAmity, Chord::parse("super+a").unwrap());
+        // Super+A is the control centre's: Ask Amity is given keys nothing else has.
+        shortcuts.set(Action::AskAmity, Chord::parse("super+g").unwrap());
         shortcuts.set(Action::ShortcutSheet, Chord::parse("ctrl+shift+slash").unwrap());
         shortcuts.custom.push(amity_config::shortcuts::CustomShortcut {
             name: "Notes".into(),
@@ -378,8 +380,9 @@ mod tests {
         });
         let bindings = Bindings::of(&shortcuts);
         let logo = modifiers(true, false, false, false);
-        assert_eq!(press(&bindings, logo, Keysym::a), Some(KeyAction::ToggleLauncher));
+        assert_eq!(press(&bindings, logo, Keysym::g), Some(KeyAction::ToggleLauncher));
         assert_eq!(press(&bindings, logo, Keysym::space), None);
+        assert_eq!(press(&bindings, logo, Keysym::a), Some(KeyAction::ControlCenter));
         // With Shift held the key is still asked by its own symbol, whatever it types.
         assert_eq!(
             bindings.action(
