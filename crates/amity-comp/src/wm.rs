@@ -2,7 +2,10 @@
 //! order, keyboard focus, placement, and the minimized, maximized and snapped
 //! states. Behaviour reference: docs/specs/shell-behaviour.md §4 and §6.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    time::{Duration, Instant},
+};
 
 use amity_ipc::{bounded_text, SwitcherState, WindowInfo, MAX_WINDOWS};
 use smithay::{
@@ -177,6 +180,19 @@ impl Wm {
         self.mru.retain(|other| other != window);
         self.mru.insert(0, window.clone());
     }
+}
+
+/// How long the windows of a Space slide in, in milliseconds (design system, motion:
+/// workspace; amity-ui's `tokens::motion::WORKSPACE`).
+const SWITCH: Duration = Duration::from_millis(320);
+
+/// The windows of a Space just shown, sliding in: when it began, how far they start from
+/// their places, and their places.
+#[derive(Debug)]
+pub struct Switch {
+    started: Instant,
+    distance: i32,
+    windows: Vec<(WindowElement, Point<i32, Logical>)>,
 }
 
 impl<BackendData: Backend> AmityState<BackendData> {
@@ -697,12 +713,16 @@ impl<BackendData: Backend> AmityState<BackendData> {
     }
 
     /// Shows the windows of Space `id` and hides those of the others, which keep running;
-    /// the most recently used window of the Space gets the keyboard.
+    /// the most recently used window of the Space gets the keyboard. With "Slide" as the
+    /// switch animation, the windows shown come in from the side the Space is on.
     pub fn show_space(&mut self, id: u64) {
         if self.visible_space == id {
             return;
         }
+        self.finish_switch();
+        let previous = self.visible_space;
         self.visible_space = id;
+        let mut shown: Vec<(WindowElement, Point<i32, Logical>)> = Vec::new();
         let windows: Vec<WindowElement> = self
             .wm
             .mru
@@ -725,6 +745,9 @@ impl<BackendData: Backend> AmityState<BackendData> {
                         self.space.map_element(window.clone(), location, false);
                         self.sync_x11_geometry(window);
                         self.rearrange(window);
+                        if let Some(at) = self.space.element_location(window) {
+                            shown.push((window.clone(), at));
+                        }
                     }
                 }
             } else if record.hidden_at.get().is_none() {
@@ -747,6 +770,51 @@ impl<BackendData: Backend> AmityState<BackendData> {
         self.focus_top_window();
         for output in self.space.outputs().cloned().collect::<Vec<_>>() {
             self.backend_data.reset_buffers(&output);
+        }
+        let animation = <amity_config::Workspaces as amity_config::Settings>::load().animation;
+        if animation == "slide" && !shown.is_empty() {
+            // A Space after the one that was shown comes in from the right.
+            let width = self.pointer_work_area().size.w.max(1);
+            let distance = if id > previous { width } else { -width };
+            self.switch = Some(Switch {
+                started: Instant::now(),
+                distance,
+                windows: shown,
+            });
+            self.switch_tick();
+        }
+    }
+
+    /// Moves the windows of a slide to where they are at this moment; at its end, to their
+    /// places.
+    pub fn switch_tick(&mut self) {
+        let Some(switch) = &self.switch else {
+            return;
+        };
+        let progress = (switch.started.elapsed().as_secs_f64() / SWITCH.as_secs_f64()).min(1.0);
+        // Fast at first, slow at the end (cubic ease-out).
+        let left: f64 = (1.0 - progress).powi(3);
+        let offset = (f64::from(switch.distance) * left).round() as i32;
+        let windows = switch.windows.clone();
+        for (window, place) in &windows {
+            if window.alive() && !window.is_hidden() && self.space.element_location(window).is_some() {
+                self.space
+                    .map_element(window.clone(), *place + Point::from((offset, 0)), false);
+            }
+        }
+        if progress >= 1.0 {
+            self.switch = None;
+        }
+    }
+
+    /// Ends a slide at once: its windows are where they belong.
+    fn finish_switch(&mut self) {
+        if let Some(switch) = self.switch.take() {
+            for (window, place) in switch.windows {
+                if window.alive() && !window.is_hidden() && self.space.element_location(&window).is_some() {
+                    self.space.map_element(window, place, false);
+                }
+            }
         }
     }
 

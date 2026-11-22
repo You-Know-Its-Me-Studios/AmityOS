@@ -214,6 +214,9 @@ pub struct AmityState<BackendData: Backend + 'static> {
     pub displays: crate::displays::DisplayKeeper,
     /// The Space whose windows are shown (decision 0011); 1 is Personal.
     pub visible_space: u64,
+    /// The windows of the Space just shown, while they slide in (Settings > Desktops &
+    /// workspaces, "Switch animation").
+    pub switch: Option<crate::wm::Switch>,
     /// Session restore: the records written and those still to be taken up.
     pub restorer: crate::restore::Restorer,
     /// The windows the workspace overview draws small, in logical pixels of the overview's
@@ -828,6 +831,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             wm: Wm::default(),
             displays: crate::displays::DisplayKeeper::default(),
             visible_space: amity_spaces::places::PERSONAL,
+            switch: None,
             restorer: crate::restore::Restorer::default(),
             overview: Vec::new(),
             locked: false,
@@ -886,6 +890,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
     /// Runs once per event-loop iteration, after events were handled.
     pub fn housekeeping(&mut self) {
         self.prune_windows();
+        self.switch_tick();
         self.sync_shell_keyboard_focus();
 
         // Monitors that appeared, moved or went away.
