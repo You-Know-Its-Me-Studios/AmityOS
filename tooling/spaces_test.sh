@@ -200,7 +200,38 @@ PY
 
     # --- back to Personal, from the same button
     sleep 1
+    # Where Personal's window is while it comes back, sampled for a second and a half.
+    python3 - "$runtime/debug.sock" "$runtime/slide.txt" <<'PY' &
+import json, socket, sys, time
+end = time.monotonic() + 3
+with open(sys.argv[2], 'w') as out:
+    while time.monotonic() < end:
+        try:
+            client = socket.socket(socket.AF_UNIX); client.settimeout(1); client.connect(sys.argv[1])
+            client.sendall(b'GET /state HTTP/1.0\r\n\r\n')
+            data = b''
+            while True:
+                part = client.recv(65536)
+                if not part:
+                    break
+                data += part
+            state = json.loads(data.split(b'\r\n\r\n', 1)[1])
+            window = next((w for w in state.get('windows', []) if w.get('app_id') == 'org.test.Personal'), None)
+            if window and window.get('geometry'):
+                out.write(f"{window['geometry'][0]}\n"); out.flush()
+        except Exception:
+            pass
+        time.sleep(0.02)
+PY
+    local sampler=$!
     open_workspaces && click $(menu_row 0)
+    wait $sampler
+    check "with Slide, Personal's windows come in from the left and stop where they were"         python3 -c "
+xs = [int(x) for x in open('$runtime/slide.txt').read().split()]
+import sys
+ok = xs and xs[-1] == 168 and min(xs) < 168
+print('   positions seen:', sorted(set(xs))[:12], 'last', xs[-1] if xs else None) if not ok else None
+sys.exit(0 if ok else 1)"
     check "switching back shows Personal's windows again" \
         shows 'comp["visible_space"] == 1 and window("org.test.Personal")["geometry"] is not None and shell["workspace"][0] == "Personal"'
     check "and does not start the workspace's application again" shows 'len(ran) == 1'
