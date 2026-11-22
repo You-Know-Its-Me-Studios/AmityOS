@@ -7,7 +7,7 @@ ROOT=/mnt/f/AmityOS
 MKOSI="$ROOT/.deps/mkosi-v27.1"
 STORE="$ROOT/.cache/image-build"
 WORK=/run/amityos-image
-WORK_GIB=40
+WORK_GIB=80
 
 require_root_on_f() {
     [ "$(id -u)" = 0 ] || { echo "This script must run as root inside WSL (wsl -u root)"; exit 1; }
