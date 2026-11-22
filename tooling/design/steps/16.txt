@@ -1,0 +1,17 @@
+# Amity (16) with the stand-in computer's conversations; the latest is shown, and a reply
+# with a code block is sent: Amity's stand-in answers it, repeating the request (its code
+# block too, which the answer shows with Copy and Insert into project).
+wait 1
+type Here is the card so far. Can you add the watering button?
+key shift+Return
+type ```tsx src/ZoneCard.tsx
+key shift+Return
+type export function ZoneCard({ zone }: Props) {
+key shift+Return
+type   return <Card title={zone.name} />;
+key shift+Return
+type }
+key shift+Return
+type ```
+key Return
+wait 2

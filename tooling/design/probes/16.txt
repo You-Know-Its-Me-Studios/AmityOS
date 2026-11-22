@@ -1,0 +1,25 @@
+# Amity (16) with the stand-in computer's conversations. The titles, names, messages and
+# answers are this system's: their words are measured for where they begin and how high
+# they stand.
+16 corner 60,28 tl
+16 h 300 55 1390 1
+16 text 78,48,108,78
+16 text 113,52,170,72
+16 text 296,55,312,72
+16 text 82,108,100,126
+16 text 104,108,205,126
+16 text 300,108,316,126
+16 text 80,155,130,170
+16 words 80,188,300,206
+16 words 80,206,230,222
+16 words 80,245,225,262
+16 words 365,48,700,68
+16 wordsr 1100,48,1325,68
+16 text 1340,50,1356,66
+16 words 495,680,700,705
+16 text 500,745,530,765
+16 words 555,745,650,765
+16 text 685,745,725,765
+16 text 740,745,805,765
+16 text 818,745,880,765
+16 text 1200,745,1225,765

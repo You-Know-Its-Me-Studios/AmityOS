@@ -1,0 +1,51 @@
+#!/bin/bash
+# The stand-in computer's conversations with Amity (design screenshot 16): a few kept from
+# today and this week, about its workspaces, each answered as Amity Cloud's stand-in
+# answers (its words exactly). Then starts Amity's window. For captures and checks:
+#
+#   chat-history [CHAT]     (default /work/target/release/amity-chat)
+set -eu
+chat=${1:-/work/target/release/amity-chat}
+for project in garden-api seed-shop; do
+    mkdir -p "$HOME/projects/$project"
+    echo "{ \"name\": \"$project\" }" >"$HOME/projects/$project/package.json"
+done
+touch -d '1 hour ago' "$HOME/projects/garden-api/package.json"
+state=${AMITY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/amity}
+python3 - "$state/chats" "$HOME" <<'PY'
+import json, os, sys, time
+folder, home = sys.argv[1:3]
+os.makedirs(folder, exist_ok=True)
+now = int(time.time())
+day = 86400
+
+def answer(text):
+    # What Amity Cloud's stand-in says to any request (crates/amityd).
+    text = text.strip()
+    repeated = text[:200] + ('…' if len(text) > 200 else '')
+    return ('Amity Cloud is not available yet. This is its stand-in: it does not understand requests and '
+            f'does nothing with them. You asked: “{repeated}”')
+
+def keep(number, title, workspace, ago, question):
+    when = now - ago
+    folder_of = os.path.join(home, 'projects', workspace) if workspace else None
+    conversation = {
+        'id': f'{when}-{number:06d}', 'title': title, 'workspace': workspace, 'folder': folder_of,
+        'created': when, 'updated': when, 'tools': [],
+        'messages': [
+            {'from': 'you', 'text': question, 'time': when},
+            {'from': 'amity', 'text': answer(question), 'time': when, 'source': 'stand-in'},
+        ],
+    }
+    with open(os.path.join(folder, f'{when}-{number:06d}.json'), 'w', encoding='utf-8') as file:
+        json.dump(conversation, file, ensure_ascii=False, indent=1)
+
+keep(1, 'Zone list screen for garden-api', 'garden-api', 120,
+     'Sketch the zone list screen for garden-api: each bed with its next watering time, and a button to water now. Reuse ZoneCard.')
+keep(2, 'Validate the zones route', 'garden-api', 3600, 'Which inputs should the zones route reject?')
+keep(3, 'Seed packet labels', 'seed-shop', 3 * 3600, 'Suggest a layout for printable seed packet labels.')
+keep(4, 'Balcony planting calendar', None, 2 * day, 'When should I sow basil and tomatoes on a south balcony?')
+keep(5, 'Order export script', 'seed-shop', 3 * day, 'Write a script that exports this week’s orders as CSV.')
+keep(6, 'Watering reminder copy', 'garden-api', 4 * day, 'Three short reminder texts for watering day.')
+PY
+exec "$chat"
