@@ -31,11 +31,11 @@ use crate::{
     model::{
         AmityLink, AppButton, CalendarState, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
         LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project,
-        Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind, WorkspaceKind,
+        Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind, WifiPicker, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        calendar, launcher, offline, overlay, power, sheet, taskbar, toast,
+        calendar, launcher, offline, overlay, power, sheet, taskbar, toast, wifi,
     },
 };
 
@@ -88,6 +88,8 @@ fn home_directory() -> Option<PathBuf> {
 
 /// Every how many seconds the system is asked about its Wi-Fi, sound and battery.
 const STATUS_SECONDS: u8 = 3;
+/// After this many seconds a reading of the networks that has not come back is given up.
+const WIFI_READING_LOST: u8 = 20;
 /// A second press on a desktop item within this time opens it.
 const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -278,6 +280,37 @@ pub enum Message {
     CalendarsRead(u64, Option<crate::calendar::Calendars>),
     /// "Start" or "Stop" of the focus timer.
     FocusToggle,
+    /// The taskbar's Wi-Fi button was pressed: where it stands in the taskbar.
+    ToggleWifi(iced::Rectangle),
+    /// A press beside the Wi-Fi picker.
+    CloseWifi,
+    /// The computer's Wi-Fi was read: the number of the reading, and what it found.
+    WifiRead(u64, Option<amity_net::Wifi>),
+    /// The picker's switch.
+    WifiSwitch,
+    WifiDisconnect,
+    /// A network of the list was pressed, by its name.
+    WifiChoose(String),
+    WifiPassword(String),
+    /// The name of a network that does not say its own.
+    WifiName(String),
+    /// The eye in the password's field.
+    WifiShow,
+    WifiCancel,
+    WifiConnect,
+    /// Enter in the field of a network's name: the keyboard goes on to its password.
+    WifiNext,
+    /// The keyboard goes to the picker's next control (Tab) or the one before (Shift+Tab).
+    WifiFocus(bool),
+    /// Shift+Tab, on the given surface.
+    BackTab(window::Id),
+    /// "Join other network…".
+    WifiJoinOther,
+    /// "Network settings".
+    WifiSettings,
+    /// What was asked of NetworkManager ended: the number of the request, and what went
+    /// wrong, if anything.
+    WifiDone(u64, Option<String>),
     /// The files of search number N were found.
     FilesFound(u64, Vec<FoundFile>),
     Query(String),
@@ -363,6 +396,21 @@ pub struct Shell {
     calendar_surface: Option<window::Id>,
     calendar_month: (i32, u32),
     calendar_glass: Option<(i32, i32, i32, i32)>,
+    /// The Wi-Fi picker while it is open, the place of its panel as the compositor was
+    /// last told, the number of the latest reading of the networks (what an earlier one
+    /// brings is not taken), and the seconds since that reading was asked for.
+    wifi: Option<WifiPicker>,
+    wifi_surface: Option<window::Id>,
+    wifi_glass: Option<(i32, i32, i32, i32)>,
+    wifi_read: u64,
+    wifi_age: u8,
+    /// Whether the latest reading has not come back yet: one reading at a time.
+    wifi_reading: bool,
+    /// The number of the latest request to NetworkManager (what an earlier one says when
+    /// it ends is not taken), and what is under way: that outlasts the picker, which
+    /// shows it again when it is opened before the request ended.
+    wifi_task: u64,
+    wifi_under_way: Option<String>,
     /// The user's calendars as last read, and the number of the latest reading: what an
     /// earlier one brings is not taken.
     calendars: crate::calendar::Calendars,
@@ -499,6 +547,7 @@ fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Op
         iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
             // Enter is handled by the search field when it has focus.
             Key::Named(Named::Enter) if status == event::Status::Captured => None,
+            Key::Named(Named::Tab) if modifiers.shift() => Some(Message::BackTab(id)),
             Key::Named(
                 Named::Escape
                 | Named::ArrowDown
@@ -578,6 +627,7 @@ pub fn session_taskbar(
         offline: amity == AmityLink::Offline,
         // Set by the shell while the calendar is open.
         calendar_open: false,
+        wifi_open: false,
         status: Status::default(),
         // There are no workspaces yet: nothing names one, and its place is not drawn.
         workspace: String::new(),
@@ -636,6 +686,14 @@ impl Shell {
             calendar_surface: None,
             calendar_month: (chrono::Datelike::year(&now), chrono::Datelike::month(&now)),
             calendar_glass: None,
+            wifi: None,
+            wifi_surface: None,
+            wifi_glass: None,
+            wifi_read: 0,
+            wifi_age: 0,
+            wifi_reading: false,
+            wifi_task: 0,
+            wifi_under_way: None,
             calendars: crate::calendar::Calendars::default(),
             calendars_read: 0,
             clocks: crate::calendar::SystemClocks::default(),
@@ -765,7 +823,12 @@ impl Shell {
     /// launcher and of the power dialog: one of the shell's dialogs at a time has the
     /// keyboard.
     fn open_offline(&mut self) -> Task<Message> {
-        let close_launcher = Task::batch([self.close_launcher(), self.close_sheet(), self.close_calendar()]);
+        let close_launcher = Task::batch([
+            self.close_launcher(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+        ]);
         let close_power = self.close_power();
         if self.offline_surface.is_some() {
             self.refresh_offline();
@@ -817,6 +880,7 @@ impl Shell {
             self.close_power(),
             self.close_offline(),
             self.close_calendar(),
+            self.close_wifi(),
         ]);
         self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::stored()));
         let id = window::Id::unique();
@@ -920,6 +984,226 @@ impl Shell {
         });
     }
 
+    /// Tells the compositor where the Wi-Fi picker's panel is, so that it blurs what is
+    /// behind it. Only when the place is another than it was told: the panel grows and
+    /// shrinks with what it lists.
+    fn sync_wifi_glass(&mut self) {
+        let (Some(screen), Some(_), Some(picker)) = (self.screen, self.wifi_surface, &self.wifi) else {
+            return;
+        };
+        let reserved = self.taskbar_reserved();
+        let (height, _) = wifi::layout(picker, wifi::available(screen, reserved));
+        let (left, top) = wifi::place(
+            screen,
+            self.appearance.taskbar_position,
+            reserved,
+            picker.button,
+            height,
+        );
+        let place = (left as i32, top as i32, wifi::WIDTH as i32, height as i32);
+        if self.wifi_glass == Some(place) {
+            return;
+        }
+        self.wifi_glass = Some(place);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-wifi".to_owned(),
+            regions: vec![GlassRegion {
+                x: place.0,
+                y: place.1,
+                width: place.2,
+                height: place.3,
+                radius: wifi::CORNER as u16,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Panel,
+            }],
+        });
+    }
+
+    /// Asks NetworkManager for the computer's Wi-Fi, off the interface's thread; with
+    /// `scan`, it may look for networks first.
+    fn read_wifi(&mut self, scan: bool) -> Task<Message> {
+        self.wifi_read += 1;
+        self.wifi_age = 0;
+        self.wifi_reading = true;
+        let reading = self.wifi_read;
+        on_worker(
+            move || Some(amity_net::read(&amity_net::Nmcli, scan)),
+            move |wifi| Message::WifiRead(reading, wifi),
+        )
+    }
+
+    /// Opens the Wi-Fi picker above its taskbar button, which stands at `button` in the
+    /// taskbar.
+    fn open_wifi(&mut self, button: iced::Rectangle) -> Task<Message> {
+        if self.wifi_surface.is_some() {
+            return Task::none();
+        }
+        // One of the shell's dialogs at a time has the keyboard.
+        let close = Task::batch([
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+        ]);
+        self.wifi = Some(WifiPicker {
+            cloud: self.amity == AmityLink::Cloud,
+            button: TASKBAR_SIDE_MARGIN as f32 + button.x,
+            // A request made before the picker was closed may still be under way.
+            busy: self.wifi_under_way.clone(),
+            ..WifiPicker::default()
+        });
+        let id = window::Id::unique();
+        self.wifi_surface = Some(id);
+        self.wifi_glass = None;
+        self.sync_wifi_glass();
+        self.bar.wifi_open = true;
+        let read = self.read_wifi(true);
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-wifi".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, read, open])
+    }
+
+    fn close_wifi(&mut self) -> Task<Message> {
+        // What was typed for a password does not stay behind.
+        self.wifi = None;
+        self.wifi_glass = None;
+        self.bar.wifi_open = false;
+        match self.wifi_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// Asks NetworkManager for something that takes a while, off the interface's
+    /// thread; the picker says `saying` meanwhile. One request at a time: none is made
+    /// while an earlier one is under way, whether or not the picker was closed since.
+    fn ask_network_manager(
+        &mut self,
+        saying: String,
+        joining: Option<String>,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> Task<Message> {
+        if self.wifi_under_way.is_some() {
+            return Task::none();
+        }
+        let Some(picker) = &mut self.wifi else {
+            return Task::none();
+        };
+        picker.busy = Some(saying.clone());
+        picker.problem = None;
+        picker.joining = joining;
+        self.wifi_under_way = Some(saying);
+        self.wifi_task += 1;
+        let task = self.wifi_task;
+        self.sync_wifi_glass();
+        // A worker that died has not done what it was asked: that is said, not taken for
+        // success.
+        on_worker(
+            move || Some(work().err()),
+            move |done: Option<Option<String>>| {
+                Message::WifiDone(
+                    task,
+                    done.unwrap_or_else(|| Some("The request ended unexpectedly.".to_owned())),
+                )
+            },
+        )
+    }
+
+    /// Connects to the network that is opened for its password or named by the user,
+    /// with what was typed.
+    fn connect_wifi(&mut self) -> Task<Message> {
+        let Some(picker) = &self.wifi else {
+            return Task::none();
+        };
+        let Some((device, wifi)) = picker
+            .wifi
+            .as_ref()
+            .and_then(|wifi| Some((wifi.device.clone()?, wifi)))
+        else {
+            return Task::none();
+        };
+        if picker.busy.is_some() {
+            return Task::none();
+        }
+        let typed = Some(picker.password.clone()).filter(|password| !password.is_empty());
+        // What is missing is said before NetworkManager is asked.
+        let missing = match (&picker.naming, &picker.chosen) {
+            (Some(name), _) if name.trim().is_empty() => Some("Type the network's name."),
+            (None, Some(_)) if typed.is_none() => Some("Type the network's password."),
+            _ => None,
+        };
+        if let Some(missing) = missing {
+            if let Some(picker) = &mut self.wifi {
+                picker.problem = Some(missing.to_owned());
+            }
+            self.sync_wifi_glass();
+            return Task::none();
+        }
+        let network = match (&picker.naming, &picker.chosen) {
+            (Some(name), _) if !name.trim().is_empty() => amity_net::Network {
+                ssid: name.trim().to_owned(),
+                // A named network with a password is taken to be secured the usual way.
+                security: if typed.is_some() {
+                    "WPA2".to_owned()
+                } else {
+                    String::new()
+                },
+                hidden: true,
+                ..amity_net::Network::default()
+            },
+            (None, Some(chosen)) => match wifi.others.iter().find(|network| &network.ssid == chosen) {
+                Some(network) => network.clone(),
+                None => return Task::none(),
+            },
+            _ => return Task::none(),
+        };
+        self.join_wifi(device, network, typed)
+    }
+
+    /// Connects the Wi-Fi device to a network, with a password if one was typed.
+    fn join_wifi(
+        &mut self,
+        device: String,
+        network: amity_net::Network,
+        password: Option<String>,
+    ) -> Task<Message> {
+        let kept = self
+            .wifi
+            .as_ref()
+            .and_then(|picker| picker.wifi.as_ref())
+            .map(|wifi| wifi.kept.clone())
+            .unwrap_or_default();
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|folder| folder.is_absolute());
+        let saying = format!("Connecting to {}…", ellipsize(&network.ssid, 24));
+        let joining = Some(network.ssid.clone());
+        self.ask_network_manager(saying, joining, move || {
+            let runtime = runtime.ok_or("The session has no place to hand the password over.")?;
+            amity_net::connect(
+                &amity_net::Nmcli,
+                &device,
+                &network,
+                password.as_deref(),
+                &kept,
+                &runtime,
+            )
+        })
+    }
+
     /// Opens the calendar above the clock, on this month, and reads the user's
     /// calendars off the interface's thread: what was read last is shown until then.
     fn open_calendar(&mut self) -> Task<Message> {
@@ -932,6 +1216,7 @@ impl Shell {
             self.close_power(),
             self.close_offline(),
             self.close_sheet(),
+            self.close_wifi(),
         ]);
         let read = {
             self.now = Local::now();
@@ -1307,6 +1592,12 @@ impl Shell {
                 Some(state) => responsive(move |size| calendar::view(state, size, position, reserved)).into(),
                 None => space().into(),
             }
+        } else if Some(id) == self.wifi_surface {
+            let (position, reserved) = (self.appearance.taskbar_position, self.taskbar_reserved());
+            match &self.wifi {
+                Some(state) => responsive(move |size| wifi::view(state, size, position, reserved)).into(),
+                None => space().into(),
+            }
         } else if Some(id) == self.switcher_surface {
             overlay::switcher(self)
         } else if Some(id) == self.toast_surface {
@@ -1413,6 +1704,17 @@ impl Shell {
             .collect()
     }
 
+    /// The Wi-Fi picker, while it is on the screen.
+    pub fn wifi_picker(&self) -> Option<&WifiPicker> {
+        self.wifi.as_ref().filter(|_| self.wifi_surface.is_some())
+    }
+
+    /// Where the picker's panel is on the screen, as the compositor was told: its left,
+    /// top, width and height.
+    pub fn wifi_panel(&self) -> Option<(i32, i32, i32, i32)> {
+        self.wifi_glass.filter(|_| self.wifi_surface.is_some())
+    }
+
     /// The titles of the notifications that are shown, the newest first.
     pub fn toast_titles(&self) -> Vec<&str> {
         self.toasts.iter().map(|toast| toast.title.as_str()).collect()
@@ -1491,6 +1793,7 @@ impl Shell {
             self.amity,
         );
         self.bar.calendar_open = self.calendar_surface.is_some();
+        self.bar.wifi_open = self.wifi_surface.is_some();
         // The status symbols say what the system said last; where it said nothing (no
         // Wi-Fi device, no sound server, no battery) there is no symbol, and without any
         // the taskbar has no place for them.
@@ -1714,7 +2017,12 @@ impl Shell {
             return Task::none();
         }
         // One of the shell's dialogs at a time has the keyboard.
-        let close_offline = Task::batch([self.close_offline(), self.close_sheet(), self.close_calendar()]);
+        let close_offline = Task::batch([
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+        ]);
         // Rescan on every open, so newly installed applications appear.
         self.catalogue = amity_apps::installed_applications();
         self.launch_error = None;
@@ -1933,6 +2241,7 @@ impl Shell {
             self.close_offline(),
             self.close_sheet(),
             self.close_calendar(),
+            self.close_wifi(),
         ]);
         if self.power.is_none() {
             let user = std::env::var("USER").unwrap_or_default();
@@ -2097,6 +2406,7 @@ impl Shell {
         self.power_surface
             .or(self.sheet_surface)
             .or(self.calendar_surface)
+            .or(self.wifi_surface)
             .or(self.offline_surface)
             .or(self.launcher)
     }
@@ -2108,6 +2418,7 @@ impl Shell {
         // never has the keyboard.
         let message = match message {
             Message::Key(id, key) => Message::Key(self.keyboard_surface().unwrap_or(id), key),
+            Message::BackTab(id) => Message::BackTab(self.keyboard_surface().unwrap_or(id)),
             other => other,
         };
         match message {
@@ -2179,7 +2490,26 @@ impl Shell {
                 } else {
                     Task::none()
                 };
-                let focus = Task::batch([focus, status]);
+                // While the Wi-Fi picker is open and nothing is under way, the networks
+                // are read again every few seconds.
+                let networks = match &self.wifi {
+                    Some(picker) if picker.busy.is_none() => {
+                        self.wifi_age = self.wifi_age.saturating_add(1);
+                        // One reading at a time, unless one has not come back for long.
+                        let due = if self.wifi_reading {
+                            self.wifi_age >= WIFI_READING_LOST
+                        } else {
+                            self.wifi_age >= STATUS_SECONDS
+                        };
+                        if due {
+                            self.read_wifi(false)
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    _ => Task::none(),
+                };
+                let focus = Task::batch([focus, status, networks]);
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
@@ -2242,6 +2572,12 @@ impl Shell {
                     self.calendar = None;
                     self.calendar_glass = None;
                     self.bar.calendar_open = false;
+                }
+                if Some(id) == self.wifi_surface {
+                    self.wifi_surface = None;
+                    self.wifi = None;
+                    self.wifi_glass = None;
+                    self.bar.wifi_open = false;
                 }
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
@@ -2496,8 +2832,278 @@ impl Shell {
                     self.screen = Some(size);
                     self.sync_offline_glass();
                     self.sync_calendar_glass();
+                    self.sync_wifi_glass();
                 }
                 Task::none()
+            }
+            Message::ToggleWifi(button) => {
+                if self.wifi_surface.is_some() {
+                    self.close_wifi()
+                } else {
+                    self.open_wifi(button)
+                }
+            }
+            Message::CloseWifi => self.close_wifi(),
+            Message::WifiRead(reading, wifi) => {
+                if reading != self.wifi_read {
+                    return Task::none();
+                }
+                self.wifi_reading = false;
+                let (Some(picker), Some(mut wifi)) = (&mut self.wifi, wifi) else {
+                    return Task::none();
+                };
+                let known = picker.wifi.as_ref().filter(|known| known.problem.is_none());
+                if wifi.problem.is_some() {
+                    // A reading that failed once or twice after a good one is not shown:
+                    // the third in a row is.
+                    picker.failures = picker.failures.saturating_add(1);
+                    if known.is_some() && picker.failures < 3 {
+                        return Task::none();
+                    }
+                } else {
+                    picker.failures = 0;
+                    // A network that is opened for its password and is missing from
+                    // this reading stays, with what was typed, until it has been missing
+                    // from three readings in a row.
+                    if let Some(chosen) = picker.chosen.clone() {
+                        if wifi.others.iter().any(|network| network.ssid == chosen) {
+                            picker.missing = 0;
+                        } else {
+                            picker.missing += 1;
+                            let before = known
+                                .and_then(|known| known.others.iter().find(|network| network.ssid == chosen))
+                                .cloned();
+                            match before {
+                                Some(network) if picker.missing < 3 => wifi.others.push(network),
+                                _ => {
+                                    picker.chosen = None;
+                                    picker.password.clear();
+                                    picker.missing = 0;
+                                }
+                            }
+                        }
+                    }
+                }
+                picker.wifi = Some(wifi);
+                self.sync_wifi_glass();
+                Task::none()
+            }
+            Message::WifiSwitch => {
+                let on = self
+                    .wifi
+                    .as_ref()
+                    .and_then(|picker| picker.wifi.as_ref())
+                    .filter(|wifi| wifi.device.is_some())
+                    .map(|wifi| !wifi.enabled);
+                match on {
+                    Some(on) => self.ask_network_manager(
+                        format!("Turning Wi-Fi {}…", if on { "on" } else { "off" }),
+                        None,
+                        move || amity_net::switch(&amity_net::Nmcli, on),
+                    ),
+                    None => Task::none(),
+                }
+            }
+            Message::WifiDisconnect => {
+                let device = self
+                    .wifi
+                    .as_ref()
+                    .and_then(|picker| picker.wifi.as_ref())
+                    .filter(|wifi| wifi.connected.is_some())
+                    .and_then(|wifi| wifi.device.clone());
+                match device {
+                    Some(device) => {
+                        self.ask_network_manager("Disconnecting…".to_owned(), None, move || {
+                            amity_net::disconnect(&amity_net::Nmcli, &device)
+                        })
+                    }
+                    None => Task::none(),
+                }
+            }
+            Message::WifiChoose(name) => {
+                let found = self.wifi.as_ref().and_then(|picker| {
+                    let wifi = picker.wifi.as_ref()?;
+                    let network = wifi.others.iter().find(|network| network.ssid == name)?;
+                    Some((
+                        wifi.device.clone()?,
+                        network.clone(),
+                        wifi.kept.contains(&network.ssid),
+                    ))
+                });
+                let Some((device, network, kept)) = found else {
+                    return Task::none();
+                };
+                if self.wifi.as_ref().is_some_and(|picker| picker.busy.is_some()) {
+                    return Task::none();
+                }
+                // A network that needs nothing typed is connected to at once.
+                if kept || !network.secured() {
+                    if let Some(picker) = &mut self.wifi {
+                        picker.chosen = None;
+                        picker.naming = None;
+                        picker.password.clear();
+                    }
+                    return self.join_wifi(device, network, None);
+                }
+                if let Some(picker) = &mut self.wifi {
+                    picker.problem = None;
+                    picker.naming = None;
+                    picker.shown = false;
+                    picker.password.clear();
+                    picker.chosen = Some(name);
+                }
+                self.sync_wifi_glass();
+                iced::widget::operation::focus(wifi::PASSWORD_ID)
+            }
+            Message::WifiPassword(password) => {
+                if let Some(picker) = &mut self.wifi {
+                    picker.password = password.chars().take(128).collect();
+                    picker.problem = None;
+                    self.sync_wifi_glass();
+                }
+                Task::none()
+            }
+            Message::WifiName(name) => {
+                if let Some(picker) = &mut self.wifi {
+                    if picker.naming.is_some() {
+                        // A network's name has 32 bytes at most.
+                        let mut name: String = name.chars().take(32).collect();
+                        while name.len() > 32 {
+                            name.pop();
+                        }
+                        picker.naming = Some(name);
+                        picker.problem = None;
+                        self.sync_wifi_glass();
+                    }
+                }
+                Task::none()
+            }
+            Message::WifiShow => {
+                if let Some(picker) = &mut self.wifi {
+                    picker.shown = !picker.shown;
+                }
+                Task::none()
+            }
+            Message::WifiCancel => {
+                if let Some(picker) = &mut self.wifi {
+                    picker.chosen = None;
+                    picker.naming = None;
+                    picker.shown = false;
+                    picker.password.clear();
+                    picker.problem = None;
+                    self.sync_wifi_glass();
+                }
+                Task::none()
+            }
+            Message::WifiConnect => self.connect_wifi(),
+            Message::WifiNext => match &self.wifi {
+                Some(picker) if picker.naming.is_some() => iced::widget::operation::focus(wifi::PASSWORD_ID),
+                _ => Task::none(),
+            },
+            Message::WifiFocus(forward) => {
+                let Some(picker) = &self.wifi else {
+                    return Task::none();
+                };
+                // Which of the picker's controls are on its surface, and which has the
+                // keyboard, its surface says.
+                iced::advanced::widget::operate(wifi::Focusables::new(wifi::controls(picker))).then(
+                    move |found| {
+                        let Some(at) = wifi::next_focus(&found, forward) else {
+                            return Task::none();
+                        };
+                        // A row the list has scrolled away is scrolled to.
+                        let scroll = match wifi::scroll_into_view(&found, at) {
+                            Some(y) => iced::widget::operation::scroll_to(
+                                wifi::LIST_ID,
+                                iced::widget::operation::AbsoluteOffset { x: None, y: Some(y) },
+                            ),
+                            None => Task::none(),
+                        };
+                        Task::batch([iced::widget::operation::focus(found.ids[at].clone()), scroll])
+                    },
+                )
+            }
+            Message::BackTab(id) => {
+                if Some(id) == self.wifi_surface {
+                    self.update(Message::WifiFocus(false))
+                } else {
+                    // Elsewhere Shift+Tab is what Tab is.
+                    self.update(Message::Key(id, Key::Named(Named::Tab)))
+                }
+            }
+            Message::WifiJoinOther => {
+                let Some(picker) = &mut self.wifi else {
+                    return Task::none();
+                };
+                if picker.busy.is_some() {
+                    return Task::none();
+                }
+                picker.chosen = None;
+                picker.shown = false;
+                picker.password.clear();
+                picker.problem = None;
+                picker.naming = Some(String::new());
+                self.sync_wifi_glass();
+                iced::widget::operation::focus(wifi::NAME_ID)
+            }
+            Message::WifiSettings => match self.open_settings(Some("network")) {
+                Ok(()) => self.close_wifi(),
+                Err(problem) => {
+                    if let Some(picker) = &mut self.wifi {
+                        picker.problem = Some(problem);
+                        self.sync_wifi_glass();
+                    }
+                    Task::none()
+                }
+            },
+            Message::WifiDone(task, problem) => {
+                // What an earlier request says is not taken (there is none while one is
+                // under way, but a reopened picker must not take another's).
+                if task != self.wifi_task {
+                    return Task::none();
+                }
+                self.wifi_under_way = None;
+                // What the taskbar's symbol says may have changed too.
+                let status = on_worker(crate::status::read_status, Message::StatusRead);
+                let Some(picker) = &mut self.wifi else {
+                    return status;
+                };
+                picker.busy = None;
+                let joined = picker.joining.take();
+                let mut focus = Task::none();
+                let mut problem = problem;
+                match &problem.clone() {
+                    None => {
+                        picker.chosen = None;
+                        picker.naming = None;
+                        picker.shown = false;
+                        picker.password.clear();
+                    }
+                    // A kept network NetworkManager has no password for (or no longer
+                    // the right one): it is opened for its password.
+                    Some(said) if picker.chosen.is_none() && picker.naming.is_none() => {
+                        let asks = said == "The password was not accepted."
+                            || said == "The network asks for a password.";
+                        let listed = picker.wifi.as_ref().and_then(|wifi| {
+                            wifi.others
+                                .iter()
+                                .find(|network| Some(&network.ssid) == joined.as_ref() && network.secured())
+                        });
+                        if let (true, Some(network)) = (asks, listed) {
+                            picker.chosen = Some(network.ssid.clone());
+                            picker.password.clear();
+                            picker.shown = false;
+                            problem = Some(
+                                "Type the network's password: NetworkManager does not have it.".to_owned(),
+                            );
+                            focus = iced::widget::operation::focus(wifi::PASSWORD_ID);
+                        }
+                    }
+                    Some(_) => {}
+                }
+                picker.problem = problem;
+                self.sync_wifi_glass();
+                Task::batch([self.read_wifi(false), status, focus])
             }
             Message::ToggleCalendar => {
                 if self.calendar_surface.is_some() {
@@ -2576,6 +3182,22 @@ impl Shell {
             }
             Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseSheet),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.wifi_surface => match key {
+                // Escape first takes back what was opened for typing, then closes.
+                Key::Named(Named::Escape) => {
+                    let typing = self
+                        .wifi
+                        .as_ref()
+                        .is_some_and(|picker| picker.chosen.is_some() || picker.naming.is_some());
+                    if typing {
+                        self.update(Message::WifiCancel)
+                    } else {
+                        self.close_wifi()
+                    }
+                }
+                Key::Named(Named::Tab) => self.update(Message::WifiFocus(true)),
                 _ => Task::none(),
             },
             Message::Key(id, key) if Some(id) == self.calendar_surface => match key {

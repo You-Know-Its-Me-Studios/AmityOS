@@ -9,3 +9,4 @@ pub mod power;
 pub mod sheet;
 pub mod taskbar;
 pub mod toast;
+pub mod wifi;

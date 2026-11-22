@@ -126,7 +126,37 @@ pub fn state(shell: &Shell) -> Value {
             "amity": shell.taskbar().agent.detail,
             "offline": shell.taskbar().offline,
             "calendar_open": shell.taskbar().calendar_open,
+            "wifi_open": shell.taskbar().wifi_open,
+            "status": {
+                "wifi": shell.taskbar().status.wifi,
+                "volume": shell.taskbar().status.volume,
+                "battery": shell.taskbar().status.battery.map(|(charge, charging)| json!([charge, charging])),
+            },
         },
+        "wifi": shell.wifi_picker().map(|picker| {
+            let wifi = picker.wifi.as_ref();
+            json!({
+                "read": wifi.is_some(),
+                "panel": shell.wifi_panel().map(|(left, top, width, height)| json!([left, top, width, height])),
+                "button": picker.button,
+                "device": wifi.and_then(|wifi| wifi.device.clone()),
+                "enabled": wifi.is_some_and(|wifi| wifi.enabled),
+                "connected": wifi.and_then(|wifi| wifi.connected.as_ref()).map(|network| network.ssid.clone()),
+                "address": wifi.and_then(|wifi| wifi.address.clone()),
+                "others": wifi
+                    .map(|wifi| wifi.others.iter().map(|network| network.ssid.clone()).collect::<Vec<_>>())
+                    .unwrap_or_default(),
+                "kept": wifi.map(|wifi| wifi.kept.clone()).unwrap_or_default(),
+                "says": wifi.and_then(|wifi| wifi.problem.clone()),
+                "chosen": picker.chosen,
+                "naming": picker.naming,
+                // What was typed is not written anywhere: only how much of it there is.
+                "password_length": picker.password.chars().count(),
+                "shown": picker.shown,
+                "busy": picker.busy,
+                "problem": picker.problem,
+            })
+        }),
         "desktop": shell.desktop_items().iter().map(|(name, selected)| json!({
             "name": name,
             "selected": selected,

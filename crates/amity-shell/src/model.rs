@@ -125,6 +125,8 @@ pub struct Taskbar {
     pub offline: bool,
     /// The calendar above the clock is open: the clock is drawn as pressed.
     pub calendar_open: bool,
+    /// The Wi-Fi picker is open: the Wi-Fi symbol's button is drawn as pressed.
+    pub wifi_open: bool,
 }
 
 /// The shortcut sheet (design screenshot 27) while it is open.
@@ -235,6 +237,42 @@ impl CalendarState {
         self.focus = crate::calendar::countdown(left.unwrap_or(Self::FOCUS));
         self.focusing = left.is_some();
     }
+}
+
+/// The Wi-Fi picker above its taskbar button (design screenshot 24), while it is open.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WifiPicker {
+    /// The computer's Wi-Fi as NetworkManager last had it; `None` until it was read.
+    pub wifi: Option<amity_net::Wifi>,
+    /// The network that is opened for its password, by its name.
+    pub chosen: Option<String>,
+    pub password: String,
+    /// The password is shown as it is typed.
+    pub shown: bool,
+    /// A network that does not say its name is being named ("Join other network…"):
+    /// the name typed so far. Its password is `password`.
+    pub naming: Option<String>,
+    /// What is under way, in the picker's words: "Connecting to Office Guest…".
+    pub busy: Option<String>,
+    /// Why the last thing that was asked for did not happen.
+    pub problem: Option<String>,
+    /// Whether Amity Cloud itself answers (never yet: its stand-in does), which the
+    /// line of the connected network then says.
+    pub cloud: bool,
+    /// The left edge of the taskbar button the picker opens above, in the screen.
+    pub button: f32,
+    /// Readings in a row in which the opened network was not listed: it is closed after
+    /// three, so that one scan that missed it does not throw away what was typed.
+    pub missing: u8,
+    /// Readings in a row that failed: the last good one is shown until the third.
+    pub failures: u8,
+    /// The network a request under way joins.
+    pub joining: Option<String>,
+}
+
+impl WifiPicker {
+    /// How many networks the list shows without scrolling.
+    pub const ROWS: usize = 6;
 }
 
 /// The dialog that says Amity cannot be reached (design screenshot 15), while it is

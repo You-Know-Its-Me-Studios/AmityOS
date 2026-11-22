@@ -6,7 +6,7 @@
 use amity_ui::{
     controls::{dot, key_cap, ringed_dot},
     dashed::dashed_outline,
-    icon::{art, emblem, icon, icon_stroked, Icon},
+    icon::{art, emblem, icon, icon_stroked, wifi_signal, Icon},
     pressable::{pressable, Appearance},
     surfaces::{divider, panel},
     text::{font, label},
@@ -274,6 +274,9 @@ fn agent_line<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
     .into()
 }
 
+/// The corners of the Wi-Fi symbol's button (screenshot 24).
+const WIFI_BUTTON_CORNER: f32 = 10.0;
+
 /// Stroke of the status icons on the 24 unit grid.
 const STATUS_STROKE: f32 = 2.4;
 
@@ -281,8 +284,34 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
     let mut icons = row![].align_y(Alignment::Center);
     let mut gap = 0.0;
     if let Some(connected) = bar.status.wifi {
-        let symbol = if connected { Icon::WifiOn } else { Icon::WifiOff };
-        icons = icons.push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
+        // Connected, the symbol of screenshot 01: three arcs and the dot, 17 across in the
+        // place of 18; otherwise the symbol with a line through it.
+        let symbol: Element<'a, Message> = if connected {
+            wifi_signal(3, true, 17.0, status_color()).into()
+        } else {
+            icon_stroked(Icon::WifiOff, 18.0, status_color(), STATUS_STROKE).into()
+        };
+        // The symbol is a button of 40 by 40 around it, which opens the Wi-Fi picker above
+        // it (screenshot 24) and is filled while the picker is open, as the clock is for
+        // the calendar. A press says where the button stands: the picker stands by it.
+        let open = bar.wifi_open;
+        icons = icons.push(
+            pressable(symbol)
+                .width(18)
+                .height(18)
+                .center()
+                .outset(Padding::new(11.0))
+                .on_press_at(Message::ToggleWifi)
+                .style(move |status| {
+                    if open {
+                        Appearance::filled(theme::tinted(theme::accent().color(), 29), WIFI_BUTTON_CORNER)
+                    } else if status.hovered || status.pressed {
+                        Appearance::filled(theme::tinted(amity_ui::tokens::text::TEXT, 6), WIFI_BUTTON_CORNER)
+                    } else {
+                        Appearance::clear(WIFI_BUTTON_CORNER)
+                    }
+                }),
+        );
         gap = 24.0;
     }
     if let Some(volume) = bar.status.volume {

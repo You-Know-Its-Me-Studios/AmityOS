@@ -12,6 +12,7 @@ amity-apps = { path = "../amity-apps" }
 amity-config = { path = "../amity-config" }
 amity-fs = { path = "../amity-fs" }
 amity-ipc = { path = "../amity-ipc" }
+amity-net = { path = "../amity-net" }
 amityd = { path = "../amityd" }
 amity-ui = { path = "../amity-ui", features = ["iced"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
