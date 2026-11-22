@@ -480,6 +480,9 @@ pub struct Shell {
     spaces: Option<(amity_spaces::Places, amity_spaces::Catalog)>,
     spaces_stamp: Option<std::time::SystemTime>,
     opened_spaces: std::collections::HashSet<u64>,
+    /// Whether the windows of the last session were asked back (once, at the first list
+    /// of windows).
+    restored: bool,
     /// Settings > Updates: the seconds since the shell last looked whether an update is
     /// due, and whether one is being looked for or installed.
     update_age: u32,
@@ -986,6 +989,7 @@ impl Shell {
             spaces: None,
             spaces_stamp: None,
             opened_spaces: std::collections::HashSet::new(),
+            restored: false,
             update_age: 0,
             updating: false,
             crash: None,
@@ -2028,6 +2032,61 @@ impl Shell {
     }
 
     /// Reads what the control centre shows of the computer, off the interface's thread.
+    /// Session restore (docs/specs/session-restore.md): once per sign-in, the applications
+    /// of the windows the compositor recorded are started again, each in its workspace, and
+    /// their windows go back where they were. An application that already runs in its
+    /// workspace is not started again; a workspace that does not restore its session
+    /// (Settings > Desktops & workspaces) keeps no records.
+    fn restore_session(&mut self) {
+        // The shell may start again within a session: the mark lives as long as the
+        // session's runtime folder.
+        let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
+            return;
+        };
+        let mark = runtime.join("amityos").join("session-restored");
+        if mark.exists() {
+            return;
+        }
+        let _ = std::fs::create_dir_all(runtime.join("amityos"));
+        if let Err(error) = std::fs::write(&mark, b"") {
+            eprintln!("amity-shell: the session cannot be marked as restored: {error}");
+            return;
+        }
+        self.read_spaces();
+        let Some((places, catalog)) = &self.spaces else {
+            return;
+        };
+        let loaded = amity_spaces::session::load(places, catalog);
+        for (space, why) in &loaded.invalid {
+            eprintln!("amity-shell: the windows of workspace {space} cannot come back: {why}");
+        }
+        let windows = &self.windows;
+        let plan = amity_spaces::session::plan_restore(&loaded.records, catalog, |space, app| {
+            windows
+                .iter()
+                .any(|window| window.space == space && window.app_id == app)
+        });
+        for record in plan.launches {
+            let Some(entry) = crate::logic::entry_for(&record.app, &self.catalogue).cloned() else {
+                eprintln!(
+                    "amity-shell: {} is not installed: its window does not come back",
+                    record.app
+                );
+                continue;
+            };
+            let targets: Vec<String> = if record.argument.is_empty() {
+                Vec::new()
+            } else {
+                vec![record.argument.clone()]
+            };
+            // Its workspace's applications are not started again when it is shown.
+            self.opened_spaces.insert(record.space);
+            if let Err(error) = self.start_app_in(&entry, &targets, record.space) {
+                eprintln!("amity-shell: {} did not start again: {error}", entry.name);
+            }
+        }
+    }
+
     /// The visible workspace: Personal until the catalogue says another.
     fn visible_space(&self) -> u64 {
         self.spaces
@@ -2140,11 +2199,10 @@ impl Shell {
         Task::none()
     }
 
-    /// Where an application started now runs: the visible workspace's slice, folders and
-    /// confinement; `None` in Personal (the session's own).
-    fn launch_place(&self) -> Option<amity_apps::Place> {
+    /// Where an application started in workspace `id` runs: the workspace's slice, folders
+    /// and confinement; `None` in Personal (the session's own).
+    fn launch_place_in(&self, id: u64) -> Option<amity_apps::Place> {
         let (places, catalog) = self.spaces.as_ref()?;
-        let id = catalog.visible;
         if id == amity_spaces::places::PERSONAL {
             return None;
         }
@@ -2212,7 +2270,17 @@ impl Shell {
         entry: &DesktopEntry,
         targets: &[String],
     ) -> Result<amity_apps::launch::CommandLine, amity_apps::LaunchError> {
-        let place = self.launch_place();
+        self.start_app_in(entry, targets, self.visible_space())
+    }
+
+    /// Starts an application in workspace `space`.
+    fn start_app_in(
+        &mut self,
+        entry: &DesktopEntry,
+        targets: &[String],
+        space: u64,
+    ) -> Result<amity_apps::launch::CommandLine, amity_apps::LaunchError> {
+        let place = self.launch_place_in(space);
         let line = self.app_launcher.launch_in(entry, targets, place.as_ref())?;
         if let Some(unit) = &line.unit {
             const KEPT: usize = 500;
@@ -3931,6 +3999,10 @@ impl Shell {
                 CompositorMessage::Windows { windows, focused } => {
                     self.windows = windows;
                     self.focused = focused;
+                    if !self.restored {
+                        self.restored = true;
+                        self.restore_session();
+                    }
                     self.refresh_taskbar();
                     self.sync_taskbar_glass();
                     self.place_taskbar(false)
