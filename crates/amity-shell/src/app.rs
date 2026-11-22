@@ -351,6 +351,15 @@ pub enum Message {
     /// permission turned on or off, Cancel, Install, and how installing went. A permission
     /// prompt answered: allow once, always allow, deny.
     InstallRead(String, Option<Result<crate::install::Offer, String>>),
+    /// The lock screen (screenshot 05): the password typed, sent, the security key asked
+    /// for, what the check said (and whether it was the key), Wi-Fi and power.
+    LockPassword(String),
+    LockSubmit,
+    LockKey,
+    LockFocus,
+    LockChecked(Option<Result<(), String>>, bool),
+    LockWifi,
+    LockPower,
     InstallToggle(usize),
     InstallCancel,
     InstallConfirm,
@@ -555,6 +564,9 @@ pub struct Shell {
     /// pointer, the region it keeps between uses, what is being captured, the card of the
     /// last capture (alone on its own surface when the tool is closed), the pill shown
     /// while the timer runs or a recording is made, and the recording.
+    /// The lock screen and its surface while the session is locked.
+    lock_surface: Option<window::Id>,
+    lock: Option<crate::surface::lock::Lock>,
     /// The install dialog and its surface; the permission prompts waiting, the first one
     /// shown on its own surface.
     install_surface: Option<window::Id>,
@@ -1153,6 +1165,8 @@ impl Shell {
             identify_left: 0,
             menu: None,
             menu_surface: None,
+            lock_surface: None,
+            lock: None,
             install_surface: None,
             install_dialog: None,
             prompt_surface: None,
@@ -2259,6 +2273,135 @@ impl Shell {
             if let Err(error) = self.start_app_in(&entry, &targets, record.space) {
                 eprintln!("amity-shell: {} did not start again: {error}", entry.name);
             }
+        }
+    }
+
+    /// The session was locked: the lock screen opens over everything, and what was open
+    /// closes.
+    fn open_lock(&mut self) -> Task<Message> {
+        let close = Task::batch([
+            self.close_menu(),
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+            self.close_control(),
+            self.close_snap(),
+            self.close_overview(),
+            self.close_capture_quietly(),
+            self.close_install(),
+        ]);
+        if self.lock.is_none() {
+            let user = std::env::var("USER").unwrap_or_default();
+            let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+            let name = real_name(&passwd, &user);
+            let name = if name.is_empty() { user.clone() } else { name };
+            let avatar = PathBuf::from("/var/lib/AccountsService/icons").join(&user);
+            self.lock = Some(crate::surface::lock::Lock {
+                time: self.now.format("%H:%M").to_string(),
+                date: self.now.format("%A, %-d %B").to_string(),
+                initial: name
+                    .chars()
+                    .next()
+                    .map(|c| c.to_uppercase().to_string())
+                    .unwrap_or_default(),
+                user: name,
+                avatar: (!user.is_empty() && avatar.is_file()).then_some(avatar),
+                away: Vec::new(),
+                password: String::new(),
+                checking: false,
+                said: None,
+            });
+        }
+        Task::batch([close, self.show_lock_surface()])
+    }
+
+    fn show_lock_surface(&mut self) -> Task<Message> {
+        if self.lock_surface.is_some() {
+            return Task::none();
+        }
+        let id = window::Id::unique();
+        self.lock_surface = Some(id);
+        Task::batch([Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-lock".to_owned()),
+            },
+            id,
+        })])
+    }
+
+    /// Checks the password (or the security key) with PAM through `amity-auth`, a separate
+    /// program.
+    fn check_lock(&mut self, key: bool) -> Task<Message> {
+        let Some(lock) = &mut self.lock else {
+            return Task::none();
+        };
+        if lock.checking || (!key && lock.password.is_empty()) {
+            return Task::none();
+        }
+        lock.checking = true;
+        lock.said = key.then(|| ("Touch your security key".to_owned(), false));
+        let password = if key {
+            String::new()
+        } else {
+            std::mem::take(&mut lock.password)
+        };
+        let service = if key { "amity-lock-key" } else { "amity-lock" };
+        on_worker(
+            move || {
+                use std::io::Write;
+                let result = (|| -> Result<(), String> {
+                    let mut child = std::process::Command::new("amity-auth")
+                        .arg(service)
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .map_err(|error| format!("the password cannot be checked: {error}"))?;
+                    if let Some(mut stdin) = child.stdin.take() {
+                        let _ = stdin.write_all(password.as_bytes());
+                    }
+                    let mut password = password.into_bytes();
+                    password.iter_mut().for_each(|byte| *byte = 0);
+                    let output = child.wait_with_output().map_err(|error| error.to_string())?;
+                    if output.status.success() {
+                        return Ok(());
+                    }
+                    let said = String::from_utf8_lossy(&output.stdout);
+                    let why = said
+                        .lines()
+                        .filter_map(|line| line.strip_prefix("error: "))
+                        .last()
+                        .unwrap_or("it was refused")
+                        .to_owned();
+                    Err(why)
+                })();
+                Some(result)
+            },
+            move |result| Message::LockChecked(result, key),
+        )
+    }
+
+    /// The lock screen's state for tests (debug state).
+    pub fn lock_state(&self) -> serde_json::Value {
+        match &self.lock {
+            Some(lock) => serde_json::json!({
+                "time": lock.time, "date": lock.date, "user": lock.user, "initial": lock.initial,
+                "away": lock.away.iter().map(|away| (away.title.clone(), away.body.clone())).collect::<Vec<_>>(),
+                "typed": lock.password.chars().count(), "checking": lock.checking,
+                "said": lock.said.as_ref().map(|(words, failed)| (words.clone(), *failed)),
+            }),
+            None => serde_json::Value::Null,
         }
     }
 
@@ -4006,6 +4149,14 @@ impl Shell {
                 }
                 None => space().into(),
             }
+        } else if Some(id) == self.lock_surface {
+            match &self.lock {
+                Some(lock) => {
+                    let backdrop = &self.backdrop;
+                    responsive(move |size| crate::surface::lock::view(lock, backdrop, size)).into()
+                }
+                None => space().into(),
+            }
         } else if Some(id) == self.install_surface {
             match &self.install_dialog {
                 Some(dialog) => {
@@ -4487,6 +4638,15 @@ impl Shell {
 
     /// Opens, resizes or closes the notification surface to fit the toasts.
     fn sync_toast_surface(&mut self) -> Task<Message> {
+        // While the session is locked notifications are not drawn (the lock screen lists
+        // them), and no surface is made for them: the toolkit would give the newest
+        // surface what is typed into the password field.
+        if self.lock.is_some() {
+            return match self.toast_surface.take() {
+                Some(id) => Task::done(Message::RemoveWindow(id)),
+                None => Task::none(),
+            };
+        }
         let height = toast::stack_height(&self.toasts).ceil() as u32;
         // Each card is a glass rectangle of the surface.
         let mut top = 0.0;
@@ -5002,7 +5162,11 @@ impl Shell {
     /// The surface that has the keyboard: the one dialog that is open. No other surface
     /// of the shell takes the keyboard.
     fn keyboard_surface(&self) -> Option<window::Id> {
-        self.snap_surface
+        self.power_surface
+            .filter(|_| self.lock.is_some())
+            .or(self.wifi_surface.filter(|_| self.lock.is_some()))
+            .or(self.lock_surface)
+            .or(self.snap_surface)
             .or(self.install_surface)
             .or(self.capture_surface)
             .or(self.crash_surface)
@@ -5062,6 +5226,7 @@ impl Shell {
                     }
                 }
                 CompositorMessage::StepWorkspace { step } => self.step_workspace(step),
+                CompositorMessage::Locked => self.open_lock(),
                 CompositorMessage::Screenshot => {
                     if self.recording.is_some() {
                         self.update(Message::StopRecording)
@@ -5121,6 +5286,10 @@ impl Shell {
             }
             Message::Tick => {
                 self.now = Local::now();
+                if let Some(lock) = &mut self.lock {
+                    lock.time = self.now.format("%H:%M").to_string();
+                    lock.date = self.now.format("%A, %-d %B").to_string();
+                }
                 self.refresh_taskbar();
                 // The clocks of the calendar, and at midnight its day.
                 if self.calendar.is_some() {
@@ -5234,6 +5403,9 @@ impl Shell {
                 } else if Some(id) == self.sheet_surface {
                     // The same for the shortcut sheet's search.
                     iced::widget::operation::focus(sheet::SEARCH_ID)
+                } else if Some(id) == self.lock_surface {
+                    // And for the lock screen's password.
+                    iced::widget::operation::focus(crate::surface::lock::PASSWORD_ID)
                 } else {
                     Task::none()
                 }
@@ -5291,6 +5463,14 @@ impl Shell {
                 if Some(id) == self.install_surface {
                     self.install_surface = None;
                     self.install_dialog = None;
+                }
+                // The lock screen's surface went away while the session is still locked
+                // (the compositor keeps it locked): it is shown again.
+                if Some(id) == self.lock_surface {
+                    self.lock_surface = None;
+                    if self.lock.is_some() {
+                        return self.show_lock_surface();
+                    }
                 }
                 if Some(id) == self.prompt_surface {
                     self.prompt_surface = None;
@@ -5975,6 +6155,67 @@ impl Shell {
                 Some(Err(error)) => self.say_not_made(&format!("{what} could not be installed:"), error),
                 None => Task::none(),
             },
+            Message::LockPassword(password) => {
+                if let Some(lock) = &mut self.lock {
+                    if !lock.checking {
+                        lock.password = password;
+                        lock.said = None;
+                    }
+                }
+                Task::none()
+            }
+            Message::LockSubmit => self.check_lock(false),
+            Message::LockKey => self.check_lock(true),
+            Message::LockFocus => iced::widget::operation::focus(crate::surface::lock::PASSWORD_ID),
+            Message::LockChecked(result, key) => {
+                let Some(lock) = &mut self.lock else {
+                    return Task::none();
+                };
+                lock.checking = false;
+                match result {
+                    Some(Ok(())) => {
+                        channel::send(&ShellMessage::Unlock);
+                        self.lock = None;
+                        let surface = match self.lock_surface.take() {
+                            Some(id) => Task::done(Message::RemoveWindow(id)),
+                            None => Task::none(),
+                        };
+                        // What came while locked is shown now.
+                        Task::batch([
+                            surface,
+                            self.close_power(),
+                            self.close_wifi(),
+                            self.sync_toast_surface(),
+                        ])
+                    }
+                    Some(Err(why)) => {
+                        lock.password.clear();
+                        lock.said = Some((
+                            if key {
+                                format!("The security key was not accepted: {why}")
+                            } else {
+                                "That password is not right. Try again.".to_owned()
+                            },
+                            true,
+                        ));
+                        iced::widget::operation::focus(crate::surface::lock::PASSWORD_ID)
+                    }
+                    None => Task::none(),
+                }
+            }
+            Message::LockWifi => {
+                let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+                // Above the lock screen's Wi-Fi button, as above the taskbar's.
+                let button = iced::Rectangle::new(
+                    Point::new(
+                        screen.width - 24.0 - 3.0 * 44.0 - 12.0 - TASKBAR_SIDE_MARGIN as f32,
+                        0.0,
+                    ),
+                    iced::Size::new(44.0, 44.0),
+                );
+                self.open_wifi(button)
+            }
+            Message::LockPower => self.open_power(),
             Message::InstallToggle(index) => {
                 if let Some(ask) = self
                     .install_dialog
@@ -6494,6 +6735,21 @@ impl Shell {
                     Task::none()
                 }
                 crate::notifications::Event::Notify(notification) => {
+                    // While the session is locked, what comes is listed on the lock screen
+                    // (the newest two); the notifications themselves are not drawn.
+                    if let Some(lock) = &mut self.lock {
+                        let amity = notification.app.eq_ignore_ascii_case("amity");
+                        lock.away.insert(
+                            0,
+                            crate::surface::lock::Away {
+                                picture: app_picture(&notification.app, &self.catalogue),
+                                amity,
+                                title: notification.summary.chars().take(80).collect(),
+                                body: notification.body.chars().take(160).collect(),
+                            },
+                        );
+                        lock.away.truncate(2);
+                    }
                     let shown = self.post_app(notification);
                     self.sync_control_glass();
                     shown

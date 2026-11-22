@@ -8,6 +8,7 @@ pub mod crash;
 pub mod identify;
 pub mod install;
 pub mod launcher;
+pub mod lock;
 pub mod menu;
 pub mod offline;
 pub mod overlay;
