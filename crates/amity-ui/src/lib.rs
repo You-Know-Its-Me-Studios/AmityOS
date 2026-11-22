@@ -44,9 +44,15 @@ pub use pressable::{pressable, Appearance, Pressable, Status};
 /// "Amity Digits" is Inter's digits in their tabular form (every digit as wide as the
 /// others, the one with a foot), which the toolkit cannot ask Inter for: made by
 /// `tooling/fonts/tabular_digits.py`, licence in `assets/fonts/Inter-OFL.txt`.
+///
+/// "SpaceGrotesk-Regular" and "SpaceGrotesk-SemiBold" are the variable font's instances at
+/// 400 and 600, faces of their own because the toolkit matches a weight to the nearest
+/// face (`tooling/fonts/space_grotesk_regular.py`).
 #[cfg(feature = "iced")]
-pub const FONTS: [&[u8]; 4] = [
+pub const FONTS: [&[u8]; 6] = [
     include_bytes!("../assets/fonts/SpaceGrotesk-Variable.ttf"),
+    include_bytes!("../assets/fonts/SpaceGrotesk-Regular.ttf"),
+    include_bytes!("../assets/fonts/SpaceGrotesk-SemiBold.ttf"),
     include_bytes!("../assets/fonts/AmityDigits-Regular.otf"),
     include_bytes!("../assets/fonts/AmityDigits-Medium.otf"),
     include_bytes!("../assets/fonts/AmityDigits-SemiBold.otf"),

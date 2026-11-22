@@ -174,6 +174,7 @@ icons! {
     Restart => "own/restart",
     SignOut => "own/sign-out",
     Timer => "own/timer",
+    Accessibility => "own/accessibility",
     // Filled triangles: a disclosure that is open, and one that is closed (screenshot 23).
     TriangleDown => "own/triangle-down",
     TriangleRight => "own/triangle-right",
