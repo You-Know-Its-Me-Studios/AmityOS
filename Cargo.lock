@@ -280,6 +280,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-store"
+version = "0.1.0"
+dependencies = [
+ "amity-ui",
+ "amityd",
+ "iced",
+ "serde",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "amity-tasks"
 version = "0.1.0"
 
