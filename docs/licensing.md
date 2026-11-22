@@ -58,7 +58,7 @@ remove it from that set; the gate then fails until the crates that need it are r
 | tracing, tracing-subscriber, profiling, thiserror, bitflags | MIT, MIT OR Apache-2.0 | `amity-comp` | logging and utilities |
 | iced | MIT | `amity-shell`, `amity-ui` | UI toolkit ([0005](decisions/0005-ui-toolkit-iced.md)) |
 | iced_layershell | MIT | `amity-shell` | layer-shell surfaces for iced |
-| image (PNG and JPEG decoders only) | MIT OR Apache-2.0 | `amity-shell` | the wallpaper |
+| image (PNG and JPEG decoders only) | MIT OR Apache-2.0 | `amity-shell`, `amity-files` | the wallpaper; Files' thumbnails |
 | chrono | MIT OR Apache-2.0 | `amity-shell` | the clock |
 | tz-rs | MIT OR Apache-2.0 | `amity-shell` | the clocks of other places: reads the system's zone files for the calendar's events and world clocks |
 | serde, serde_json | MIT OR Apache-2.0 | `amity-ipc`, `amity-comp` | shell channel messages |
