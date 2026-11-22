@@ -169,6 +169,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-monitor"
+version = "0.1.0"
+dependencies = [
+ "amity-apps",
+ "amity-net",
+ "amity-ui",
+ "amityd",
+ "iced",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
 name = "amity-net"
 version = "0.1.0"
 

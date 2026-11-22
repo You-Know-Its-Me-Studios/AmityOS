@@ -1,0 +1,17 @@
+[package]
+name = "amity-monitor"
+description = "AmityOS System Monitor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+amity-apps = { path = "../../crates/amity-apps" }
+amity-net = { path = "../../crates/amity-net" }
+amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
+amityd = { path = "../../crates/amityd" }
+iced = { version = "0.14", default-features = false }
+libc = "0.2"
+serde_json = { workspace = true }
