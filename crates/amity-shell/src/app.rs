@@ -347,6 +347,15 @@ pub enum Message {
     /// or the screen), closing; the tool's surface is gone and the frame can be asked for;
     /// a second of the timer or of a recording; the card's buttons.
     CaptureMode(crate::capture::Mode),
+    /// The install dialog (screenshot 22): what Flatpak said of the application, a
+    /// permission turned on or off, Cancel, Install, and how installing went. A permission
+    /// prompt answered: allow once, always allow, deny.
+    InstallRead(String, Option<Result<crate::install::Offer, String>>),
+    InstallToggle(usize),
+    InstallCancel,
+    InstallConfirm,
+    InstallDone(Option<Result<(), String>>),
+    PromptAnswer(u8),
     CapturePointer(iced::Point),
     CapturePress,
     CaptureRelease,
@@ -546,6 +555,15 @@ pub struct Shell {
     /// pointer, the region it keeps between uses, what is being captured, the card of the
     /// last capture (alone on its own surface when the tool is closed), the pill shown
     /// while the timer runs or a recording is made, and the recording.
+    /// The install dialog and its surface; the permission prompts waiting, the first one
+    /// shown on its own surface.
+    install_surface: Option<window::Id>,
+    install_dialog: Option<crate::surface::install::Dialog>,
+    prompt_surface: Option<window::Id>,
+    prompts: std::collections::VecDeque<(
+        std::sync::Arc<crate::notifications::AccessAsk>,
+        crate::surface::install::Prompt,
+    )>,
     capture_surface: Option<window::Id>,
     capture_tool: Option<crate::surface::capture::Tool>,
     capture_drag: Option<crate::capture::Drag>,
@@ -806,7 +824,12 @@ fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Op
 
 /// The picture of the application a window belongs to: its installed icon, or initials.
 fn window_picture(window: &WindowInfo, catalogue: &[DesktopEntry]) -> Picture {
-    let wanted = window.app_id.to_lowercase();
+    app_picture(&window.app_id, catalogue)
+}
+
+/// The picture of an application by its id: its installed icon, or initials.
+fn app_picture(app_id: &str, catalogue: &[DesktopEntry]) -> Picture {
+    let wanted = app_id.to_lowercase();
     let entry = catalogue.iter().find(|entry| {
         entry.id.to_lowercase() == wanted
             || entry
@@ -818,7 +841,7 @@ fn window_picture(window: &WindowInfo, catalogue: &[DesktopEntry]) -> Picture {
         .and_then(|entry| entry.icon.as_deref())
         .and_then(amity_apps::find_icon)
         .map(Picture::File)
-        .unwrap_or_else(|| Picture::Initials(initials(&application_name(&window.app_id, catalogue))))
+        .unwrap_or_else(|| Picture::Initials(initials(&application_name(app_id, catalogue))))
 }
 
 /// The taskbar's buttons with the pinned applications first, in their order: a pinned
@@ -1130,6 +1153,10 @@ impl Shell {
             identify_left: 0,
             menu: None,
             menu_surface: None,
+            install_surface: None,
+            install_dialog: None,
+            prompt_surface: None,
+            prompts: std::collections::VecDeque::new(),
             capture_surface: None,
             capture_tool: None,
             capture_drag: None,
@@ -2233,6 +2260,128 @@ impl Shell {
                 eprintln!("amity-shell: {} did not start again: {error}", entry.name);
             }
         }
+    }
+
+    /// Opens the install dialog (screenshot 22) for what Flatpak said of an application.
+    fn open_install(&mut self, offer: crate::install::Offer) -> Task<Message> {
+        self.install_dialog = Some(crate::surface::install::Dialog {
+            offer,
+            installing: false,
+            error: None,
+        });
+        if self.install_surface.is_some() {
+            return Task::none();
+        }
+        let close = Task::batch([self.close_menu(), self.close_launcher(), self.close_overview()]);
+        let id = window::Id::unique();
+        self.install_surface = Some(id);
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-install".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    fn close_install(&mut self) -> Task<Message> {
+        self.install_dialog = None;
+        match self.install_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// The desktop portal asks whether an application may have something: the prompt is
+    /// shown (after those asked before it).
+    fn ask_permission(&mut self, ask: std::sync::Arc<crate::notifications::AccessAsk>) -> Task<Message> {
+        // At most a few wait: an application cannot fill the screen with prompts.
+        if self.prompts.len() >= 8 {
+            ask.answer(crate::notifications::Answer::Deny);
+            return Task::none();
+        }
+        let name = crate::logic::entry_for(&ask.app_id, &self.catalogue)
+            .map(|entry| entry.name.clone())
+            .unwrap_or_else(|| application_name(&ask.app_id, &self.catalogue));
+        let title = if ask.title.is_empty() {
+            format!("{name} asks for permission")
+        } else {
+            ask.title.clone()
+        };
+        let subtitle = if ask.subtitle.is_empty() {
+            ask.body.clone()
+        } else {
+            ask.subtitle.clone()
+        };
+        let prompt = crate::surface::install::Prompt {
+            app: ask.app_id.clone(),
+            picture: app_picture(&ask.app_id, &self.catalogue),
+            title,
+            subtitle,
+            grant: ask.grant_label.clone().unwrap_or_else(|| "Allow once".to_owned()),
+            deny: ask.deny_label.clone().unwrap_or_else(|| "Deny".to_owned()),
+        };
+        self.prompts.push_back((ask, prompt));
+        if self.prompt_surface.is_some() {
+            return Task::none();
+        }
+        let id = window::Id::unique();
+        self.prompt_surface = Some(id);
+        let (room_x, room_y) = crate::surface::install::PROMPT_ROOM;
+        let size = crate::surface::install::PROMPT;
+        let width = size.width + 2.0 * room_x;
+        Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((width as u32, (size.height + room_y + 130.0) as u32)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Right,
+                exclusive_zone: None,
+                margin: Some((
+                    (crate::surface::install::PROMPT_TOP - room_y) as i32,
+                    (crate::surface::install::PROMPT_RIGHT - room_x) as i32,
+                    0,
+                    0,
+                )),
+                keyboard_interactivity: KeyboardInteractivity::OnDemand,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-permission".to_owned()),
+            },
+            id,
+        })
+    }
+
+    /// The install dialog's and the permission prompt's state for tests (debug state).
+    pub fn install_state(&self) -> serde_json::Value {
+        serde_json::json!({
+            "dialog": self.install_dialog.as_ref().map(|dialog| serde_json::json!({
+                "id": dialog.offer.id,
+                "name": dialog.offer.name,
+                "summary": dialog.offer.summary,
+                "source": dialog.offer.source,
+                "publisher": dialog.offer.publisher,
+                "verified": dialog.offer.verified,
+                "size": dialog.offer.size,
+                "version": dialog.offer.version,
+                "icon": dialog.offer.icon,
+                "asks": dialog.offer.asks.iter().map(|ask| (ask.title, ask.detail.clone(), ask.on)).collect::<Vec<_>>(),
+                "installing": dialog.installing,
+                "error": dialog.error,
+            })),
+            "prompt": self.prompts.front().map(|(_, prompt)| serde_json::json!({
+                "app": prompt.app, "title": prompt.title, "subtitle": prompt.subtitle,
+                "grant": prompt.grant, "deny": prompt.deny,
+            })),
+            "waiting": self.prompts.len(),
+        })
     }
 
     /// Opens the capture tool (screenshot 26) on the screen the pointer is on, with the region
@@ -3857,6 +4006,23 @@ impl Shell {
                 }
                 None => space().into(),
             }
+        } else if Some(id) == self.install_surface {
+            match &self.install_dialog {
+                Some(dialog) => {
+                    let prompt_shown = self.prompt_surface.is_some();
+                    let reserved = self.taskbar_reserved();
+                    responsive(move |size| {
+                        crate::surface::install::view(dialog, prompt_shown, size, reserved)
+                    })
+                    .into()
+                }
+                None => space().into(),
+            }
+        } else if Some(id) == self.prompt_surface {
+            match self.prompts.front() {
+                Some((_, prompt)) => crate::surface::install::prompt(prompt),
+                None => space().into(),
+            }
         } else if Some(id) == self.capture_surface {
             match &self.capture_tool {
                 Some(tool) => {
@@ -4837,6 +5003,7 @@ impl Shell {
     /// of the shell takes the keyboard.
     fn keyboard_surface(&self) -> Option<window::Id> {
         self.snap_surface
+            .or(self.install_surface)
             .or(self.capture_surface)
             .or(self.crash_surface)
             .or(self.menu_surface)
@@ -5120,6 +5287,13 @@ impl Shell {
                 if Some(id) == self.crash_surface {
                     self.crash_surface = None;
                     self.crash = None;
+                }
+                if Some(id) == self.install_surface {
+                    self.install_surface = None;
+                    self.install_dialog = None;
+                }
+                if Some(id) == self.prompt_surface {
+                    self.prompt_surface = None;
                 }
                 let mut taskbar = Task::none();
                 if Some(id) == self.capture_surface {
@@ -5796,6 +5970,88 @@ impl Shell {
             Message::OverviewStep(step) if self.overview.is_some() => self.step_workspace(step),
             Message::OverviewStep(_) => Task::none(),
             Message::CloseOverview => self.close_overview(),
+            Message::InstallRead(what, result) => match result {
+                Some(Ok(offer)) => self.open_install(offer),
+                Some(Err(error)) => self.say_not_made(&format!("{what} could not be installed:"), error),
+                None => Task::none(),
+            },
+            Message::InstallToggle(index) => {
+                if let Some(ask) = self
+                    .install_dialog
+                    .as_mut()
+                    .filter(|dialog| !dialog.installing)
+                    .and_then(|dialog| dialog.offer.asks.get_mut(index))
+                {
+                    ask.on = !ask.on;
+                }
+                Task::none()
+            }
+            Message::InstallCancel => {
+                if self
+                    .install_dialog
+                    .as_ref()
+                    .is_some_and(|dialog| dialog.installing)
+                {
+                    return Task::none();
+                }
+                self.close_install()
+            }
+            Message::InstallConfirm => {
+                let Some(dialog) = self.install_dialog.as_mut().filter(|dialog| !dialog.installing) else {
+                    return Task::none();
+                };
+                dialog.installing = true;
+                dialog.error = None;
+                let offer = dialog.offer.clone();
+                on_worker(
+                    move || Some(crate::install::install(&offer)),
+                    Message::InstallDone,
+                )
+            }
+            Message::InstallDone(result) => {
+                let name = self
+                    .install_dialog
+                    .as_ref()
+                    .map(|dialog| dialog.offer.name.clone())
+                    .unwrap_or_default();
+                match result {
+                    Some(Ok(())) => {
+                        let close = self.close_install();
+                        self.tell(
+                            ToastKind::Success,
+                            &format!("{name} is installed"),
+                            String::new(),
+                            &[],
+                        );
+                        Task::batch([close, self.sync_toast_surface()])
+                    }
+                    Some(Err(error)) => {
+                        if let Some(dialog) = &mut self.install_dialog {
+                            dialog.installing = false;
+                            dialog.error = Some(error);
+                        }
+                        Task::none()
+                    }
+                    None => Task::none(),
+                }
+            }
+            Message::PromptAnswer(choice) => {
+                if let Some((ask, _)) = self.prompts.pop_front() {
+                    ask.answer(match choice {
+                        0 => crate::notifications::Answer::Once,
+                        1 => crate::notifications::Answer::Always,
+                        _ => crate::notifications::Answer::Deny,
+                    });
+                }
+                if self.prompts.is_empty() {
+                    match self.prompt_surface.take() {
+                        Some(id) => Task::done(Message::RemoveWindow(id)),
+                        None => Task::none(),
+                    }
+                } else {
+                    Task::none()
+                }
+            }
             Message::CaptureMode(mode) => {
                 if let Some(tool) = &mut self.capture_tool {
                     tool.mode = mode;
@@ -6243,6 +6499,15 @@ impl Shell {
                     shown
                 }
                 crate::notifications::Event::AppEnded(ended) => self.app_ended(ended),
+                crate::notifications::Event::Install(what) => {
+                    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+                    let asked = what.clone();
+                    on_worker(
+                        move || Some(crate::install::read(&asked, &home)),
+                        move |result| Message::InstallRead(what.clone(), result),
+                    )
+                }
+                crate::notifications::Event::Access(ask) => self.ask_permission(ask),
                 crate::notifications::Event::Close(number) => {
                     let id = self
                         .history
@@ -6338,6 +6603,15 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
+            Message::Key(id, key) if Some(id) == self.install_surface => match key {
+                Key::Named(Named::Escape) => self.update(Message::InstallCancel),
+                Key::Named(Named::Enter) => self.update(Message::InstallConfirm),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.prompt_surface => match key {
+                Key::Named(Named::Escape) => self.update(Message::PromptAnswer(2)),
+                _ => Task::none(),
+            },
             Message::Key(id, key) if Some(id) == self.capture_surface => match key {
                 Key::Named(Named::Escape) => {
                     if self.capture_tool.as_ref().is_some_and(|tool| tool.folders_open) {

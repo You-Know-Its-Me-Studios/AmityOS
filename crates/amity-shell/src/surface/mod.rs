@@ -6,6 +6,7 @@ pub mod capture;
 pub mod control;
 pub mod crash;
 pub mod identify;
+pub mod install;
 pub mod launcher;
 pub mod menu;
 pub mod offline;

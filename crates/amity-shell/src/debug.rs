@@ -184,6 +184,7 @@ pub fn state(shell: &Shell) -> Value {
         "workspace": shell.workspace_titles(),
         "overview": shell.overview_state(),
         "capture": shell.capture_state(),
+        "install": shell.install_state(),
         "snap": shell.snap_state(),
         "crash": shell.crash_dialog().map(|dialog| json!({
             "name": dialog.name,

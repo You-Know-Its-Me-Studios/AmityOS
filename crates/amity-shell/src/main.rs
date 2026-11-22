@@ -12,6 +12,7 @@ mod channel;
 mod crash;
 mod debug;
 mod desktop;
+mod install;
 mod logic;
 mod machine;
 mod model;

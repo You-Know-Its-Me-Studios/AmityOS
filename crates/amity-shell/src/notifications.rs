@@ -27,6 +27,9 @@ const NAME: &str = "org.freedesktop.Notifications";
 /// when they end (their `ExecStopPost`, `amity_apps::launch`).
 const SHELL_NAME: &str = "org.amityos.Shell";
 const SHELL_PATH: &str = "/org/amityos/Shell";
+/// The desktop portal's back end for the Access dialog (permission prompts).
+const PORTAL_NAME: &str = "org.freedesktop.impl.portal.desktop.amity";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
 /// How much of a notification is kept: no application can fill the shell's memory.
 const SUMMARY: usize = 200;
@@ -72,6 +75,91 @@ pub enum Event {
     Close(u32),
     /// An application's service ended.
     AppEnded(crate::crash::Ended),
+    /// Something to install: a `.flatpakref` file, `remote/id` or an application's id.
+    Install(String),
+    /// A permission prompt the desktop portal asks for; it waits for the answer.
+    Access(std::sync::Arc<AccessAsk>),
+}
+
+/// What the user answered a permission prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Once,
+    Always,
+    Deny,
+}
+
+/// A permission prompt the desktop portal asks for (`org.freedesktop.impl.portal.Access`).
+#[derive(Debug)]
+pub struct AccessAsk {
+    pub app_id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub body: String,
+    pub grant_label: Option<String>,
+    pub deny_label: Option<String>,
+    reply: std::sync::Mutex<Option<iced::futures::channel::oneshot::Sender<Answer>>>,
+}
+
+impl AccessAsk {
+    /// Gives the answer to the portal (once).
+    pub fn answer(&self, answer: Answer) {
+        if let Some(reply) = self.reply.lock().ok().and_then(|mut reply| reply.take()) {
+            let _ = reply.send(answer);
+        }
+    }
+}
+
+/// The desktop portal's back end for permission prompts.
+struct AccessService {
+    events: mpsc::UnboundedSender<Event>,
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Access")]
+impl AccessService {
+    /// Asks the user; 0 when they allowed it, 1 when they did not, 2 when it could not be
+    /// asked.
+    #[zbus(name = "AccessDialog")]
+    #[allow(clippy::too_many_arguments)]
+    async fn access_dialog(
+        &self,
+        _handle: zbus::zvariant::OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        title: String,
+        subtitle: String,
+        body: String,
+        options: std::collections::HashMap<String, OwnedValue>,
+    ) -> (u32, std::collections::HashMap<String, OwnedValue>) {
+        let text = |name: &str| {
+            options
+                .get(name)
+                .and_then(|value| value.try_clone().ok())
+                .and_then(|value| String::try_from(value).ok())
+                .map(|value| value.chars().take(64).collect::<String>())
+                .filter(|value| !value.is_empty())
+        };
+        let clip = |text: String| text.chars().take(200).collect::<String>();
+        let (sender, receiver) = iced::futures::channel::oneshot::channel();
+        let ask = std::sync::Arc::new(AccessAsk {
+            app_id: clip(app_id),
+            title: clip(title),
+            subtitle: clip(subtitle),
+            body: clip(body),
+            grant_label: text("grant_label"),
+            deny_label: text("deny_label"),
+            reply: std::sync::Mutex::new(Some(sender)),
+        });
+        if self.events.unbounded_send(Event::Access(ask)).is_err() {
+            return (2, std::collections::HashMap::new());
+        }
+        let code = match receiver.await {
+            Ok(Answer::Once | Answer::Always) => 0,
+            Ok(Answer::Deny) => 1,
+            Err(_) => 2,
+        };
+        (code, std::collections::HashMap::new())
+    }
 }
 
 /// The shell's own interface: what applications' services say when they end.
@@ -81,6 +169,15 @@ struct ShellService {
 
 #[interface(name = "org.amityos.Shell")]
 impl ShellService {
+    /// Opens the install dialog for a `.flatpakref` file, `remote/id` or an application's
+    /// id (the handler of `.flatpakref` files calls this).
+    #[zbus(name = "Install")]
+    fn install(&self, what: String) {
+        if !what.is_empty() && what.len() <= 4096 {
+            let _ = self.events.unbounded_send(Event::Install(what));
+        }
+    }
+
     /// `unit` ended with systemd's `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`.
     #[zbus(name = "AppEnded")]
     fn app_ended(&self, unit: String, result: String, code: String, status: String) {
@@ -314,13 +411,36 @@ pub fn service() -> impl Stream<Item = Event> {
                     .name(NAME)?
                     .name(SHELL_NAME)?
                     .serve_at(PATH, Service::new(sender.clone()))?
-                    .serve_at(SHELL_PATH, ShellService { events: sender })?
+                    .serve_at(
+                        SHELL_PATH,
+                        ShellService {
+                            events: sender.clone(),
+                        },
+                    )?
                     .build()
                     .await
             }
             .await;
             match built {
                 Ok(connection) => {
+                    // The portal's back end on a connection of its own: when its name is
+                    // taken, the notifications still work.
+                    let portal = async {
+                        zbus::connection::Builder::session()?
+                            .name(PORTAL_NAME)?
+                            .serve_at(
+                                PORTAL_PATH,
+                                AccessService {
+                                    events: sender.clone(),
+                                },
+                            )?
+                            .build()
+                            .await
+                    }
+                    .await;
+                    if let Err(error) = &portal {
+                        eprintln!("amity-shell: the permission prompts cannot be served: {error}");
+                    }
                     let _ = output.send(Event::Ready(connection.clone())).await;
                     while let Some(event) = events.next().await {
                         if output.send(event).await.is_err() {
@@ -328,6 +448,7 @@ pub fn service() -> impl Stream<Item = Event> {
                         }
                     }
                     drop(connection);
+                    drop(portal);
                     std::future::pending::<()>().await;
                 }
                 Err(error) => {
