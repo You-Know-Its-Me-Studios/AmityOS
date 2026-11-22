@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""A stand-in for `systemctl --user list-units PATTERN` and `systemctl --user stop UNIT`,
+for checks in the build root: the units are those the stand-in systemd-run keeps in
+`units/` beside the file AMITY_STANDIN_VOLUME names. Anything else succeeds and does
+nothing. What it was asked is written to systemctl.log there."""
+import fnmatch
+import os
+import sys
+
+folder = os.path.dirname(os.environ['AMITY_STANDIN_VOLUME'])
+arguments = [a for a in sys.argv[1:] if a != '--user']
+with open(os.path.join(folder, 'systemctl.log'), 'a', encoding='utf-8') as log:
+    log.write(' '.join(arguments) + '\n')
+units = os.path.join(folder, 'units')
+running = sorted(os.listdir(units)) if os.path.isdir(units) else []
+if arguments[:1] == ['list-units']:
+    patterns = [a for a in arguments[1:] if not a.startswith('--')] or ['*']
+    for unit in running:
+        if any(fnmatch.fnmatch(unit, pattern) for pattern in patterns):
+            print(f'{unit} loaded active running {unit}')
+elif arguments[:1] == ['stop']:
+    for pattern in arguments[1:]:
+        for unit in running:
+            if fnmatch.fnmatch(unit, pattern):
+                os.remove(os.path.join(units, unit))

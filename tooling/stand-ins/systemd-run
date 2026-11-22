@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""A stand-in for `systemd-run --user … --wait --pipe`, for checks in the build root, which
+has no service manager: it runs the command itself in the folder, with the variables and
+the time limit asked for, passing its output through, and keeps the unit in `units/`
+beside the file AMITY_STANDIN_VOLUME names while it runs (the stand-in `systemctl` lists
+and stops them). What it was asked is written to systemd-run.log there."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+folder = os.path.dirname(os.environ['AMITY_STANDIN_VOLUME'])
+arguments = sys.argv[1:]
+with open(os.path.join(folder, 'systemd-run.log'), 'a', encoding='utf-8') as log:
+    log.write(json.dumps(arguments) + '\n')
+split = arguments.index('--')
+options, command = arguments[:split], arguments[split + 1:]
+unit = next(o.split('=', 1)[1] for o in options if o.startswith('--unit='))
+cwd = next((o.split('=', 1)[1] for o in options if o.startswith('--working-directory=')), None)
+limit = next((float(o.split('=', 2)[2]) for o in options if o.startswith('--property=RuntimeMaxSec=')), None)
+env = dict(os.environ)
+for option in options:
+    if option.startswith('--setenv='):
+        key, _, value = option[len('--setenv='):].partition('=')
+        env[key] = value
+units = os.path.join(folder, 'units')
+os.makedirs(units, exist_ok=True)
+child = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+record = os.path.join(units, unit)
+with open(record, 'w', encoding='utf-8') as kept:
+    json.dump({'pid': child.pid, 'slice': next((o.split('=', 1)[1] for o in options if o.startswith('--slice=')), '')}, kept)
+started = time.monotonic()
+code = None
+while code is None:
+    code = child.poll()
+    if code is None and limit is not None and time.monotonic() - started > limit:
+        os.killpg(child.pid, signal.SIGTERM)
+        child.wait()
+        code = 1
+    if code is None and not os.path.exists(record):
+        # Stopped by the stand-in systemctl.
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        child.wait()
+        code = 1
+    time.sleep(0.05)
+if os.path.exists(record):
+    os.remove(record)
+sys.exit(code if code >= 0 else 1)
