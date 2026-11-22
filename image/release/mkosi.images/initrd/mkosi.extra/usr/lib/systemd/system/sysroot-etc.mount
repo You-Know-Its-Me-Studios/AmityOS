@@ -1,0 +1,13 @@
+[Unit]
+Description=/etc: the image's defaults with the computer's own changes over them
+DefaultDependencies=no
+After=sysroot.mount sysroot-usr.mount amity-etc-layers.service
+Requires=sysroot.mount sysroot-usr.mount amity-etc-layers.service
+Before=initrd-fs.target
+ConditionPathIsDirectory=/sysroot/usr/share/factory/etc
+
+[Mount]
+What=overlay
+Where=/sysroot/etc
+Type=overlay
+Options=lowerdir=/sysroot/usr/share/factory/etc,upperdir=/sysroot/var/lib/amityos/etc/upper,workdir=/sysroot/var/lib/amityos/etc/work

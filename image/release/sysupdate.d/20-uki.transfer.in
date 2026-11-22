@@ -1,0 +1,24 @@
+# Part 4 of 4: the new version's signed unified kernel image, into the ESP. It is
+# installed last and with three tries: systemd-boot starts it at most three times until
+# systemd-bless-boot marks it good (boot-complete.target reached), else falls back to the
+# previous version. Two versions are kept.
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@
+MatchPattern=amityos_@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=amityos_@v+@l-@d.efi \
+             amityos_@v+@l.efi \
+             amityos_@v.efi
+Mode=0444
+TriesLeft=3
+TriesDone=0
+InstancesMax=2

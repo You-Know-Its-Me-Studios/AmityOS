@@ -1,0 +1,24 @@
+# How systemd-sysupdate updates AmityOS (docs/decisions/0009-signed-ab-updates.md), part
+# 1 of 4: the verity signature of the new /usr, written into the empty slot's signature
+# partition. tooling/image_release.sh replaces @UPDATE_URL@ with the address the parts are
+# published at and installs this file as /usr/lib/sysupdate.d/10-usr-verity-sig.transfer.
+#
+# The four transfers are carried out together, for one version. Every download is checked
+# against SHA256SUMS at the same address, whose signature (SHA256SUMS.gpg) must be made by
+# the AmityOS release key in /usr/lib/systemd/import-pubring.pgp.
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@
+MatchPattern=amityos_@v.usr-x86-64-verity-sig.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=amityos_@v_verity_sig
+MatchPartitionType=usr-verity-sig
+PartitionFlags=0
+ReadOnly=1

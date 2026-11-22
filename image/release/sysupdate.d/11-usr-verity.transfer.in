@@ -1,0 +1,17 @@
+# Part 2 of 4: the verity hash tree of the new /usr, into the empty slot's hash partition.
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@
+MatchPattern=amityos_@v.usr-x86-64-verity.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=amityos_@v_verity
+MatchPartitionType=usr-verity
+PartitionFlags=0
+ReadOnly=1

@@ -1,0 +1,105 @@
+#!/bin/sh
+# Runs inside the release image as its last step (docs/decisions/0009-signed-ab-updates.md).
+# The release disk carries only /usr (and the ESP): everything outside /usr in the built
+# tree is left behind. What the system needs from it goes into /usr/share/factory, from
+# where the first boot takes it:
+#   /etc  becomes the lower layer of the /etc overlay the initrd mounts
+#   /var  is copied into the computer's /var where nothing is yet (tmpfiles, C+)
+# System users and groups are also written as userdb records in /usr/lib/userdb, so that a
+# later version that adds a system user works on a computer whose own /etc/passwd (the
+# overlay's upper layer) does not have it.
+# Not run yet.
+set -eu
+
+# The shared post-installation script (../mkosi.postinst.chroot) makes the development
+# account (amity, password amity, in sudo) and calls the system a development build. A
+# release has neither: its /etc is every installed computer's /etc. The account a
+# computer gets is made by the first-run setup.
+if id amity >/dev/null 2>&1; then
+    userdel --remove amity 2>/dev/null || userdel amity
+fi
+rm -rf /home/amity
+# The first-run setup (screenshot 06) starts at the first boot and makes the account:
+# amity-start runs it, then that account's session.
+rm -f /var/lib/amityos/setup-done
+systemctl disable amity-session.service
+systemctl enable amity-start.service
+
+# Branding with the version being built (IMAGE_VERSION, from tooling/image_release.sh)
+# and the kind of release (AMITY_RELEASE_TYPE, an os-release RELEASE_TYPE value).
+version=${IMAGE_VERSION:?the release version is not set}
+release_type=${AMITY_RELEASE_TYPE:-stable}
+release=/usr/lib/os-release
+set_field() {
+    if grep -q "^$1=" "$release"; then
+        sed -i "s|^$1=.*|$1=$2|" "$release"
+    else
+        echo "$1=$2" >> "$release"
+    fi
+}
+set_field PRETTY_NAME "\"AmityOS $version\""
+set_field VERSION "\"$version\""
+set_field VERSION_ID "\"$version\""
+set_field RELEASE_TYPE "$release_type"
+printf 'AmityOS %s \\n \\l\n\n' "$version" > /etc/issue
+
+factory=/usr/share/factory
+mkdir -p "$factory"
+rm -rf "$factory/etc" "$factory/var"
+cp -a /etc "$factory/etc"
+cp -a /var "$factory/var"
+
+# Not defaults: caches, logs, temporary files, the machine's identity (made on the first
+# boot), and anything that names this build.
+rm -rf "$factory"/var/cache/* "$factory"/var/log/* "$factory"/var/tmp/* "$factory"/var/lib/apt/lists/*
+rm -f "$factory/etc/machine-id" "$factory/var/lib/dbus/machine-id"
+: > "$factory/etc/machine-id"
+
+# /usr/local is the computer's own: a link into /var (made there by tmpfiles).
+rm -rf /usr/local
+ln -s ../var/usrlocal /usr/local
+
+# System users (uid below 1000, except root and nobody, which nss-systemd knows itself)
+# and system groups as userdb records: NAME.user with a UID.user link, and the same for
+# groups. Records are JSON; the fields used are those of systemd's JSON User Records.
+userdb=/usr/lib/userdb
+mkdir -p "$userdb"
+json_string() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+while IFS=: read -r name _ uid gid gecos home shell; do
+    [ "$uid" -lt 1000 ] 2>/dev/null || continue
+    case $name in root|nobody) continue ;; esac
+    {
+        printf '{"userName":"%s","uid":%s,"gid":%s,' "$(json_string "$name")" "$uid" "$gid"
+        [ -n "$gecos" ] && printf '"realName":"%s",' "$(json_string "${gecos%%,*}")"
+        printf '"homeDirectory":"%s","shell":"%s","disposition":"system","locked":true}\n' \
+            "$(json_string "$home")" "$(json_string "$shell")"
+    } > "$userdb/$name.user"
+    ln -sf "$name.user" "$userdb/$uid.user"
+done < /etc/passwd
+while IFS=: read -r name _ gid members; do
+    [ "$gid" -lt 1000 ] 2>/dev/null || continue
+    case $name in root|nogroup) continue ;; esac
+    {
+        printf '{"groupName":"%s","gid":%s,"disposition":"system"' "$(json_string "$name")" "$gid"
+        if [ -n "$members" ]; then
+            printf ',"members":['
+            first=yes
+            for member in $(printf '%s' "$members" | tr ',' ' '); do
+                [ "$first" = yes ] || printf ','
+                printf '"%s"' "$(json_string "$member")"
+                first=no
+            done
+            printf ']'
+        fi
+        printf '}\n'
+    } > "$userdb/$name.group"
+    ln -sf "$name.group" "$userdb/$gid.group"
+done < /etc/group
+
+# apt and dpkg cannot change a read-only /usr; they stay for asking what is installed.
+mkdir -p /usr/lib/amityos
+cat > /usr/lib/amityos/apt-is-read-only <<'EOF'
+This AmityOS installation updates its /usr as a whole image (systemd-sysupdate).
+Packages cannot be installed into it with apt. Use the Store (Flatpak), a system
+extension from the first-run setup, a container (podman, distrobox), or /usr/local.
+EOF

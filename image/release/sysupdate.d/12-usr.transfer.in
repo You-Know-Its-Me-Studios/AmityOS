@@ -1,0 +1,19 @@
+# Part 3 of 4: the new /usr (EROFS), into the empty slot's /usr partition. The partition
+# gets the UUID of the published file (@u), derived from its verity root hash: the new
+# UKI's usrhash= finds it by that.
+[Transfer]
+ProtectVersion=%A
+Verify=yes
+
+[Source]
+Type=url-file
+Path=@UPDATE_URL@
+MatchPattern=amityos_@v.usr-x86-64.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=amityos_@v
+MatchPartitionType=usr
+PartitionFlags=0
+ReadOnly=1

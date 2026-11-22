@@ -1,0 +1,12 @@
+[Unit]
+Description=Places for the computer's own changes to /etc
+DefaultDependencies=no
+After=sysroot.mount sysroot-usr.mount
+Requires=sysroot.mount sysroot-usr.mount
+Before=sysroot-etc.mount
+ConditionPathIsDirectory=/sysroot/usr/share/factory/etc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/mkdir -p /sysroot/var/lib/amityos/etc/upper /sysroot/var/lib/amityos/etc/work /sysroot/etc
