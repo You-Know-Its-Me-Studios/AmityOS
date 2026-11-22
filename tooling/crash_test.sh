@@ -188,6 +188,14 @@ PY
     check "\"Ask a follow-up\" asks Amity about the crash" \
         shows 'crash is None and launcher and launcher["mode"] == "amity" and launcher["query"] == "Why did Notes quit unexpectedly?"'
 
+    # --- crash reports allowed: kept without a press (Settings > Privacy & permissions)
+    key Escape
+    shows 'crash is None' >/dev/null
+    echo '{"crash_reports": true}' >"$runtime/config/diagnostics.json"
+    sleep 0.5
+    ended "$unit" signal killed SEGV
+    check "with crash reports allowed, a report is kept as the dialog opens"         shows 'crash and crash["sent"] == "Report kept for sending" and len(kept) == 2'
+
     kill "$compositor" "$bus" 2>/dev/null; wait "$compositor" "$bus" 2>/dev/null
     rm -rf "$runtime"
     return $status

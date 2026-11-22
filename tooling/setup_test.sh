@@ -141,7 +141,7 @@ PY
     WAIT=20 check "Start AmityOS applies it: language and time zone, keyboard, account and its password" \
         shows 'target("etc/locale.conf").strip() == "LANG=en_US.UTF-8" and os.readlink(os.path.join(root, "etc/localtime")).endswith("zoneinfo/UTC") and "XKBLAYOUT=\"us\"" in target("etc/default/keyboard") and "robin:x:" in target("etc/passwd") and "password set for robin" in asked("chpasswd") and "--groups sudo,video,audio" in asked("useradd") and "--comment Robin Ashby" in asked("useradd")'
     check "Amity's settings and what is built are in the new home; the toolchains are installed" \
-        shows '"\"files\": \"allowed\"" in target("home/robin/.config/amityos/amity.json") and "Web" in target("home/robin/.config/amityos/setup.json") and "install git nodejs npm" in asked("pkcon")'
+        shows '"\"files\": \"allowed\"" in target("home/robin/.config/amityos/amity.json") and "Web" in target("home/robin/.config/amityos/setup.json") and "install git nodejs npm" in asked("pkcon") and "\"crash_reports\": false" in target("home/robin/.config/amityos/diagnostics.json")'
     check "the setup is marked done and its session ends" shows 'target("var/lib/amityos/setup-done").strip() == "robin"'
     local gone=1
     for _ in $(seq 1 50); do grep -q '"shell_running":true' <<<"$(request /state)" || { gone=0; break; }; sleep 0.2; done
