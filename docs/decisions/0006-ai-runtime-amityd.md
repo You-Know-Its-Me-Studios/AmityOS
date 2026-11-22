@@ -47,6 +47,28 @@ The owner ruled the same day: "Stub Amity cloud cause it's not a real thing yet"
 - The daemon, its D-Bus and socket APIs and the permission model below are still to be
   built; until then callers link the provider directly.
 
+### The daemon, built 2026-11-22 (Phase 6)
+
+- `amityd` (crate `amityd-service`) runs in every session as the user service
+  `amityd.service`. It serves the local socket `$XDG_RUNTIME_DIR/amityd.sock` (mode 0600,
+  one JSON object a line, version 1: `status`, `ask`, `explain`; `amityd::wire`) and the
+  D-Bus API `org.amityos.Amity1` at `/org/amityos/Amity1` (`Status`, `Ask`, `Explain`,
+  whose strings are the socket's JSON). It is a user service, not a system one: Amity's
+  requests, activity log and queue are the user's.
+- `amityd::provider()` goes through the daemon when its socket is there and to the
+  provider itself when not, so every program of the session talks to Amity through one
+  process without changing callers.
+- "Explain this" (`amityd::explain`): a unit's `systemctl` state and journal, a project
+  task's job and output, a process's state and journal, or text; `amity-task explain ID`,
+  the daemon's `Explain`, and the VS Code extension's "Explain This" use it.
+- The VS Code extension (`integrations/vscode-amity`, plain JavaScript): "Ask Amity",
+  "Explain This" (the selection), "Explain the File's Problems" (the diagnostics), and the
+  link in the status bar, through the socket. The image puts it in
+  `/usr/share/amityos/vscode` and links it into new accounts' `~/.vscode/extensions`.
+- Not built: the permission model's per-Space grants inside the daemon (Settings keeps
+  the allowances, and Amity Code applies them), the queue in the daemon (the shell keeps
+  it, shell-behaviour 3.7), the Unity, Unreal and Blender plugin stubs.
+
 ## Decision
 
 `crates/amityd` is a Rust system daemon (a systemd service).
