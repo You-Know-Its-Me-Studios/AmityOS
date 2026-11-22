@@ -187,6 +187,34 @@ pub fn icon_stroked<'a>(icon: Icon, size: f32, color: Color, stroke: f32) -> Svg
         })
 }
 
+/// The Wi-Fi symbol with `lit` of its three arcs lit (the others faint) and with or
+/// without the dot under them, at `size` logical pixels: the arcs of `own/wifi` as
+/// screenshots 01 and 24 draw them. The taskbar shows it with its dot (01); the Wi-Fi
+/// picker shows a network's strength with it, without the dot in its list (24).
+pub fn wifi_signal<'a>(lit: u8, dot: bool, size: f32, color: Color) -> Svg<'a> {
+    let faint = |arc: u8| if lit >= arc { "1" } else { "0.32" };
+    let mut source = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" \
+         fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" \
+         stroke-linejoin=\"round\"><path stroke-opacity=\"{}\" d=\"M0.96 8.77A15.75 15.75 0 0 1 23.04 8.77\"/>\
+         <path stroke-opacity=\"{}\" d=\"M4.15 13.41A10.25 10.25 0 0 1 19.85 13.41\"/>\
+         <path d=\"M7.9 17.13A5 5 0 0 1 16.1 17.13\"/>",
+        faint(3),
+        faint(2),
+    );
+    if dot {
+        source.push_str("<circle cx=\"12\" cy=\"20\" r=\"2.1\" fill=\"currentColor\" stroke=\"none\"/>");
+    }
+    source.push_str("</svg>");
+    svg(svg::Handle::from_memory(source.into_bytes()))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .opacity(color.a)
+        .style(move |_theme, _status| svg::Style {
+            color: Some(Color { a: 1.0, ..color }),
+        })
+}
+
 /// An icon at `size` logical pixels in one colour. The toolkit tints a drawing with a
 /// colour's red, green and blue only: a colour that lets through what is behind it gives
 /// that as the drawing's own opacity.

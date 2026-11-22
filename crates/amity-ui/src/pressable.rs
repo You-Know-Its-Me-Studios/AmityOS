@@ -85,6 +85,9 @@ pub struct Pressable<'a, Message> {
     content: Element<'a, Message>,
     id: Option<Id>,
     on_press: Option<Message>,
+    /// What a press says when it has to say where the control stands (a popup that opens
+    /// above its button): made from the control's place in its surface.
+    on_press_at: Option<Box<dyn Fn(Rectangle) -> Message + 'a>>,
     on_secondary_press: Option<Message>,
     width: Length,
     height: Length,
@@ -104,6 +107,7 @@ pub fn pressable<'a, Message>(content: impl Into<Element<'a, Message>>) -> Press
         content: content.into(),
         id: None,
         on_press: None,
+        on_press_at: None,
         on_secondary_press: None,
         width: Length::Shrink,
         height: Length::Shrink,
@@ -134,6 +138,18 @@ impl<'a, Message> Pressable<'a, Message> {
     pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
         self.on_press = message;
         self
+    }
+
+    /// A press says where the control stands: `message` is given the control's place in
+    /// its surface, with what it reaches beyond its layout.
+    pub fn on_press_at(mut self, message: impl Fn(Rectangle) -> Message + 'a) -> Self {
+        self.on_press_at = Some(Box::new(message));
+        self
+    }
+
+    /// Whether a press does anything.
+    fn enabled(&self) -> bool {
+        self.on_press.is_some() || self.on_press_at.is_some()
     }
 
     /// The message for the secondary (right) mouse button, usually a context menu.
@@ -199,6 +215,17 @@ impl<'a, Message> Pressable<'a, Message> {
             y: bounds.y - self.outset.top,
             width: bounds.width + self.outset.left + self.outset.right,
             height: bounds.height + self.outset.top + self.outset.bottom,
+        }
+    }
+}
+
+impl<Message: Clone> Pressable<'_, Message> {
+    /// What a press says, for a control that stands at `bounds` (with what it reaches
+    /// beyond its layout).
+    fn press(&self, bounds: Rectangle) -> Option<Message> {
+        match &self.on_press_at {
+            Some(message) => Some(message(bounds)),
+            None => self.on_press.clone(),
         }
     }
 }
@@ -272,7 +299,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if self.focusable && self.on_press.is_some() {
+        if self.focusable && self.enabled() {
             let state = tree.state.downcast_mut::<State>();
             operation.focusable(self.id.as_ref(), layout.bounds(), state);
         } else {
@@ -318,7 +345,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                 | Event::Touch(touch::Event::FingerPressed { .. }) => {
                     // The pointer takes over from the keyboard: the ring goes away.
                     state.is_focused = false;
-                    if self.on_press.is_some() && cursor.is_over(bounds) {
+                    if self.enabled() && cursor.is_over(bounds) {
                         state.is_pressed = true;
                         shell.capture_event();
                     }
@@ -327,8 +354,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                 | Event::Touch(touch::Event::FingerLifted { .. }) => {
                     if state.is_pressed {
                         state.is_pressed = false;
-                        if let (Some(message), true) = (&self.on_press, cursor.is_over(bounds)) {
-                            shell.publish(message.clone());
+                        if let (Some(message), true) = (self.press(bounds), cursor.is_over(bounds)) {
+                            shell.publish(message);
                         }
                         shell.capture_event();
                     }
@@ -345,8 +372,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                 }) if state.is_focused => {
                     let activates =
                         matches!(key, keyboard::Key::Named(key::Named::Enter | key::Named::Space));
-                    if let (Some(message), true) = (&self.on_press, activates) {
-                        shell.publish(message.clone());
+                    if let (Some(message), true) = (self.press(bounds), activates) {
+                        shell.publish(message);
                         shell.capture_event();
                     }
                 }
@@ -358,7 +385,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
             hovered: cursor.is_over(bounds),
             pressed: state.is_pressed,
             focused: state.is_focused,
-            disabled: self.on_press.is_none(),
+            disabled: !self.enabled(),
         };
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
             self.status = Some(status);
@@ -383,7 +410,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         let state = tree.state.downcast_ref::<State>();
         let status = self.status.unwrap_or(Status {
             focused: state.is_focused,
-            disabled: self.on_press.is_none(),
+            disabled: !self.enabled(),
             ..Status::default()
         });
         let appearance = (self.style)(status);
@@ -445,7 +472,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         );
         if inner != mouse::Interaction::default() {
             inner
-        } else if self.on_press.is_some() && cursor.is_over(self.reach(layout.bounds())) {
+        } else if self.enabled() && cursor.is_over(self.reach(layout.bounds())) {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::default()
