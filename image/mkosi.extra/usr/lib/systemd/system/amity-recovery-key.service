@@ -1,0 +1,16 @@
+# While the boot splash is shown (design screenshot 13), F2 opens the recovery options:
+# the computer restarts into the boot loader's menu.
+[Unit]
+Description=F2 during the boot splash opens the recovery options
+DefaultDependencies=no
+After=plymouth-start.service systemd-udevd.service
+Wants=systemd-udevd.service
+Before=amity-session.service
+ConditionPathExists=/run/plymouth/pid
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/amity-recovery-key
+
+[Install]
+WantedBy=sysinit.target

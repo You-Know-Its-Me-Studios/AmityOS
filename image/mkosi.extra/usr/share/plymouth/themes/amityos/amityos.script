@@ -1,0 +1,86 @@
+# The AmityOS boot splash (design screenshot 13): the emblem, the word AmityOS, the boot's
+# progress, the phase it is in, and how to reach the recovery options. The pictures are
+# made by tooling/plymouth/make_theme.py; their places were measured on the screenshot (a
+# screen 900 logical pixels high), from the middle of the screen and from its bottom.
+
+Window.SetBackgroundTopColor(0.0196, 0.0157, 0.0588);
+Window.SetBackgroundBottomColor(0.0196, 0.0157, 0.0588);
+
+width = Window.GetWidth();
+height = Window.GetHeight();
+# Two pixels per logical pixel on screens of 1440 rows or more.
+if (height >= 1440) {
+    scale = 2;
+    suffix = "@2x";
+} else {
+    scale = 1;
+    suffix = "";
+}
+middle = Window.GetX() + width / 2;
+top = Window.GetY() + height / 2 - 142 * scale;
+
+fun place(image, y) {
+    sprite = Sprite(image);
+    sprite.SetX(middle - image.GetWidth() / 2);
+    sprite.SetY(y);
+    return sprite;
+}
+
+logo = place(Image("logo" + suffix + ".png"), top);
+wordmark = place(Image("wordmark" + suffix + ".png"), top + 164.5 * scale);
+recovery = place(Image("recovery" + suffix + ".png"), Window.GetY() + height - 44.5 * scale);
+
+# The progress bar: its track, and the part done, which grows from the left.
+track_image = Image("bar-track" + suffix + ".png");
+fill_image = Image("bar-fill" + suffix + ".png");
+bar_x = middle - track_image.GetWidth() / 2;
+bar_y = top + 249 * scale;
+track = Sprite(track_image);
+track.SetX(bar_x);
+track.SetY(bar_y);
+fill = Sprite();
+fill.SetX(bar_x);
+fill.SetY(bar_y);
+fill.SetZ(1);
+
+fun progress_callback(duration, progress) {
+    done = Math.Int(track_image.GetWidth() * progress);
+    if (done < 2 * scale) done = 2 * scale;
+    fill.SetImage(fill_image.Scale(done, fill_image.GetHeight()));
+}
+Plymouth.SetBootProgressFunction(progress_callback);
+
+# The phase the boot is in, from what systemd says it starts: the early system, the
+# system's services, then the user's session.
+phases["system"] = Image("status-system" + suffix + ".png");
+phases["services"] = Image("status-services" + suffix + ".png");
+phases["session"] = Image("status-session" + suffix + ".png");
+status_y = top + 284.5 * scale;
+status = place(phases["system"], status_y);
+phase = "system";
+
+fun show_phase(name) {
+    if (phase != name) {
+        phase = name;
+        status.SetImage(phases[name]);
+        status.SetX(middle - phases[name].GetWidth() / 2);
+    }
+}
+
+fun status_callback(text) {
+    if (String(text).SubString(0, 13) == "amity-session") {
+        show_phase("session");
+    } else if (phase == "system") {
+        show_phase("services");
+    }
+}
+Plymouth.SetUpdateStatusFunction(status_callback);
+
+# Messages (from amity-recovery-key: the recovery options are being opened) take the
+# phase's place.
+fun message_callback(text) {
+    message = Image.Text(text, 0.663, 0.651, 0.784, 1, "Inter 14");
+    status.SetImage(message);
+    status.SetX(middle - message.GetWidth() / 2);
+}
+Plymouth.SetMessageFunction(message_callback);

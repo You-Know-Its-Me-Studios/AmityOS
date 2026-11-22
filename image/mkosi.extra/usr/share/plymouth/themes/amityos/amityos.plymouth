@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=AmityOS
+Description=The AmityOS boot splash (design screenshot 13)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/amityos
+ScriptFile=/usr/share/plymouth/themes/amityos/amityos.script

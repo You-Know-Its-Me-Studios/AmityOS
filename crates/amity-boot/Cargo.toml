@@ -1,0 +1,15 @@
+[package]
+name = "amity-boot"
+description = "What runs during boot: F2 opens the recovery options (design screenshot 13)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "amity-recovery-key"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
