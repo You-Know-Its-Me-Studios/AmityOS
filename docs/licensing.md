@@ -111,6 +111,8 @@ under `/usr/share/doc/<package>/copyright` in the image.
 | Linux kernel (Ubuntu HWE 7.0) | GPL-2.0 | unmodified Ubuntu build; no AmityOS patches |
 | `linux-firmware` | mixed, per-file redistributable firmware licences | from the Ubuntu archive |
 | systemd, systemd-boot | LGPL-2.1-or-later | |
+| systemd-coredump | LGPL-2.1-or-later | keeps crash reports; the shell runs `coredumpctl` as a separate program |
+| dbus-bin (`dbus-send`) | AFL-2.1 or GPL-2.0-or-later | an application's service runs it to tell the shell how it ended: a separate program, nothing is linked |
 | NetworkManager | GPL-2.0-or-later / LGPL-2.1-or-later | the shell's Wi-Fi picker and Settings run its `nmcli` as a separate program (`crates/amity-net`); nothing of it is linked |
 | ufw | GPL-3.0 | the firewall; Settings reads its configuration and runs it through `pkexec` as a separate program |
 | BlueZ, rfkill | GPL-2.0-or-later | Bluetooth; the control centre runs `rfkill` as a separate program |
