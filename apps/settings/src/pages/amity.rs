@@ -86,6 +86,8 @@ impl Model {
             control_windows: self.control_windows,
             remember_context: self.remember_context,
             clipboard_and_screen: self.clipboard_and_screen,
+            // What this page does not show is kept as it is stored (Settings > Privacy).
+            ..amity_config::Amity::load()
         }
     }
 

@@ -6,6 +6,7 @@
 mod connection;
 mod developer;
 mod pages;
+mod privacy;
 mod sound;
 mod system;
 
@@ -62,6 +63,7 @@ pub enum Message {
     Network(pages::network::Message),
     Sound(pages::sound::Message),
     Displays(pages::displays::Message),
+    Privacy(pages::privacy::Message),
     Keyboard(pages::keyboard::Message),
 }
 
@@ -76,6 +78,7 @@ struct Settings {
     network: pages::network::Model,
     sound: pages::sound::Model,
     displays: pages::displays::Model,
+    privacy: pages::privacy::Model,
     keyboard: pages::keyboard::Model,
 }
 
@@ -118,6 +121,7 @@ impl Settings {
             network: pages::network::Model::load(),
             sound: pages::sound::Model::load(),
             displays: pages::displays::Model::load(),
+            privacy: pages::privacy::Model::load(),
             keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
@@ -137,6 +141,7 @@ impl Settings {
             "network": (self.page == Page::Network).then(|| self.network.state()),
             "sound": (self.page == Page::Sound).then(|| self.sound.state()),
             "displays": (self.page == Page::Displays).then(|| self.displays.state()),
+            "privacy": (self.page == Page::Privacy).then(|| self.privacy.state()),
         });
         // In one step, so that a reader never sees half of it.
         let path = std::path::PathBuf::from(path);
@@ -185,6 +190,12 @@ impl Settings {
             Page::Network => self.network.shown().map(Message::Network),
             Page::Sound => self.sound.shown().map(Message::Sound),
             Page::Displays => self.displays.shown().map(Message::Displays),
+            Page::Privacy => self.privacy.shown().map(Message::Privacy),
+            // Another page may have changed Amity's settings since this one was made.
+            Page::Amity => {
+                self.amity = pages::amity::Model::load();
+                Task::none()
+            }
             _ => Task::none(),
         }
     }
@@ -224,6 +235,7 @@ impl Settings {
             Message::Network(message) => return self.network.update(message).map(Message::Network),
             Message::Sound(message) => return self.sound.update(message).map(Message::Sound),
             Message::Displays(message) => return self.displays.update(message).map(Message::Displays),
+            Message::Privacy(message) => return self.privacy.update(message).map(Message::Privacy),
             Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
@@ -286,6 +298,7 @@ impl Settings {
             Page::Network => pages::network::view(&self.network).map(Message::Network),
             Page::Sound => pages::sound::view(&self.sound).map(Message::Sound),
             Page::Displays => pages::displays::view(&self.displays).map(Message::Displays),
+            Page::Privacy => pages::privacy::view(&self.privacy).map(Message::Privacy),
             Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
             other => pages::placeholder(other),
         };

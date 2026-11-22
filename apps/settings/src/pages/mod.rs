@@ -7,6 +7,7 @@ pub mod developer;
 pub mod displays;
 pub mod keyboard;
 pub mod network;
+pub mod privacy;
 pub mod sound;
 pub mod storage;
 
