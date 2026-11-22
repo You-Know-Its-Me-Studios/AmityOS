@@ -25,6 +25,7 @@ $screens = @(
     @{ Id = '02' },
     @{ Id = '09' },
     @{ Id = '14' },
+    @{ Id = '10'; Env = $place; Client = "$settings --page about" },
     @{ Id = '20' },
     @{ Id = '23' },
     @{ Id = '15' },

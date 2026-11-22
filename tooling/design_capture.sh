@@ -216,6 +216,10 @@ main() {
                         request "/click?${found/ /,}" >/dev/null; sleep 0.4 ;;
                     layer) until_state "\"$rest\"" || { echo "FAIL: no surface $rest"; status=1; break; }; sleep 0.5 ;;
                     wait) sleep "$rest" ;;
+                    # Another program of the computer, started in the session as the client is.
+                    start)
+                        on_stand_in_computer "$runtime/computer"                             env -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME "${session[@]}"                             WAYLAND_DISPLAY="$socket" "${extra[@]}" $rest >>"$runtime/client.log" 2>&1 &
+                        sleep 2 ;;
                     amity) echo "$rest" >"$runtime/link" ;;
                     notify) eval "notify-send $rest" >/dev/null 2>&1 & sleep 0.6 ;;
                     crash)

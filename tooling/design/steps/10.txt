@@ -1,0 +1,16 @@
+# The workspace overview (10) with the computer's own windows: Settings, and a terminal
+# started beside it.
+start foot
+wait 2
+# Settings has the keyboard, as the reference's large window has it.
+click 300,760
+key super+Tab
+layer amity-overview
+wait 2
+# The snap layouts of the terminal, opened with a secondary press on its picture where the
+# reference has their top left corner (its picture stands lower here), the pointer on the
+# zone the reference lights: the right third of "two thirds and a third".
+click 1018,360,right
+layer amity-snap
+pointer 1176,426
+wait 1

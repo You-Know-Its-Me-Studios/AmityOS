@@ -1,0 +1,40 @@
+# The workspace overview and the snap layouts (10). The capture shows the computer's own
+# workspaces and windows: Personal alone, whose card stands where the reference's visible
+# workspace's card stands, Settings and a terminal.
+# The background: the desktop blurred and veiled.
+10 p 30,30 200,450 1300,300 30,880
+# The visible workspace's card: its ring, glow and fill, its corner and its label.
+10 v 655 20 32
+10 h 85 545 570
+10 corner 556,28 tl
+10 words 580,148,740,172
+# The card for a new workspace stands after the cards: one card here, three there.
+10 moved -216,0
+10 h 50 950 1110
+10 v 1044 20 150
+10 text 1010,55,1070,110
+10 moved 0,0
+# The chosen window's frame and its title: the window is another, so they stand lower.
+10 moved find 200,250,240,270 40,120
+10 v 500 220 270
+10 corner 214,258 tl
+10 moved 0,0
+10 moved find 205,228,240,252 40,120
+10 text 205,228,232,252
+10 moved 0,0
+# The keys at the bottom.
+10 h 862 420 1020
+10 text 525,850,590,876
+10 text 700,850,830,876
+10 text 920,850,1010,876
+# The snap layouts, opened lower than in the reference (the terminal's picture stands
+# lower).
+10 moved 0,56
+10 corner 1018,304 tl
+10 v 1100 295 525
+10 h 370 1020 1285
+10 h 440 1020 1285
+10 text 1030,318,1130,336
+10 text 1036,472,1062,496
+10 text 1080,466,1270,502
+10 moved 0,0
