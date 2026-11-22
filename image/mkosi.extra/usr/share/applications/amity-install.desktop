@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install an application
+Comment=Shows what an application is and asks for before it is installed
+NoDisplay=true
+MimeType=application/vnd.flatpak.ref;
+# The shell shows the install dialog (design screenshot 22); this only hands it the file.
+Exec=dbus-send --session --type=method_call --dest=org.amityos.Shell /org/amityos/Shell org.amityos.Shell.Install string:%f
