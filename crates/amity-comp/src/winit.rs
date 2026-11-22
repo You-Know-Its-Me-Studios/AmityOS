@@ -247,6 +247,8 @@ pub fn run_winit() {
             state.pre_repaint(&output, frame_target);
             // The workspace overview's windows drawn small.
             let thumbnails = state.overview_thumbnails(&output);
+            // A screenshot or a recording wants the frame.
+            let wants_frame = state.wants_frame(&output);
 
             let backend = &mut state.backend_data.backend;
 
@@ -441,6 +443,16 @@ pub fn run_winit() {
                     state.running.store(false, Ordering::SeqCst);
                 }
                 Err(err) => warn!("Rendering error: {}", err),
+            }
+            // A screenshot or a recording wants the frame: drawn again without the pointer.
+            if wants_frame {
+                let read = crate::readback::read_back(
+                    state.backend_data.backend.renderer(),
+                    &output,
+                    &state.space,
+                    &thumbnails,
+                );
+                state.frame_read(&output, read);
             }
         }
 

@@ -1545,6 +1545,8 @@ impl AmityState<UdevData> {
         self.pre_repaint(&output, frame_target);
         // The workspace overview's windows drawn small.
         let thumbnails = self.overview_thumbnails(&output);
+        // A screenshot or a recording wants the frame.
+        let wants_frame = self.wants_frame(&output);
 
         let device = if let Some(device) = self.backend_data.backends.get_mut(&node) {
             device
@@ -1614,6 +1616,9 @@ impl AmityState<UdevData> {
             self.show_window_preview,
             &thumbnails,
         );
+        // It is drawn again without the pointer and read back.
+        let read =
+            wants_frame.then(|| crate::readback::read_back(&mut renderer, &output, &self.space, &thumbnails));
         let reschedule = match result {
             Ok((has_rendered, states)) => {
                 let dmabuf_feedback = surface.dmabuf_feedback.clone();
@@ -1676,6 +1681,9 @@ impl AmityState<UdevData> {
         } else {
             let elapsed = start.elapsed();
             tracing::trace!(?elapsed, "rendered surface");
+        }
+        if let Some(read) = read {
+            self.frame_read(&output, read);
         }
 
         profiling::finish_frame!();

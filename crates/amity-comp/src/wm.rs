@@ -517,6 +517,157 @@ impl<BackendData: Backend> AmityState<BackendData> {
             .collect()
     }
 
+    /// The name of the output the pointer is on.
+    pub fn pointer_output_name(&self) -> Option<String> {
+        self.space
+            .output_under(self.pointer.current_location())
+            .next()
+            .or_else(|| self.space.outputs().next())
+            .map(|output| output.name())
+    }
+
+    /// Whether `output`'s frame should be read back after drawing: a screenshot or a
+    /// recording wants it.
+    pub fn wants_frame(&self, output: &Output) -> bool {
+        let name = output.name();
+        self.shell_capture
+            .as_ref()
+            .is_some_and(|(wanted, _)| *wanted == name)
+            || self
+                .recorder
+                .as_ref()
+                .is_some_and(|recorder| recorder.output == name && recorder.due())
+    }
+
+    /// A frame of `output` was read back: it goes to the recording, and to the file of a
+    /// screenshot the shell asked for, which is then told.
+    pub fn frame_read(
+        &mut self,
+        output: &Output,
+        read: Result<(Size<i32, smithay::utils::Physical>, Vec<u8>), String>,
+    ) {
+        let name = output.name();
+        if let (Ok((size, pixels)), Some(recorder)) = (&read, self.recorder.as_mut()) {
+            if recorder.output == name {
+                recorder.frame(pixels, size.w as u32);
+            }
+        }
+        let Some((_, path)) = self.shell_capture.take_if(|(wanted, _)| *wanted == name) else {
+            return;
+        };
+        let answer = match read.and_then(|(size, pixels)| {
+            crate::readback::write_ppm(&path, size, &pixels)
+                .map(|()| size)
+                .map_err(|error| error.to_string())
+        }) {
+            Ok(size) => amity_ipc::CompositorMessage::Captured {
+                path: path.display().to_string(),
+                width: size.w as u32,
+                height: size.h as u32,
+                error: None,
+            },
+            Err(error) => amity_ipc::CompositorMessage::Captured {
+                path: path.display().to_string(),
+                width: 0,
+                height: 0,
+                error: Some(error),
+            },
+        };
+        self.shell_send(&answer);
+        for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+            self.backend_data.reset_buffers(&output);
+        }
+    }
+
+    /// The shell asks for a screenshot of the screen the pointer is on.
+    pub fn capture_for_shell(&mut self, path: String) {
+        let path = std::path::PathBuf::from(path);
+        match self.pointer_output_name() {
+            Some(name) => {
+                self.shell_capture = Some((name, path));
+                for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+                    self.backend_data.reset_buffers(&output);
+                }
+            }
+            None => self.shell_send(&amity_ipc::CompositorMessage::Captured {
+                path: path.display().to_string(),
+                width: 0,
+                height: 0,
+                error: Some("there is no screen".to_owned()),
+            }),
+        }
+    }
+
+    /// The shell asks for a recording of the screen the pointer is on, or of a part of it.
+    pub fn record_for_shell(&mut self, path: String, region: Option<[i32; 4]>) {
+        let path = std::path::PathBuf::from(path);
+        let started = (|| {
+            if self.recorder.is_some() || self.finishing.is_some() {
+                return Err("a recording is already being made".to_owned());
+            }
+            let name = self.pointer_output_name().ok_or("there is no screen")?;
+            let output = self
+                .space
+                .outputs()
+                .find(|output| output.name() == name)
+                .cloned()
+                .ok_or("there is no screen")?;
+            let mode = output.current_mode().ok_or("the screen has no mode")?;
+            let size = output.current_transform().transform_size(mode.size);
+            let scale = output.current_scale().fractional_scale();
+            let (width, height) = (size.w as u32, size.h as u32);
+            let part = match region {
+                Some([x, y, w, h]) => {
+                    let x = ((f64::from(x) * scale).round().max(0.0) as u32).min(width.saturating_sub(2));
+                    let y = ((f64::from(y) * scale).round().max(0.0) as u32).min(height.saturating_sub(2));
+                    let w = ((f64::from(w) * scale).round().max(2.0) as u32).min(width - x) & !1;
+                    let h = ((f64::from(h) * scale).round().max(2.0) as u32).min(height - y) & !1;
+                    (x, y, w, h)
+                }
+                None => (0, 0, width & !1, height & !1),
+            };
+            crate::recorder::Recorder::start(name, path.clone(), part)
+        })();
+        match started {
+            Ok(recorder) => self.recorder = Some(recorder),
+            Err(error) => self.shell_send(&amity_ipc::CompositorMessage::Recorded {
+                path: path.display().to_string(),
+                error: Some(error),
+            }),
+        }
+    }
+
+    /// The shell ends the recording: the encoder finishes on a thread of its own, and the
+    /// shell is told when it has (`recording_tick`).
+    pub fn stop_recording(&mut self) {
+        if let Some(recorder) = self.recorder.take() {
+            let path = recorder.path.clone();
+            self.finishing = std::thread::Builder::new()
+                .name("amity-recording-end".to_owned())
+                .spawn(move || (path, recorder.finish()))
+                .ok();
+        }
+    }
+
+    /// Once a second: a recording that finished is reported to the shell.
+    pub fn recording_tick(&mut self) {
+        if !self.finishing.as_ref().is_some_and(|thread| thread.is_finished()) {
+            return;
+        }
+        if let Some(thread) = self.finishing.take() {
+            let (path, result) = thread.join().unwrap_or_else(|_| {
+                (
+                    std::path::PathBuf::new(),
+                    Err("the recording stopped unexpectedly".to_owned()),
+                )
+            });
+            self.shell_send(&amity_ipc::CompositorMessage::Recorded {
+                path: path.display().to_string(),
+                error: result.err(),
+            });
+        }
+    }
+
     /// Puts window `id` into a zone of a snap layout and gives it the keyboard.
     pub fn snap_window(&mut self, id: u64, layout: u8, zone: u8) {
         let Some(window) = self.window_by_id(id) else {

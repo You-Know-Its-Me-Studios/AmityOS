@@ -319,6 +319,9 @@ pub fn run_headless() {
         state.pre_repaint(&output, frame_target);
 
         let thumbnails = state.overview_thumbnails(&output);
+        // A screenshot or a recording wants the frame drawn now.
+        let wants_frame = state.wants_frame(&output);
+        let mut read = None;
         let space = &state.space;
         let glass = &state.glass;
         let data = &mut state.backend_data;
@@ -371,6 +374,21 @@ pub fn run_headless() {
                                 Err(err) => warn!(%err, "could not read the frame back"),
                             }
                         }
+                        if wants_frame {
+                            read = Some(
+                                data.renderer
+                                    .copy_framebuffer(
+                                        &framebuffer,
+                                        Rectangle::from_size((width, height).into()),
+                                        Fourcc::Abgr8888,
+                                    )
+                                    .and_then(|mapping| {
+                                        data.renderer.map_texture(&mapping).map(<[u8]>::to_vec)
+                                    })
+                                    .map(|pixels| (data.size, pixels))
+                                    .map_err(|error| error.to_string()),
+                            );
+                        }
                         Some((damaged, states))
                     }
                     Err(err) => {
@@ -396,6 +414,9 @@ pub fn run_headless() {
                 );
             }
             state.post_repaint(&output, frame_target, None, &states);
+        }
+        if let Some(read) = read {
+            state.frame_read(&output, read);
         }
 
         if event_loop.dispatch(Some(FRAME), &mut state).is_err() {

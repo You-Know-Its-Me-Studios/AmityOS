@@ -136,6 +136,10 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 self.shell_send(&CompositorMessage::Overview);
             }
             KeyAction::StepWorkspace(step) => self.shell_send(&CompositorMessage::StepWorkspace { step }),
+            KeyAction::Screenshot => {
+                self.switcher_cancel();
+                self.shell_send(&CompositorMessage::Screenshot);
+            }
             KeyAction::SnapLayouts => {
                 // Where the window is on its output: the shell shows the layouts beside it.
                 let (id, place) = self
@@ -1301,6 +1305,8 @@ pub enum KeyAction {
     StepWorkspace(i32),
     /// Show the snap layouts for the active window.
     SnapLayouts,
+    /// Open the capture tool (the shell shows it).
+    Screenshot,
     /// Consume the key and do nothing.
     None,
 }

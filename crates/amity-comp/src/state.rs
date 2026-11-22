@@ -219,6 +219,11 @@ pub struct AmityState<BackendData: Backend + 'static> {
     /// The windows the workspace overview draws small, in logical pixels of the overview's
     /// surface; empty while it is closed.
     pub overview: Vec<amity_ipc::Thumbnail>,
+    /// A screenshot the shell asked for: the output's name and the file to write.
+    pub shell_capture: Option<(String, std::path::PathBuf)>,
+    /// The recording in progress, and one that is being finished.
+    pub recorder: Option<crate::recorder::Recorder>,
+    pub finishing: Option<std::thread::JoinHandle<(std::path::PathBuf, Result<std::path::PathBuf, String>)>>,
     /// The shell process and its private channel.
     pub shell: ShellLink,
     /// True when this compositor is the user's session (DRM/KMS), false when
@@ -729,6 +734,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 )),
                 |_, _, state| {
                     state.displays_tick();
+                    state.recording_tick();
                     // The session's records are kept up to date.
                     state.restore_tick();
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
@@ -822,6 +828,9 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             visible_space: amity_spaces::places::PERSONAL,
             restorer: crate::restore::Restorer::default(),
             overview: Vec::new(),
+            shell_capture: None,
+            recorder: None,
+            finishing: None,
             shell: ShellLink::default(),
             session_owner: false,
             work_areas: HashMap::new(),

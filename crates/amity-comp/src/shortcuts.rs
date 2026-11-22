@@ -64,6 +64,7 @@ fn key_action(bound: &Bound) -> Option<KeyAction> {
         Bound::Action(Action::NextWorkspace) => KeyAction::StepWorkspace(1),
         Bound::Action(Action::PreviousWorkspace) => KeyAction::StepWorkspace(-1),
         Bound::Action(Action::SnapLayouts) => KeyAction::SnapLayouts,
+        Bound::Action(Action::Screenshot) => KeyAction::Screenshot,
         // The user's own shortcuts are numbered where the bindings are put together.
         Bound::Action(_) | Bound::Custom(_) => return None,
     })

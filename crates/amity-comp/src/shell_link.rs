@@ -265,6 +265,9 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 }
             }
             ShellMessage::Snap { id, layout, zone } => self.snap_window(id, layout, zone),
+            ShellMessage::Capture { path } => self.capture_for_shell(path),
+            ShellMessage::Record { path, region } => self.record_for_shell(path, region),
+            ShellMessage::StopRecording => self.stop_recording(),
             ShellMessage::Close { id } => {
                 if let Some(window) = self.window_by_id(id) {
                     self.close_window(&window);
