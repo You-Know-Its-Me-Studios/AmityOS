@@ -49,7 +49,9 @@ $screens = @(
     @{ Id = '37'; Env = $place; Client = "$settings --page updates" },
     @{ Id = '38'; Env = $place; Client = "$settings --page about" },
     # The Editor on the stand-in computer's documents, where the reference has its window.
-    @{ Id = '19'; Env = @('AMITY_COMP_HEADLESS_PLACE=60,28', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/editor-documents' }
+    @{ Id = '19'; Env = @('AMITY_COMP_HEADLESS_PLACE=60,28', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/editor-documents' },
+    # The file chooser over the Editor, which asks where to save its untitled document.
+    @{ Id = '21'; Env = @('AMITY_COMP_HEADLESS_PLACE=12,12'); Client = '/mnt/f/AmityOS/tooling/stand-ins/save-as-documents' }
 )
 
 if (-not $NoBuild) {

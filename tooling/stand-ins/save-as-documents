@@ -1,0 +1,21 @@
+#!/bin/bash
+# The stand-in computer's project for the file chooser (design screenshot 21): a workspace
+# ~/projects/garden-app with notes in its docs folder, changed on days before today. Then
+# starts the Editor with an untitled document. For captures and checks:
+#
+#   save-as-documents [EDITOR]     (default /work/target/release/amity-editor)
+set -eu
+editor=${1:-/work/target/release/amity-editor}
+project=$HOME/projects/garden-app
+mkdir -p "$project/docs/designs" "$project/src"
+echo '{ "name": "garden-app" }' >"$project/package.json"
+echo 'export {}' >"$project/src/index.js"
+printf '# Watering\n\nMornings, twice a week.\n' >"$project/docs/watering-notes.md"
+printf '# Layout\n\nHerbs by the rail.\n' >"$project/docs/layout-notes.md"
+printf '# Roadmap\n\n- Spring beds\n' >"$project/docs/roadmap.md"
+touch -d '3 days ago' "$project/docs/designs"
+touch -d '10 days ago' "$project/docs/watering-notes.md"
+touch -d '13 days ago' "$project/docs/layout-notes.md"
+touch -d '23 days ago' "$project/docs/roadmap.md"
+touch -d '1 hour ago' "$project/package.json" "$project"
+exec "$editor"

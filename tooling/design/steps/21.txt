@@ -1,0 +1,17 @@
+# The file chooser (21): the Editor's untitled document gets a heading and a few lines,
+# Ctrl+Shift+S asks where to save it (named after its heading), and the suggestion is
+# taken: the dialog shows the stand-in project's docs folder.
+type # Planting notes
+key Return
+key Return
+type ## Goals
+key Return
+type - Seedlings out by the second week of May
+key Return
+type - Amity reminds me to water on hot days
+wait 1
+key ctrl+shift+s
+layer amity-chooser
+wait 2
+click 470,268
+wait 1

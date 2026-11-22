@@ -96,7 +96,8 @@ for _ in range(tries):
         editor = read(os.path.join(runtime, 'editor.json'))
         power = read(os.path.join(runtime, 'shell.json')).get('power')
         recovery = os.listdir(os.path.join(runtime, 'state/editor/recovery')) if os.path.isdir(os.path.join(runtime, 'state/editor/recovery')) else []
-        names = dict(comp=comp, editor=editor, power=power, plan=text('plan.md'), shopping=text('shopping.txt'), recovery=recovery)
+        chooser = read(os.path.join(runtime, 'shell.json')).get('chooser')
+        names = dict(comp=comp, editor=editor, power=power, chooser=chooser, os=os, folder=folder, plan=text('plan.md'), shopping=text('shopping.txt'), recovery=recovery)
         shown = {key: value for key, value in editor.items() if key != 'text'}
         last = {'editor': shown, 'power': power, 'focus': comp.get('keyboard_focus'),
                 'windows': [(w.get('app_id'), w.get('geometry')) for w in comp.get('windows', [])]}
@@ -198,7 +199,21 @@ PY
     key ctrl+w
     check "without changes it closes at once" shows 'editor["closing"] is None and len(editor["tabs"]) == 2 and editor["tabs"][0]["name"] == "shopping.txt"'
 
+    # --- opening and saving through the file chooser (the shell's, screenshot 21)
+    key ctrl+o
+    check "Ctrl+O asks the file chooser, which starts in the document's folder"         shows 'chooser is not None and chooser["mode"].startswith("Open") and chooser["folder"] == folder'
+    type_text "plan.md"
+    key Return
+    check "the file chosen opens in a tab"         shows 'chooser is None and len(editor["tabs"]) == 3 and editor["tabs"][editor["active"]]["name"] == "plan.md"'
+    key ctrl+n
+    type_text "# Seed list"
+    key ctrl+s
+    check "saving an untitled document asks where, named after its heading"         shows 'chooser is not None and chooser["mode"] == "Save" and chooser["name"] == "seed-list.md"'
+    key Return
+    check "it is saved there, and its tab takes the file's name"         shows 'chooser is None and editor["tabs"][editor["active"]]["name"] == "seed-list.md" and not editor["tabs"][editor["active"]]["modified"] and os.path.isfile(folder + "/seed-list.md")'
+
     # --- changes come back after the Editor was killed
+    click 104 92
     key ctrl+End
     type_text " rope"
     WAIT=8 check "the list's change is kept" shows 'editor["tabs"][0]["autosaved"]'
