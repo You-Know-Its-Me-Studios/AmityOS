@@ -159,6 +159,8 @@ icons! {
     Folder => "own/folder",
     // A flatter folder with a plus: "New folder" in the desktop's menu (screenshot 20).
     FolderAdd => "own/folder-plus",
+    // A filled folder: folders in the file chooser's list (screenshot 21).
+    FolderFill => "own/folder-fill",
     GridPlus => "own/grid-plus",
     GridRound => "own/grid-round",
     Keyboard => "own/keyboard",
