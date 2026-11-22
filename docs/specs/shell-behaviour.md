@@ -267,6 +267,14 @@ Every application the shell starts runs in a service of its own (`amity_apps::la
 - "Include recovery details in report" (ticked): the report has the command line it was started with (what it had open).
 - "Send report" keeps the report in `~/.local/state/amityos/crash-reports`, where it waits until AmityOS can send reports (Phase 8), and says so in place of the box. "Close" and Escape close the dialog; "Reopen" and Enter start the application again.
 
+### 2.20 Installing an application and permission prompts (redesign)
+
+Design screenshot 22. Checked by `tooling/install_test.sh` on the headless compositor with the stand-in computer's Flatpak.
+
+`org.amityos.Shell.Install(s)` (the handler of `.flatpakref` files calls it) opens the install dialog (`amity-install`, overlay layer, with the keyboard, over the desktop veiled down to the taskbar). `crates/amity-shell/src/install.rs` reads what Flatpak says (`flatpak remote-info`, its metadata) and what the remote's AppStream data says (publisher, verification, icon), and installs with `flatpak install --user`, then `flatpak override --user` for each permission turned off. Escape cancels, Enter installs.
+
+The shell serves `org.freedesktop.impl.portal.Access` as `org.freedesktop.impl.portal.desktop.amity` on a connection of its own. Each `AccessDialog` call shows the permission prompt (`amity-permission`, overlay layer, 180 from the right and 137 from the top); the call is answered when the user chooses: 0 for Allow once and Always allow, 1 for Deny or Escape, 2 when the shell could not ask.
+
 ### 2.19 The capture tool (redesign)
 
 Design screenshot 26. Checked by `tooling/capture_test.sh` on the headless compositor.

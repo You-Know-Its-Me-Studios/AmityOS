@@ -62,6 +62,13 @@
     "percent_over_8": 32.72,
     "percent_over_32": 11.72
   },
+  "22": {
+    "reference": "22 - Install & Permission Prompt.png",
+    "comparison": "22-install-permission-prompt.jpg",
+    "mean_difference": 3.356,
+    "percent_over_8": 2.83,
+    "percent_over_32": 2.11
+  },
   "23": {
     "reference": "23 - Crash Dialog.png",
     "comparison": "23-crash-dialog.jpg",
