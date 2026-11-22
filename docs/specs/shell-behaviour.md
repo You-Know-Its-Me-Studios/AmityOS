@@ -267,6 +267,16 @@ Every application the shell starts runs in a service of its own (`amity_apps::la
 - "Include recovery details in report" (ticked): the report has the command line it was started with (what it had open).
 - "Send report" keeps the report in `~/.local/state/amityos/crash-reports`, where it waits until AmityOS can send reports (Phase 8), and says so in place of the box. "Close" and Escape close the dialog; "Reopen" and Enter start the application again.
 
+### 2.18 The workspace overview and the snap layouts (redesign)
+
+Design screenshot 10. Checked by `tooling/overview_test.sh` on the headless compositor.
+
+Super+Tab (the shortcut's setting) makes the compositor tell the shell, which opens the overview: a surface on the top layer (`amity-overview`) covering the screen the pointer is on, with the keyboard, over the desktop blurred (scrim glass) and veiled. The shell works out where each part stands (`crates/amity-shell/src/overview.rs`) and sends the compositor the rectangles of the windows to draw (`Overview`, protocol 7); the compositor draws each window's picture fitted into its rectangle above the overview's surface and below the shell's popups, and draws no window where it is while the overview is open. Window places come with the window list (`place`), including those of minimized windows and of windows in workspaces that are not shown.
+
+The workspaces' cards stand centred in a row at the top with the card for a new workspace; the visible one has the accent ring and a halo. The visible workspace's windows stand below in up to four rows: the rows that let the windows be largest are chosen, every window scaled by the same amount and never above half its size, rows centred, each window with its application's picture and title above it. The window with the keyboard is framed when the overview opens; arrows move the frame, Enter or a press brings a window forward and closes the overview. A press on another workspace's card shows it and keeps the overview open; "New" opens Settings on Desktops & workspaces with the editor of a new workspace. Super with an arrow, or the next and previous workspace's shortcuts anywhere (Super+Ctrl+arrows), step through the workspaces in their order.
+
+The snap layouts (`amity-snap`, overlay layer) open with Super+Z beside the window with the keyboard, or beside the framed window in the overview, or at the pointer after a secondary press on a window in the overview. Six layouts (`amity_ipc::snap::LAYOUTS`) are drawn as tiles of their zones; the zone under the pointer is lit and a press sends `Snap`: the compositor puts the window into that zone of its screen's work area (it is tiled on all four sides) and gives it the keyboard. "Let Amity arrange this workspace" asks Amity with the workspace's name and its windows' titles and shows the answer in a notification.
+
 ### 2.17 Workspaces (redesign)
 
 Design screenshots 29 and 01. Checked by `tooling/spaces_test.sh` on the headless compositor.

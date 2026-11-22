@@ -2,7 +2,7 @@
   "01": {
     "reference": "01 - Desktop.png",
     "comparison": "01-desktop.jpg",
-    "mean_difference": 2.641,
+    "mean_difference": 2.639,
     "percent_over_8": 2.72,
     "percent_over_32": 1.42
   },
@@ -23,8 +23,8 @@
   "07": {
     "reference": "07 - Settings.png",
     "comparison": "07-settings.jpg",
-    "mean_difference": 2.708,
-    "percent_over_8": 2.96,
+    "mean_difference": 2.713,
+    "percent_over_8": 2.97,
     "percent_over_32": 2.06
   },
   "09": {
@@ -34,130 +34,137 @@
     "percent_over_8": 15.96,
     "percent_over_32": 5.31
   },
+  "10": {
+    "reference": "10 - Workspace Overview & Snapping.png",
+    "comparison": "10-workspace-overview-snapping.jpg",
+    "mean_difference": 21.427,
+    "percent_over_8": 39.68,
+    "percent_over_32": 11.64
+  },
   "14": {
     "reference": "14 - Shut Down & Restart.png",
     "comparison": "14-shut-down-restart.jpg",
-    "mean_difference": 6.819,
+    "mean_difference": 6.82,
     "percent_over_8": 17.87,
-    "percent_over_32": 2.33
+    "percent_over_32": 2.34
   },
   "15": {
     "reference": "15 - Amity Offline.png",
     "comparison": "15-amity-offline.jpg",
-    "mean_difference": 2.419,
+    "mean_difference": 2.421,
     "percent_over_8": 1.55,
     "percent_over_32": 1.24
   },
   "20": {
     "reference": "20 - Right-click Menus.png",
     "comparison": "20-right-click-menus.jpg",
-    "mean_difference": 16.048,
+    "mean_difference": 16.053,
     "percent_over_8": 32.72,
     "percent_over_32": 11.72
   },
   "23": {
     "reference": "23 - Crash Dialog.png",
     "comparison": "23-crash-dialog.jpg",
-    "mean_difference": 4.781,
+    "mean_difference": 4.785,
     "percent_over_8": 4.14,
     "percent_over_32": 2.91
   },
   "24": {
     "reference": "24 - Wi-Fi Picker.png",
     "comparison": "24-wi-fi-picker.jpg",
-    "mean_difference": 9.87,
-    "percent_over_8": 18.47,
-    "percent_over_32": 6.76
+    "mean_difference": 10.551,
+    "percent_over_8": 20.15,
+    "percent_over_32": 7.8
   },
   "25": {
     "reference": "25 - Calendar Popover.png",
     "comparison": "25-calendar-popover.jpg",
-    "mean_difference": 3.0,
-    "percent_over_8": 2.23,
-    "percent_over_32": 1.66
+    "mean_difference": 3.032,
+    "percent_over_8": 2.25,
+    "percent_over_32": 1.68
   },
   "27": {
     "reference": "27 - Keyboard Shortcuts.png",
     "comparison": "27-keyboard-shortcuts.jpg",
-    "mean_difference": 2.67,
-    "percent_over_8": 1.86,
-    "percent_over_32": 1.36
+    "mean_difference": 2.627,
+    "percent_over_8": 1.82,
+    "percent_over_32": 1.31
   },
   "28": {
     "reference": "28 - Settings - Appearance.png",
     "comparison": "28-settings-appearance.jpg",
-    "mean_difference": 2.313,
+    "mean_difference": 2.314,
     "percent_over_8": 2.59,
     "percent_over_32": 1.69
   },
   "29": {
     "reference": "29 - Settings - Desktops & Workspaces.png",
     "comparison": "29-settings-desktops-workspaces.jpg",
-    "mean_difference": 6.743,
+    "mean_difference": 6.746,
     "percent_over_8": 8.27,
     "percent_over_32": 3.62
   },
   "30": {
     "reference": "30 - Settings - Displays.png",
     "comparison": "30-settings-displays.jpg",
-    "mean_difference": 5.191,
+    "mean_difference": 5.193,
     "percent_over_8": 9.81,
     "percent_over_32": 2.62
   },
   "31": {
     "reference": "31 - Settings - Network & Wi-Fi.png",
     "comparison": "31-settings-network-wi-fi.jpg",
-    "mean_difference": 2.722,
+    "mean_difference": 2.723,
     "percent_over_8": 2.69,
     "percent_over_32": 1.94
   },
   "32": {
     "reference": "32 - Settings - Sound.png",
     "comparison": "32-settings-sound.jpg",
-    "mean_difference": 2.417,
+    "mean_difference": 2.418,
     "percent_over_8": 2.45,
     "percent_over_32": 1.71
   },
   "33": {
     "reference": "33 - Settings - Keyboard & Shortcuts.png",
     "comparison": "33-settings-keyboard-shortcuts.jpg",
-    "mean_difference": 3.322,
-    "percent_over_8": 3.36,
-    "percent_over_32": 2.11
+    "mean_difference": 3.061,
+    "percent_over_8": 3.2,
+    "percent_over_32": 1.95
   },
   "34": {
     "reference": "34 - Settings - Privacy & Permissions.png",
     "comparison": "34-settings-privacy-permissions.jpg",
-    "mean_difference": 4.236,
+    "mean_difference": 4.238,
     "percent_over_8": 4.21,
     "percent_over_32": 2.95
   },
   "35": {
     "reference": "35 - Settings - Storage.png",
     "comparison": "35-settings-storage.jpg",
-    "mean_difference": 5.954,
+    "mean_difference": 5.959,
     "percent_over_8": 6.54,
     "percent_over_32": 3.61
   },
   "36": {
     "reference": "36 - Settings - Developer.png",
     "comparison": "36-settings-developer.jpg",
-    "mean_difference": 3.623,
+    "mean_difference": 3.626,
     "percent_over_8": 3.61,
     "percent_over_32": 2.25
   },
   "37": {
     "reference": "37 - Settings - Updates.png",
     "comparison": "37-settings-updates.jpg",
-    "mean_difference": 5.999,
+    "mean_difference": 6.0,
     "percent_over_8": 6.81,
     "percent_over_32": 3.74
   },
   "38": {
     "reference": "38 - Settings - About AmityOS.png",
     "comparison": "38-settings-about-amityos.jpg",
-    "mean_difference": 3.07,
+    "mean_difference": 3.069,
     "percent_over_8": 2.97,
-    "percent_over_32": 2.11
+    "percent_over_32": 2.12
   }
 }
