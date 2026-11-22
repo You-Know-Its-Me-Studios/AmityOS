@@ -324,6 +324,8 @@ pub enum Dim {
     None,
     /// A dialog of the shell stands on the desktop (design screenshot 15).
     Dialog,
+    /// The dialog that says an application quit unexpectedly (design screenshot 23).
+    Crash,
     /// An application window is open.
     Window,
 }
@@ -377,6 +379,34 @@ pub struct Toast {
     /// Until when it stays at the top right; `None` until it is taken away. It stays in
     /// the notification centre either way.
     pub until: Option<std::time::Instant>,
+}
+
+/// The dialog that says an application quit unexpectedly (design screenshot 23).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CrashDialog {
+    /// The application's name, and its desktop file's id when it is installed.
+    pub name: String,
+    pub entry: Option<String>,
+    /// How its service ended.
+    pub ended: Option<crate::crash::Ended>,
+    /// The words under the title.
+    pub body: String,
+    /// What Amity says about it.
+    pub amity_title: String,
+    pub amity_text: String,
+    /// "Technical details": open, and its lines (a label, a value, a place).
+    pub details_open: bool,
+    pub lines: Vec<(String, String, String)>,
+    /// Whether the report has what the application had open (its command line).
+    pub include: bool,
+    /// What became of the report, once it was asked for.
+    pub sent: Option<String>,
+    /// Whether it can be started again (it is installed).
+    pub reopen: bool,
+    /// The crash report, once systemd-coredump has it.
+    pub report: Option<crate::crash::Report>,
+    /// How long it had been running, when the shell started it.
+    pub uptime: Option<std::time::Duration>,
 }
 
 /// What the power dialog can do.

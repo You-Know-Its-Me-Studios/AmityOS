@@ -32,14 +32,14 @@ use crate::{
         time_ago, tools, without_credentials,
     },
     model::{
-        AmityLink, AppButton, CalendarState, ControlCentre, DesktopItem, Dim, FoundFile, LauncherAction,
-        LauncherMode, LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press,
-        Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind, WifiPicker,
-        WorkspaceKind,
+        AmityLink, AppButton, CalendarState, ControlCentre, CrashDialog, DesktopItem, Dim, FoundFile,
+        LauncherAction, LauncherMode, LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice,
+        PowerDialog, Press, Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind,
+        WifiPicker, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        calendar, control, launcher, menu, offline, overlay, power, sheet, taskbar, toast, wifi,
+        calendar, control, crash, launcher, menu, offline, overlay, power, sheet, taskbar, toast, wifi,
     },
 };
 
@@ -336,6 +336,14 @@ pub enum Message {
     SliderDone(usize, Option<String>),
     /// A secondary press on the desktop, where it was.
     DesktopMenu(Point),
+    /// The crash report of a service, once systemd-coredump has it (or not).
+    CrashReport(String, Option<crate::crash::Report>),
+    CrashAsk,
+    CrashDetails,
+    CrashInclude,
+    CrashClose,
+    CrashSend,
+    CrashReopen,
     /// A secondary press on a taskbar button: which, and where it stands in the bar.
     AppMenu(usize, iced::Rectangle),
     MenuChose(menu::Choice),
@@ -461,6 +469,17 @@ pub struct Shell {
     service: Option<zbus::Connection>,
     /// The notifications that are kept for the notification centre, the newest first.
     history: Vec<Toast>,
+    /// The dialog that says an application quit unexpectedly, and its surface.
+    crash: Option<CrashDialog>,
+    crash_surface: Option<window::Id>,
+    /// The services of the applications the shell started: their desktop file's id and
+    /// when they were started (the crash dialog names the application and says how long
+    /// it ran).
+    launched: std::collections::HashMap<String, (String, std::time::Instant)>,
+    /// The displays' numbers shown on them (Settings > Displays, "Identify displays"):
+    /// each surface with its number, and how many seconds they have left.
+    identify: Vec<(window::Id, u32)>,
+    identify_left: u8,
     /// The menu that is open (screenshot 20), its surface, and the place of its glass
     /// as the compositor was told.
     menu: Option<menu::Menu>,
@@ -770,6 +789,30 @@ fn alert() {
     }
 }
 
+/// The crash report that is kept for sending: the application, how it ended, the
+/// details, and with "recovery details" its command line.
+fn crash_report_text(dialog: &CrashDialog) -> String {
+    let mut text = format!("{} quit unexpectedly\n", dialog.name);
+    if let Some(ended) = &dialog.ended {
+        text.push_str(&format!(
+            "service: {}\nresult: {} ({} {})\n",
+            ended.unit, ended.result, ended.code, ended.status
+        ));
+    }
+    for (name, value, place) in &dialog.lines {
+        text.push_str(&format!("{name:<10}{value}  {place}\n"));
+    }
+    if let Some(report) = &dialog.report {
+        if dialog.include && !report.command.is_empty() {
+            text.push_str(&format!("command line: {}\n", report.command));
+        }
+        for frame in &report.frames {
+            text.push_str(&format!("  {}  {}\n", frame.function, frame.location));
+        }
+    }
+    text
+}
+
 /// Makes a folder or an empty file named `base` in `folder`, or "base 2", "base 3" when
 /// that is taken; never over what is there.
 fn make_unique(folder: &std::path::Path, base: &str, as_folder: bool) -> std::io::Result<PathBuf> {
@@ -917,6 +960,11 @@ impl Shell {
             service: None,
             history: Vec::new(),
             closing: Vec::new(),
+            crash: None,
+            crash_surface: None,
+            launched: std::collections::HashMap::new(),
+            identify: Vec::new(),
+            identify_left: 0,
             menu: None,
             menu_surface: None,
             menu_glass: None,
@@ -974,7 +1022,9 @@ impl Shell {
 
     /// How the wallpaper is veiled: by what stands on the desktop.
     fn dim(&self) -> Dim {
-        if self.windows.iter().any(|window| !window.minimized) {
+        if self.crash_surface.is_some() {
+            Dim::Crash
+        } else if self.windows.iter().any(|window| !window.minimized) {
             Dim::Window
         } else if self.offline_surface.is_some() {
             Dim::Dialog
@@ -1590,7 +1640,7 @@ impl Shell {
             return self.say_not_started("A terminal", "none is installed".to_owned());
         };
         entry.path = home_directory().filter(|home| home.is_dir());
-        match self.app_launcher.launch(&entry, &[]) {
+        match self.start_app(&entry, &[]) {
             Ok(_) => Task::none(),
             Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
         }
@@ -1626,7 +1676,7 @@ impl Shell {
             keywords: Vec::new(),
             source: PathBuf::new(),
         };
-        match self.app_launcher.launch(&entry, &[]) {
+        match self.start_app(&entry, &[]) {
             Ok(_) => Task::none(),
             Err(error) => self.say_not_started(&name, error.to_string()),
         }
@@ -1950,6 +2000,212 @@ impl Shell {
     }
 
     /// Reads what the control centre shows of the computer, off the interface's thread.
+    /// Starts an application and remembers its service, so that the crash dialog can
+    /// name it and say how long it ran.
+    fn start_app(
+        &mut self,
+        entry: &DesktopEntry,
+        targets: &[String],
+    ) -> Result<amity_apps::launch::CommandLine, amity_apps::LaunchError> {
+        let line = self.app_launcher.launch(entry, targets)?;
+        if let Some(unit) = &line.unit {
+            const KEPT: usize = 500;
+            if self.launched.len() >= KEPT {
+                if let Some(oldest) = self
+                    .launched
+                    .iter()
+                    .min_by_key(|(_, (_, started))| *started)
+                    .map(|(unit, _)| unit.clone())
+                {
+                    self.launched.remove(&oldest);
+                }
+            }
+            self.launched
+                .insert(unit.clone(), (entry.id.clone(), std::time::Instant::now()));
+        }
+        Ok(line)
+    }
+
+    /// An application's service ended: when it quit unexpectedly, the crash dialog says
+    /// so, and its report is asked for.
+    fn app_ended(&mut self, ended: crate::crash::Ended) -> Task<Message> {
+        let started = self.launched.remove(&ended.unit);
+        if !ended.is_crash() {
+            return Task::none();
+        }
+        // The application: the one the shell started in that service, else the
+        // installed application whose id the service's name holds.
+        let entry = started
+            .as_ref()
+            .and_then(|(id, _)| self.catalogue.iter().find(|entry| &entry.id == id))
+            .or_else(|| {
+                let component = ended.application()?;
+                self.catalogue
+                    .iter()
+                    .find(|entry| amity_apps::launch::unit_component(&entry.id) == component)
+            })
+            .cloned();
+        let name = entry
+            .as_ref()
+            .map(|entry| entry.name.clone())
+            .or_else(|| ended.application())
+            .unwrap_or_else(|| "An application".to_owned());
+        let uptime = started.map(|(_, at)| at.elapsed());
+        let (amity_title, amity_text) = match self.amity {
+            AmityLink::Cloud => (
+                "Amity can look at the crash".to_owned(),
+                "Ask Amity about it: it reads the crash report with you and says what to try.".to_owned(),
+            ),
+            _ => (
+                "Amity has not looked at the crash".to_owned(),
+                "Amity Cloud is not available yet. A stand-in answers in its place, and it cannot read crash reports.".to_owned(),
+            ),
+        };
+        let dialog = CrashDialog {
+            name,
+            reopen: entry.is_some(),
+            entry: entry.map(|entry| entry.id),
+            body: "Your other apps are fine.".to_owned(),
+            amity_title,
+            amity_text,
+            details_open: true,
+            lines: crate::crash::detail_lines(None, &ended, uptime),
+            include: true,
+            sent: None,
+            report: None,
+            uptime,
+            ended: Some(ended.clone()),
+        };
+        let open = self.open_crash(dialog);
+        // systemd-coredump writes its report a moment after the service ended.
+        let unit = ended.unit;
+        let read = on_worker(
+            {
+                let unit = unit.clone();
+                move || {
+                    for _ in 0..8 {
+                        if let Some(report) = crate::crash::read(&unit) {
+                            return Some(Some(report));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(750));
+                    }
+                    Some(None)
+                }
+            },
+            move |report: Option<Option<crate::crash::Report>>| {
+                Message::CrashReport(unit.clone(), report.flatten())
+            },
+        );
+        Task::batch([open, read])
+    }
+
+    /// Opens the crash dialog, in place of any other of the shell's dialogs.
+    fn open_crash(&mut self, dialog: CrashDialog) -> Task<Message> {
+        let close = Task::batch([
+            self.close_menu(),
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+            self.close_control(),
+        ]);
+        self.crash = Some(dialog);
+        if self.crash_surface.is_some() {
+            return close;
+        }
+        let id = window::Id::unique();
+        self.crash_surface = Some(id);
+        self.sync_taskbar_glass();
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-crash".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    fn close_crash(&mut self) -> Task<Message> {
+        self.crash = None;
+        match self.crash_surface.take() {
+            Some(id) => {
+                self.sync_taskbar_glass();
+                Task::done(Message::RemoveWindow(id))
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// The crash dialog while it is open (debug state).
+    pub fn crash_dialog(&self) -> Option<&CrashDialog> {
+        self.crash.as_ref()
+    }
+
+    /// Shows each display's number on it for three seconds, on a surface of its own on
+    /// that display (named by its connector).
+    fn identify_displays(&mut self, displays: Vec<(String, u32)>) -> Task<Message> {
+        let mut tasks: Vec<Task<Message>> = self
+            .identify
+            .drain(..)
+            .map(|(id, _)| Task::done(Message::RemoveWindow(id)))
+            .collect();
+        for (connector, number) in displays {
+            let id = window::Id::unique();
+            self.identify.push((id, number));
+            tasks.push(Task::done(Message::NewLayerShell {
+                settings: NewLayerShellSettings {
+                    size: Some((
+                        crate::surface::identify::SIZE as u32,
+                        crate::surface::identify::SIZE as u32,
+                    )),
+                    layer: Layer::Overlay,
+                    anchor: Anchor::empty(),
+                    exclusive_zone: Some(-1),
+                    margin: None,
+                    keyboard_interactivity: KeyboardInteractivity::None,
+                    output_option: OutputOption::OutputName(connector),
+                    events_transparent: true,
+                    namespace: Some("amity-identify".to_owned()),
+                },
+                id,
+            }));
+        }
+        self.identify_left = if self.identify.is_empty() { 0 } else { 3 };
+        Task::batch(tasks)
+    }
+
+    /// The numbers' time goes by a second; when it is up they go.
+    fn identify_second(&mut self) -> Task<Message> {
+        if self.identify_left == 0 {
+            return Task::none();
+        }
+        self.identify_left -= 1;
+        if self.identify_left > 0 {
+            return Task::none();
+        }
+        Task::batch(
+            self.identify
+                .drain(..)
+                .map(|(id, _)| Task::done(Message::RemoveWindow(id)))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// The numbers shown on the displays now.
+    pub fn identified(&self) -> Vec<u32> {
+        self.identify.iter().map(|(_, number)| *number).collect()
+    }
+
     /// Opens a menu on a surface over the whole screen, in place of any other dialog.
     fn open_menu(&mut self, open: menu::Menu) -> Task<Message> {
         let close = Task::batch([
@@ -2171,7 +2427,7 @@ impl Shell {
                     return self.say_not_started("A terminal", "none is installed".to_owned());
                 };
                 entry.path = folder.or_else(home_directory).filter(|path| path.is_dir());
-                match self.app_launcher.launch(&entry, &[]) {
+                match self.start_app(&entry, &[]) {
                     Ok(_) => Task::none(),
                     Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
                 }
@@ -2210,7 +2466,7 @@ impl Shell {
                 let Some(entry) = self.catalogue.iter().find(|entry| entry.id == id).cloned() else {
                     return Task::none();
                 };
-                match self.app_launcher.launch(&entry, &[]) {
+                match self.start_app(&entry, &[]) {
                     Ok(_) => Task::none(),
                     Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
                 }
@@ -2500,6 +2756,13 @@ impl Shell {
                     })
                     .into()
                 }
+                None => space().into(),
+            }
+        } else if let Some((_, number)) = self.identify.iter().find(|(surface, _)| *surface == id) {
+            crate::surface::identify::view(*number)
+        } else if Some(id) == self.crash_surface {
+            match &self.crash {
+                Some(dialog) => responsive(move |size| crash::view(dialog, size)).into(),
                 None => space().into(),
             }
         } else if Some(id) == self.menu_surface {
@@ -3194,7 +3457,7 @@ impl Shell {
 
     /// Starts an application and closes the launcher, or says why it did not start.
     fn launch(&mut self, entry: &DesktopEntry, targets: &[String]) -> Task<Message> {
-        match self.app_launcher.launch(entry, targets) {
+        match self.start_app(entry, targets) {
             Ok(_) => self.close_launcher(),
             Err(err) => {
                 eprintln!("amity-shell: launching {} failed: {err}", entry.id);
@@ -3396,7 +3659,8 @@ impl Shell {
     /// The surface that has the keyboard: the one dialog that is open. No other surface
     /// of the shell takes the keyboard.
     fn keyboard_surface(&self) -> Option<window::Id> {
-        self.menu_surface
+        self.crash_surface
+            .or(self.menu_surface)
             .or(self.power_surface)
             .or(self.sheet_surface)
             .or(self.calendar_surface)
@@ -3461,6 +3725,7 @@ impl Shell {
                     Err(problem) => self.say_not_started("Settings", problem),
                 },
                 CompositorMessage::ControlCenter => self.update(Message::ToggleControl),
+                CompositorMessage::IdentifyDisplays { displays } => self.identify_displays(displays),
                 CompositorMessage::OpenTerminal => self.start_terminal(),
                 CompositorMessage::RunShortcut { keys } => self.run_shortcut(&keys),
                 CompositorMessage::Unknown => Task::none(),
@@ -3543,7 +3808,8 @@ impl Shell {
                 } else {
                     self.sync_toast_surface()
                 };
-                let focus = Task::batch([focus, status, networks, centre, expired]);
+                let identify = self.identify_second();
+                let focus = Task::batch([focus, status, networks, centre, expired, identify]);
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
@@ -3624,6 +3890,11 @@ impl Shell {
                     self.menu = None;
                     self.menu_glass = None;
                 }
+                if Some(id) == self.crash_surface {
+                    self.crash_surface = None;
+                    self.crash = None;
+                }
+                self.identify.retain(|(surface, _)| *surface != id);
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
                 }
@@ -3637,8 +3908,13 @@ impl Shell {
                         }
                     }
                     Some(Press::Launch(desktop_id)) => {
-                        if let Some(entry) = self.catalogue.iter().find(|entry| entry.id == desktop_id) {
-                            if let Err(err) = self.app_launcher.launch(entry, &[]) {
+                        if let Some(entry) = self
+                            .catalogue
+                            .iter()
+                            .find(|entry| entry.id == desktop_id)
+                            .cloned()
+                        {
+                            if let Err(err) = self.start_app(&entry, &[]) {
                                 eprintln!("amity-shell: launching {desktop_id} failed: {err}");
                             }
                         }
@@ -4241,6 +4517,82 @@ impl Shell {
                 self.refresh_taskbar();
                 self.slide(1, fraction)
             }
+            Message::CrashReport(unit, report) => {
+                let Some(dialog) = self
+                    .crash
+                    .as_mut()
+                    .filter(|dialog| dialog.ended.as_ref().is_some_and(|ended| ended.unit == unit))
+                else {
+                    return Task::none();
+                };
+                if let Some(report) = report {
+                    dialog.lines = crate::crash::detail_lines(
+                        Some(&report),
+                        dialog.ended.as_ref().expect("filtered"),
+                        dialog.uptime,
+                    );
+                    dialog.report = Some(report);
+                }
+                Task::none()
+            }
+            Message::CrashAsk => {
+                let name = self
+                    .crash
+                    .as_ref()
+                    .map(|dialog| dialog.name.clone())
+                    .unwrap_or_default();
+                let close = self.close_crash();
+                let open = self.open_launcher();
+                let mode = self.set_launcher_mode(LauncherMode::Amity);
+                self.query = format!("Why did {name} quit unexpectedly?");
+                Task::batch([close, open, mode])
+            }
+            Message::CrashDetails => {
+                if let Some(dialog) = &mut self.crash {
+                    dialog.details_open = !dialog.details_open;
+                }
+                Task::none()
+            }
+            Message::CrashInclude => {
+                if let Some(dialog) = &mut self.crash {
+                    dialog.include = !dialog.include;
+                }
+                Task::none()
+            }
+            Message::CrashClose => self.close_crash(),
+            Message::CrashSend => {
+                let (Some(dialog), Some(home)) = (&self.crash, home_directory()) else {
+                    return Task::none();
+                };
+                let text = crash_report_text(dialog);
+                let application = dialog.entry.clone().unwrap_or_else(|| dialog.name.clone());
+                let kept = crate::crash::keep(&home, &application, &text);
+                if let Some(dialog) = &mut self.crash {
+                    dialog.sent = Some(match kept {
+                        Ok(_) => "Report kept for sending".to_owned(),
+                        Err(error) => format!("The report was not kept: {error}"),
+                    });
+                }
+                Task::none()
+            }
+            Message::CrashReopen => {
+                let entry = self
+                    .crash
+                    .as_ref()
+                    .and_then(|dialog| dialog.entry.clone())
+                    .and_then(|id| self.catalogue.iter().find(|entry| entry.id == id).cloned());
+                let close = self.close_crash();
+                match entry {
+                    Some(entry) => match self.start_app(&entry, &[]) {
+                        Ok(_) => close,
+                        Err(error) => Task::batch([
+                            close,
+                            self.say_not_started(&entry.name.clone(), error.to_string()),
+                        ]),
+                    },
+                    None => close,
+                }
+            }
             Message::DesktopMenu(point) => self.open_menu(menu::Menu {
                 rows: desktop_menu(),
                 at: point,
@@ -4340,6 +4692,7 @@ impl Shell {
                     self.sync_control_glass();
                     shown
                 }
+                crate::notifications::Event::AppEnded(ended) => self.app_ended(ended),
                 crate::notifications::Event::Close(number) => {
                     let id = self
                         .history
@@ -4437,6 +4790,11 @@ impl Shell {
             }
             Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseSheet),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.crash_surface => match key {
+                Key::Named(Named::Escape) => self.close_crash(),
+                Key::Named(Named::Enter) => self.update(Message::CrashReopen),
                 _ => Task::none(),
             },
             Message::Key(id, key) if Some(id) == self.menu_surface => match key {

@@ -3,6 +3,8 @@
 pub mod background;
 pub mod calendar;
 pub mod control;
+pub mod crash;
+pub mod identify;
 pub mod launcher;
 pub mod menu;
 pub mod offline;

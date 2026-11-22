@@ -23,6 +23,10 @@ use zbus::{interface, object_server::SignalEmitter, zvariant::OwnedValue};
 /// Where the service is served and the name it has on the bus.
 pub const PATH: &str = "/org/freedesktop/Notifications";
 const NAME: &str = "org.freedesktop.Notifications";
+/// The shell's own name and object on the session bus: what applications' services say
+/// when they end (their `ExecStopPost`, `amity_apps::launch`).
+const SHELL_NAME: &str = "org.amityos.Shell";
+const SHELL_PATH: &str = "/org/amityos/Shell";
 
 /// How much of a notification is kept: no application can fill the shell's memory.
 const SUMMARY: usize = 200;
@@ -66,6 +70,32 @@ pub enum Event {
     Notify(AppNotification),
     /// An application took one of its notifications back.
     Close(u32),
+    /// An application's service ended.
+    AppEnded(crate::crash::Ended),
+}
+
+/// The shell's own interface: what applications' services say when they end.
+struct ShellService {
+    events: mpsc::UnboundedSender<Event>,
+}
+
+#[interface(name = "org.amityos.Shell")]
+impl ShellService {
+    /// `unit` ended with systemd's `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`.
+    #[zbus(name = "AppEnded")]
+    fn app_ended(&self, unit: String, result: String, code: String, status: String) {
+        // Only the shell's own applications' services are taken.
+        if !unit.starts_with("app-AmityOS-") || unit.len() > 255 {
+            return;
+        }
+        let clip = |text: String| text.chars().take(64).collect::<String>();
+        let _ = self.events.unbounded_send(Event::AppEnded(crate::crash::Ended {
+            unit,
+            result: clip(result),
+            code: clip(code),
+            status: clip(status),
+        }));
+    }
 }
 
 /// Why a notification was closed, as the specification numbers it (1, that it expired,
@@ -282,7 +312,9 @@ pub fn service() -> impl Stream<Item = Event> {
             let built = async {
                 zbus::connection::Builder::session()?
                     .name(NAME)?
-                    .serve_at(PATH, Service::new(sender))?
+                    .name(SHELL_NAME)?
+                    .serve_at(PATH, Service::new(sender.clone()))?
+                    .serve_at(SHELL_PATH, ShellService { events: sender })?
                     .build()
                     .await
             }

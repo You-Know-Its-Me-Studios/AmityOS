@@ -135,6 +135,7 @@ pub fn view<'a>(
     let veil = match dim {
         Dim::None => None,
         Dim::Dialog => Some(veil::DIALOG),
+        Dim::Crash => Some(veil::CRASH),
         Dim::Window => Some(veil::WINDOW),
     };
     if let Some(veil) = veil {

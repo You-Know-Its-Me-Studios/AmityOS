@@ -8,6 +8,7 @@
 mod app;
 mod calendar;
 mod channel;
+mod crash;
 mod debug;
 mod desktop;
 mod logic;
