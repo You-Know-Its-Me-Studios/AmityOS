@@ -551,3 +551,26 @@ Any one of these makes the file invalid:
 12. **Importing original configuration.** Must the port import the original configuration file (Spaces, pins, order, records), or start fresh?
 13. **Multiple outputs.** Geometry was single-display. How should records map onto multiple outputs or output hot-plug?
 14. **Sequential restore.** Restore launches were strictly sequential. Can the port launch in parallel while preserving the focus and stacking outcome in §8?
+
+---
+
+## 16. What the Linux base has (Phase 5)
+
+`amity-spaces::session` keeps the records, the save plan and the restore plan (§3, §5, §6,
+§12, the test vectors it covers). The compositor (`crates/amity-comp/src/restore.rs`)
+writes them; the shell starts the windows' applications again. Checked by
+`tooling/session_test.sh` (two sign-ins with one home) and unit tests.
+
+| Rule | State |
+|---|---|
+| Records per Space (application, Space, window id from the catalogue's counter, flags, logical rectangle) | Written by the compositor when they change, looked at once a second and when it stops (§4 asks for 750 ms after the last change) |
+| Spaces that do not restore their session keep no records; a record no window took up is kept (§5) | As specified (`plan_save`) |
+| Restore at sign-in: each record's application started in its Space, once per sign-in, not when it already runs there (§6) | Built; started one after another without waiting for each (§6.2 waits) |
+| Geometry fitted onto the screen, maximized and minimized as recorded (§7) | Fitted into the work area of the window's monitor; the restore rectangle kept for un-maximizing |
+| Focus (§8) | A restored window takes the keyboard only if it was the active one or nothing has it; otherwise it opens below the focused window. Restored minimized windows and windows of hidden Spaces are not focused |
+| The application's own state (document, folder, address: the record's argument) | Not reported by applications yet: the argument is empty |
+| Save at the shutdown request, power-off aborted when it fails (§4) | Not built: the compositor saves when its loop ends, which a power-off (SIGTERM) does not let it do; at most the last second of changes is lost |
+| Recovery mode on an invalid file (§11) | Not built: an invalid Space's file is left as it is and its windows do not come back; the others do |
+| Warm compositor restart (§10) | Not built |
+| A shell that starts again within the session starts nothing again | Built (a mark in the session's runtime folder) |
+

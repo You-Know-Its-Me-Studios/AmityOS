@@ -586,7 +586,7 @@ Settings > Desktops & workspaces).
 | Applications in a Space (its slice, folders, variables, project, confinement by `amity-space-run`) | Built; checked without systemd (the build root has none), so the slice is not seen |
 | Windows of a Space hidden while another is shown, never stopped | Built and checked, with a window in the control group systemd would make |
 | Quotas enforced (btrfs qgroups need root: a system service, not built) | Stored, not enforced |
-| Session restore (records of each Space's windows, restored after a restart) | Records and plans written and tested in `amity-spaces`; not yet written by the compositor or restored by the shell |
+| Session restore (records of each Space's windows, restored after a restart) | Built: the compositor writes the records, the shell starts the applications at sign-in and their windows go back (session-restore 16) |
 | Clipboard per Space, network policy per Space | Not built |
 | Project tasks (`amity-tasks`) | Not built |
 

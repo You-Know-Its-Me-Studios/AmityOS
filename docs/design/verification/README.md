@@ -96,6 +96,10 @@ to a file after every change, and the checks read that:
   "Identify displays" (a number on each display for a few seconds), night light kept,
   its fixed times without a place, "Always on" warming the colours now and off making
   them neutral (19 checks).
+- `tooling/session_test.sh`: session restore over two sign-ins with one home: a window
+  recorded with its application, Space and place, then maximized; in the next session its
+  application started again and its window back maximized, then back at its place; a
+  shell that starts again in the session starting nothing again (9 checks).
 - `tooling/spaces_test.sh`: workspaces: making one in Settings (its folder shared into it),
   a window of a workspace that is not shown staying hidden (in the control group systemd
   would give it), switching from the taskbar, Personal's windows hidden and the
