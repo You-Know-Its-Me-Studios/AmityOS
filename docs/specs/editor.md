@@ -14,8 +14,13 @@ title bar shows the active document's folder, with the home folder as `~`.
 - Tabs: the active one has the accent line above it; a dot follows the name of a document
   with unsaved changes.
 - Ctrl+S saves (in one step: a file beside it takes its place, with its permissions).
-  An untitled document is saved as the first free `~/Documents/Untitled.md` until the Open
-  and Save dialog (screenshot 21) exists.
+  Saving an untitled document asks where, through the file chooser (screenshot 21, shell
+  behaviour 2.24), with a name made from its first heading or line ("# Planting notes"
+  gives `planting-notes.md`). Ctrl+Shift+S saves as; Ctrl+O opens files (a file that is
+  open already is shown). The Editor asks through the desktop portal
+  (`org.freedesktop.portal.FileChooser`) when it runs, else the shell's chooser directly.
+  Without a session bus, and when the power dialog asks for an untitled document to be
+  saved, it is saved as the first free `~/Documents/Untitled.md`.
 - Ctrl+W closes the document, asking first when it has changes (Save, Don't save,
   Cancel; Escape cancels). Closing the last opens an untitled one.
 - Closing the window (its button, or the compositor's request) asks the same about all

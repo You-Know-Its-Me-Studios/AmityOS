@@ -76,6 +76,13 @@
     "percent_over_8": 32.72,
     "percent_over_32": 11.72
   },
+  "21": {
+    "reference": "21 - Open & Save Dialog.png",
+    "comparison": "21-open-save-dialog.jpg",
+    "mean_difference": 3.627,
+    "percent_over_8": 4.98,
+    "percent_over_32": 2.25
+  },
   "22": {
     "reference": "22 - Install & Permission Prompt.png",
     "comparison": "22-install-permission-prompt.jpg",
