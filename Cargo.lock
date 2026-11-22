@@ -96,6 +96,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-chat"
+version = "0.1.0"
+dependencies = [
+ "amity-fs",
+ "amity-markdown",
+ "amity-portal",
+ "amity-ui",
+ "amityd",
+ "chrono",
+ "iced",
+ "serde",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "amity-comp"
 version = "0.1.0"
 dependencies = [
