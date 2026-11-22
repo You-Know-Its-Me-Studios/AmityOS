@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Amity Code
+Comment=Write and run code with Amity beside you
+Exec=amity-code %f
+Icon=org.amityos.Code
+Terminal=false
+Categories=Development;IDE;
+Keywords=code;editor;ide;workspace;git;terminal;
+StartupWMClass=org.amityos.Code
