@@ -74,6 +74,8 @@ pub struct Request {
     pub workspace: Option<String>,
     /// The folder it is about.
     pub folder: Option<PathBuf>,
+    /// A file it is about: a screenshot the user asked about.
+    pub attachment: Option<PathBuf>,
 }
 
 impl Request {
@@ -296,6 +298,9 @@ impl ActivityLog {
         );
         if let Some(folder) = &request.folder {
             line.push_str(&format!(", about {}", folder.display()));
+        }
+        if let Some(file) = &request.attachment {
+            line.push_str(&format!(", with {}", file.display()));
         }
         line.push_str(&format!("; {outcome}"));
         let mut lines: Vec<String> = fs::read_to_string(&path)
@@ -596,6 +601,7 @@ mod tests {
                 text: "second".into(),
                 workspace: Some("Web app".into()),
                 folder: Some(PathBuf::from("/home/amity/projects")),
+                attachment: None,
             })
             .unwrap();
         // Only the user can read what they asked.
