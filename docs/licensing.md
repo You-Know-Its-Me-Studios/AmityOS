@@ -116,7 +116,8 @@ under `/usr/share/doc/<package>/copyright` in the image.
 | BlueZ, rfkill | GPL-2.0-or-later | Bluetooth; the control centre runs `rfkill` as a separate program |
 | D-Bus | AFL-2.1 / GPL-2.0-or-later | the session bus; the shell talks to it with zbus (MIT), nothing of it is linked |
 | pkexec (polkit) | LGPL-2.0-or-later | separate program |
-| Mesa, XWayland, PipeWire, WirePlumber | MIT | the shell asks WirePlumber's `wpctl` for the volume, as a separate program |
+| Mesa, XWayland, PipeWire, WirePlumber | MIT | the shell asks WirePlumber's `wpctl` for the volume, as a separate program; Settings > Sound runs `pw-dump`, `pw-record` and `pw-play` (pipewire-bin) as separate programs |
+| sound-theme-freedesktop | GPL-2.0+, CC-BY-3.0 and CC-BY-SA-3.0 (by sound) | sound files that Settings and the shell hand to `pw-play` to be played: data, not linked into anything |
 | xdg-desktop-portal, Flatpak | LGPL-2.1-or-later | |
 | foot (terminal until the Amity terminal exists) | MIT | separate program |
 | adwaita-icon-theme (pointer cursors and application icons until the AmityOS icon set) | LGPL-3.0-or-later / CC-BY-SA-3.0 | data files, not linked; replaced in Phase 4 |
