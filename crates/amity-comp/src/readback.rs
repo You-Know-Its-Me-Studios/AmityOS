@@ -32,6 +32,7 @@ pub fn read_back<R>(
     output: &Output,
     space: &Space<WindowElement>,
     thumbnails: &[Thumbnail],
+    locked: bool,
 ) -> Result<(Size<i32, Physical>, Vec<u8>), String>
 where
     R: Renderer + ImportAll + ImportMem + Offscreen<GlesTexture> + Bind<GlesTexture> + ExportMem,
@@ -47,6 +48,7 @@ where
         renderer,
         false,
         thumbnails,
+        locked,
     );
     let buffer = Size::from((size.w, size.h));
     let mut texture: GlesTexture = renderer

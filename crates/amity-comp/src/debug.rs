@@ -94,6 +94,8 @@ struct DebugState {
     visible_space: u64,
     /// The windows drawn small in the workspace overview, and where.
     overview: Vec<amity_ipc::Thumbnail>,
+    /// Whether the session is locked.
+    locked: bool,
 }
 
 /// The keyboard's settings as the compositor applied them: the xkb layouts in their
@@ -370,6 +372,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             switcher: self.wm.switcher().cloned(),
             visible_space: self.visible_space,
             overview: self.overview.clone(),
+            locked: self.locked,
             keyboard: self.keyboard_settings.applied().map(|keyboard| {
                 let (repeat_rate, repeat_delay) = keyboard.repeat();
                 DebugKeyboard {

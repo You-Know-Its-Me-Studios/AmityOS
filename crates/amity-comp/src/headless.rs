@@ -321,6 +321,7 @@ pub fn run_headless() {
         let thumbnails = state.overview_thumbnails(&output);
         // A screenshot or a recording wants the frame drawn now.
         let wants_frame = state.wants_frame(&output);
+        let locked = state.locked;
         let mut read = None;
         let space = &state.space;
         let glass = &state.glass;
@@ -342,6 +343,7 @@ pub fn run_headless() {
                     &mut data.effects,
                     glass,
                     &thumbnails,
+                    locked,
                 ) {
                     Ok(result) => {
                         let damaged = result.damage.is_some();

@@ -249,6 +249,7 @@ pub fn run_winit() {
             let thumbnails = state.overview_thumbnails(&output);
             // A screenshot or a recording wants the frame.
             let wants_frame = state.wants_frame(&output);
+            let locked = state.locked;
 
             let backend = &mut state.backend_data.backend;
 
@@ -362,6 +363,7 @@ pub fn run_winit() {
                     age,
                     show_window_preview,
                     &thumbnails,
+                    locked,
                 )
                 .map_err(|err| match err {
                     OutputDamageTrackerError::Rendering(err) => err.into(),
@@ -451,6 +453,7 @@ pub fn run_winit() {
                     &output,
                     &state.space,
                     &thumbnails,
+                    locked,
                 );
                 state.frame_read(&output, read);
             }

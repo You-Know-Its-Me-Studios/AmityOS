@@ -26,6 +26,7 @@ pub mod formats;
 pub mod headless;
 pub mod input_handler;
 pub mod layout;
+pub mod lock;
 pub mod readback;
 pub mod recorder;
 pub mod render;

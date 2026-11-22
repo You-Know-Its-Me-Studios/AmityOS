@@ -219,6 +219,8 @@ pub struct AmityState<BackendData: Backend + 'static> {
     /// The windows the workspace overview draws small, in logical pixels of the overview's
     /// surface; empty while it is closed.
     pub overview: Vec<amity_ipc::Thumbnail>,
+    /// Whether the session is locked (design screenshot 05).
+    pub locked: bool,
     /// A screenshot the shell asked for: the output's name and the file to write.
     pub shell_capture: Option<(String, std::path::PathBuf)>,
     /// The recording in progress, and one that is being finished.
@@ -828,6 +830,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             visible_space: amity_spaces::places::PERSONAL,
             restorer: crate::restore::Restorer::default(),
             overview: Vec::new(),
+            locked: false,
             shell_capture: None,
             recorder: None,
             finishing: None,

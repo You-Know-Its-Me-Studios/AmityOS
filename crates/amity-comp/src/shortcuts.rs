@@ -65,6 +65,7 @@ fn key_action(bound: &Bound) -> Option<KeyAction> {
         Bound::Action(Action::PreviousWorkspace) => KeyAction::StepWorkspace(-1),
         Bound::Action(Action::SnapLayouts) => KeyAction::SnapLayouts,
         Bound::Action(Action::Screenshot) => KeyAction::Screenshot,
+        Bound::Action(Action::LockScreen) => KeyAction::Lock,
         // The user's own shortcuts are numbered where the bindings are put together.
         Bound::Action(_) | Bound::Custom(_) => return None,
     })
@@ -331,8 +332,10 @@ mod tests {
             press(&bindings, modifiers(false, false, false, false), Keysym::space),
             None
         );
-        // What the system does not do yet has no keys: Super+L goes to the application.
-        assert_eq!(press(&bindings, logo, Keysym::l), None);
+        // Super+L locks the session (design screenshot 05).
+        assert_eq!(press(&bindings, logo, Keysym::l), Some(KeyAction::Lock));
+        // What the system does not do yet has no keys: Super+Period goes to the application.
+        assert_eq!(press(&bindings, logo, Keysym::period), None);
         // The switcher is not matched here.
         assert_eq!(
             press(&bindings, modifiers(false, false, true, false), Keysym::Tab),

@@ -1547,6 +1547,7 @@ impl AmityState<UdevData> {
         let thumbnails = self.overview_thumbnails(&output);
         // A screenshot or a recording wants the frame.
         let wants_frame = self.wants_frame(&output);
+        let locked = self.locked;
 
         let device = if let Some(device) = self.backend_data.backends.get_mut(&node) {
             device
@@ -1615,10 +1616,11 @@ impl AmityState<UdevData> {
             &mut self.cursor_status,
             self.show_window_preview,
             &thumbnails,
+            locked,
         );
         // It is drawn again without the pointer and read back.
-        let read =
-            wants_frame.then(|| crate::readback::read_back(&mut renderer, &output, &self.space, &thumbnails));
+        let read = wants_frame
+            .then(|| crate::readback::read_back(&mut renderer, &output, &self.space, &thumbnails, locked));
         let reschedule = match result {
             Ok((has_rendered, states)) => {
                 let dmabuf_feedback = surface.dmabuf_feedback.clone();
@@ -1704,6 +1706,7 @@ fn render_surface<'a>(
     cursor_status: &mut CursorImageStatus,
     show_window_preview: bool,
     thumbnails: &[crate::render::Thumbnail],
+    locked: bool,
 ) -> Result<(bool, RenderElementStates), SwapBuffersError> {
     let output_geometry = space.output_geometry(output).unwrap();
     let scale = Scale::from(output.current_scale().fractional_scale());
@@ -1787,6 +1790,7 @@ fn render_surface<'a>(
         renderer,
         show_window_preview,
         thumbnails,
+        locked,
     );
 
     let frame_mode = if surface.disable_direct_scanout {

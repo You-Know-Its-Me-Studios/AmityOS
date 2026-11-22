@@ -140,6 +140,7 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 self.switcher_cancel();
                 self.shell_send(&CompositorMessage::Screenshot);
             }
+            KeyAction::Lock => self.lock_session(),
             KeyAction::SnapLayouts => {
                 // Where the window is on its output: the shell shows the layouts beside it.
                 let (id, place) = self
@@ -188,7 +189,11 @@ impl<BackendData: Backend> AmityState<BackendData> {
                     let cloned = map.layers().find(|l| l.layer_surface() == &layer).cloned();
                     cloned
                 });
-                if mapped.is_some() {
+                // Locked: only the lock screen's surfaces take the keyboard.
+                if mapped
+                    .as_ref()
+                    .is_some_and(|mapped| !self.locked || crate::lock::allowed(mapped))
+                {
                     return mapped;
                 }
             }
@@ -205,6 +210,16 @@ impl<BackendData: Backend> AmityState<BackendData> {
             let target = KeyboardFocusTarget::from(layer);
             if keyboard.current_focus().as_ref() != Some(&target) {
                 keyboard.set_focus(self, Some(target), SCOUNTER.next_serial());
+            }
+        } else if self.locked {
+            // Locked: the keyboard is the lock screen's or nobody's.
+            let allowed = matches!(
+                keyboard.current_focus(),
+                Some(KeyboardFocusTarget::LayerSurface(ref layer))
+                    if layer.alive() && layer.can_receive_keyboard_focus() && crate::lock::allowed(layer)
+            );
+            if !allowed && keyboard.current_focus().is_some() {
+                keyboard.set_focus(self, None, SCOUNTER.next_serial());
             }
         } else if let Some(KeyboardFocusTarget::LayerSurface(layer)) = keyboard.current_focus() {
             if !layer.alive() || !layer.can_receive_keyboard_focus() {
@@ -319,9 +334,13 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 if pressed {
                     // Letter shortcuts also work on layouts without Latin letters.
                     let latin = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(keysym);
+                    let locked = data.locked;
                     let action =
                         process_keyboard_shortcut(*modifiers, keysym, latin, dev_keys, &data.bindings)
-                            .filter(|action| !shell_has_keyboard || action.allowed_over_shell_surface());
+                            .filter(|action| !shell_has_keyboard || action.allowed_over_shell_surface())
+                            // While the session is locked only the power dialog and switching
+                            // terminals are shortcuts; other keys go to the lock screen.
+                            .filter(|action| !locked || action.allowed_while_locked());
                     if let Some(action) = action {
                         suppressed_keys.push(code);
                         return FilterResult::Intercept(action);
@@ -414,6 +433,17 @@ impl<BackendData: Backend> AmityState<BackendData> {
         }
 
         let output = self.space.output_under(location).next().cloned();
+        if self.locked {
+            // Locked: a press can give the keyboard only to the lock screen's surfaces.
+            if let Some(output) = output.as_ref() {
+                let point = location - self.space.output_geometry(output).unwrap().loc.to_f64();
+                let layer = crate::lock::allowed_layer_under(&layer_map_for_output(output), point);
+                if let Some(layer) = layer.filter(|layer| layer.can_receive_keyboard_focus()) {
+                    keyboard.set_focus(self, Some(layer.into()), serial);
+                }
+            }
+            return;
+        }
         if let Some(output) = output.as_ref() {
             let output_geo = self.space.output_geometry(output).unwrap();
             let point = location - output_geo.loc.to_f64();
@@ -543,6 +573,21 @@ impl<BackendData: Backend> AmityState<BackendData> {
         })?;
         let output_geo = self.space.output_geometry(output).unwrap();
         let layers = layer_map_for_output(output);
+
+        // Locked: only the lock screen's surfaces are under the pointer.
+        if self.locked {
+            let point = pos - output_geo.loc.to_f64();
+            let layer = crate::lock::allowed_layer_under(&layers, point)?;
+            let layer_loc = layers.layer_geometry(&layer)?.loc;
+            return layer
+                .surface_under(point - layer_loc.to_f64(), WindowSurfaceType::ALL)
+                .map(|(surface, loc)| {
+                    (
+                        PointerFocusTarget::from(surface),
+                        (loc + layer_loc + output_geo.loc).to_f64(),
+                    )
+                });
+        }
 
         let mut under = None;
         if let Some((surface, loc)) = output
@@ -1307,6 +1352,8 @@ pub enum KeyAction {
     SnapLayouts,
     /// Open the capture tool (the shell shows it).
     Screenshot,
+    /// Lock the session.
+    Lock,
     /// Consume the key and do nothing.
     None,
 }
@@ -1316,6 +1363,13 @@ impl KeyAction {
     /// launcher holds the keyboard. Shortcuts that act on the active window do
     /// not: the window is behind the shell surface, and the keys belong to
     /// what the user is typing into.
+    pub fn allowed_while_locked(self) -> bool {
+        matches!(
+            self,
+            KeyAction::PowerDialog | KeyAction::VtSwitch(_) | KeyAction::Quit | KeyAction::Lock
+        )
+    }
+
     pub fn allowed_over_shell_surface(self) -> bool {
         !matches!(
             self,

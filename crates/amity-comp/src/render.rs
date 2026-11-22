@@ -115,6 +115,43 @@ pub fn layer_surfaces(output: &Output, layer: Layer) -> Vec<(Rectangle<i32, Logi
         .collect()
 }
 
+/// What a locked session shows on an output: the lock screen's surfaces (the overlay and the
+/// top layers) and the wallpaper (the bottom and background layers); no window.
+fn locked_elements<R>(
+    output: &Output,
+    custom_elements: impl IntoIterator<Item = CustomRenderElements<R>>,
+    renderer: &mut R,
+) -> Vec<OutputRenderElements<R, WindowRenderElement<R>>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let scale = output.current_scale().fractional_scale();
+    let mut elements: Vec<OutputRenderElements<R, WindowRenderElement<R>>> = custom_elements
+        .into_iter()
+        .map(OutputRenderElements::from)
+        .collect();
+    for layer in [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background] {
+        for (geometry, surface) in layer_surfaces(output, layer) {
+            if matches!(layer, Layer::Overlay | Layer::Top) && !crate::lock::allowed(&surface) {
+                continue;
+            }
+            elements.extend(
+                AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
+                    &surface,
+                    renderer,
+                    geometry.loc.to_physical_precise_round(scale),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(|element| OutputRenderElements::Custom(CustomRenderElements::Surface(element))),
+            );
+        }
+    }
+    elements
+}
+
 /// What the workspace overview shows on an output: the shell's popups (the overlay layer)
 /// above the thumbnails, and the overview's own surface, the taskbar and the wallpaper
 /// below them; no window where it is.
@@ -230,11 +267,15 @@ pub fn output_elements<R>(
     renderer: &mut R,
     show_window_preview: bool,
     thumbnails: &[Thumbnail],
+    locked: bool,
 ) -> (Vec<OutputRenderElements<R, WindowRenderElement<R>>>, Color32F)
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
+    if locked {
+        return (locked_elements(output, custom_elements, renderer), CLEAR_COLOR);
+    }
     if !thumbnails.is_empty() {
         return (
             overview_elements(output, custom_elements, renderer, thumbnails),
@@ -403,9 +444,12 @@ mod gles {
         effects: &mut Effects,
         glass: &GlassMap,
         thumbnails: &[Thumbnail],
+        locked: bool,
     ) -> Result<RenderOutputResult<'d>, OutputDamageTrackerError<GlesError>> {
         let scale = output.current_scale().fractional_scale();
-        let overview = !thumbnails.is_empty();
+        // Locked, no window is drawn and the overview is not either.
+        let thumbnails: &[Thumbnail] = if locked { &[] } else { thumbnails };
+        let overview = !thumbnails.is_empty() || locked;
         let mut elements: Vec<GlesOutputElements> = custom_elements
             .into_iter()
             .map(GlesOutputElements::Custom)
@@ -442,6 +486,7 @@ mod gles {
         let upper: Vec<(Rectangle<i32, Logical>, LayerSurface)> = layer_surfaces(output, Layer::Overlay)
             .into_iter()
             .chain(layer_surfaces(output, Layer::Top))
+            .filter(|(_, surface)| !locked || crate::lock::allowed(surface))
             .collect();
         let lower: Vec<(Point<i32, Logical>, LayerSurface)> = layer_surfaces(output, Layer::Bottom)
             .into_iter()
@@ -486,7 +531,7 @@ mod gles {
         let mut live = Vec::new();
         // In the overview, the windows drawn small stand between the shell's popups and the
         // overview's own surface.
-        let mut thumbnails_drawn = !overview;
+        let mut thumbnails_drawn = thumbnails.is_empty();
         for (geometry, surface) in &upper {
             if !thumbnails_drawn && surface.layer() != Layer::Overlay {
                 elements.extend(thumbnail_elements::<GlesRenderer, GlesOutputElements>(
@@ -572,6 +617,7 @@ pub fn render_output<'a, 'd, R>(
     age: usize,
     show_window_preview: bool,
     thumbnails: &[Thumbnail],
+    locked: bool,
 ) -> Result<RenderOutputResult<'d>, OutputDamageTrackerError<R::Error>>
 where
     R: Renderer + ImportAll + ImportMem,
@@ -584,6 +630,7 @@ where
         renderer,
         show_window_preview,
         thumbnails,
+        locked,
     );
     damage_tracker.render_output(renderer, framebuffer, age, &elements, clear_color)
 }

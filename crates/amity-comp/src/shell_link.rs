@@ -213,6 +213,10 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
         self.shell_send(&CompositorMessage::Hello {
             protocol: SHELL_PROTOCOL_VERSION,
         });
+        // A shell that starts while the session is locked shows the lock screen at once.
+        if self.locked {
+            self.shell_send(&CompositorMessage::Locked);
+        }
         Ok(())
     }
 
@@ -266,6 +270,8 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             }
             ShellMessage::Snap { id, layout, zone } => self.snap_window(id, layout, zone),
             ShellMessage::Capture { path } => self.capture_for_shell(path),
+            ShellMessage::Lock => self.lock_session(),
+            ShellMessage::Unlock => self.unlock_session(),
             ShellMessage::Record { path, region } => self.record_for_shell(path, region),
             ShellMessage::StopRecording => self.stop_recording(),
             ShellMessage::Close { id } => {
