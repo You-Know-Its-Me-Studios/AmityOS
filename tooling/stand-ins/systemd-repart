@@ -1,0 +1,19 @@
+#!/bin/bash
+# A stand-in for systemd-repart, for checks in the build root: it lays out nothing. It
+# writes what it was asked to systemd-repart.log beside the file AMITY_STANDIN_VOLUME
+# names, keeps a copy of the definitions it was given (repart-definitions/), and whether
+# the key file it was given held the expected passphrase (key: yes/no, never the key).
+folder=$(dirname "${AMITY_STANDIN_VOLUME:?}")
+echo "$*" >>"$folder/systemd-repart.log"
+rm -rf "$folder/repart-definitions"
+for argument in "$@"; do
+    case $argument in
+        --definitions=*) cp -r "${argument#--definitions=}" "$folder/repart-definitions" ;;
+        --key-file=*)
+            if [ "$(cat "${argument#--key-file=}")" = "${AMITY_STANDIN_PASSPHRASE:-}" ]; then
+                echo "key: yes" >>"$folder/systemd-repart.log"
+            else
+                echo "key: no" >>"$folder/systemd-repart.log"
+            fi ;;
+    esac
+done

@@ -1,0 +1,12 @@
+#!/bin/bash
+# A stand-in for lsblk's JSON listing, for the installer's checks: the disk AmityOS runs
+# from, an empty 100 GB disk with an old system's partition, and a small stick.
+cat <<'EOF'
+{"blockdevices": [
+  {"path": "/dev/vda", "type": "disk", "size": 68719476736, "model": "Boot disk", "ro": false, "rm": false, "mountpoints": [null],
+   "children": [{"path": "/dev/vda1", "type": "part", "size": 1073741824, "fstype": "vfat", "label": "ESP", "mountpoints": ["/efi"]}]},
+  {"path": "/dev/vdb", "type": "disk", "size": 107374182400, "model": "Data disk", "ro": false, "rm": false, "mountpoints": [null],
+   "children": [{"path": "/dev/vdb1", "type": "part", "size": 107373133824, "fstype": "ext4", "label": "old-system", "mountpoints": [null]}]},
+  {"path": "/dev/sdc", "type": "disk", "size": 16000000000, "model": "Stick", "ro": false, "rm": true, "mountpoints": [null]}
+]}
+EOF
