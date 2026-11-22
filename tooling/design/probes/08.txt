@@ -1,0 +1,33 @@
+# Files (08) in the stand-in computer's project. The names, the branch, the file's start
+# and Amity's words are this system's: their words are measured for where they begin and
+# how high they stand.
+08 v 200 30 800 1
+08 text 100,60,120,80
+08 text 145,60,165,80
+08 text 185,60,232,80
+08 words 305,60,435,80
+08 words 455,60,575,78
+08 text 900,60,920,80
+08 words 925,60,1180,80
+08 text 1250,60,1272,80
+08 text 1280,60,1300,80
+08 text 1325,60,1340,76
+08 text 98,113,190,128
+08 text 98,145,145,165
+08 text 98,182,165,200
+08 text 98,218,180,236
+08 text 98,254,140,272
+08 text 98,295,190,310
+08 text 98,328,110,344
+08 words 115,328,195,346
+08 text 98,440,155,455
+08 text 98,470,185,490
+08 words 98,505,215,520
+08 text 360,148,415,195
+08 words 365,205,410,222
+08 words 1035,118,1115,138
+08 words 1035,140,1250,158
+08 words 1050,188,1220,205
+08 text 1052,370,1070,390
+08 text 1075,370,1180,390
+08 words 95,770,215,788

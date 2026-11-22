@@ -1,0 +1,61 @@
+#!/bin/bash
+# The stand-in computer's project for Files (design screenshot 08): ~/projects/garden-api,
+# a small Rust service in Git with three changes not committed (one changed file, one new
+# file added, a changed note in docs), a banner picture, and the image's applications
+# installed for the user (so that Files says which one opens a file). Then starts Files in
+# the project. For captures and checks:
+#
+#   files-project [FILES]     (default /work/target/release/amity-files)
+set -eu
+files=${1:-/work/target/release/amity-files}
+export GIT_AUTHOR_NAME="Stand-in" GIT_AUTHOR_EMAIL="stand-in@example.invalid"
+export GIT_COMMITTER_NAME="Stand-in" GIT_COMMITTER_EMAIL="stand-in@example.invalid"
+export GIT_AUTHOR_DATE="2026-11-10T10:00:00" GIT_COMMITTER_DATE="2026-11-10T10:00:00"
+mkdir -p "$HOME/.local/share/applications" "$HOME/Desktop" "$HOME/Downloads"
+cp /mnt/f/AmityOS/image/mkosi.extra/usr/share/applications/org.amityos.*.desktop "$HOME/.local/share/applications/"
+project=$HOME/projects/garden-api
+mkdir -p "$project"/{assets,docs,scripts,src,tests}
+cd "$project"
+cat >Cargo.toml <<'EOF'
+[package]
+name = "garden-api"
+version = "0.3.0"
+edition = "2021"
+EOF
+printf '# garden-api\n\nWatering zones for the balcony garden.\n' >README.md
+cat >zones.rs <<'EOF'
+//! The balcony's watering zones.
+
+pub struct Zone {
+    pub name: String,
+    pub litres: f32,
+}
+
+pub fn zones() -> Vec<Zone> {
+    vec![Zone { name: "Herbs".into(), litres: 1.5 }]
+}
+EOF
+printf 'cargo build --release\n' >scripts/build.sh
+printf 'fn main() {}\n' >src/main.rs
+printf '#[test]\nfn zones() {}\n' >tests/zones.rs
+printf '# Notes\n' >docs/notes.md
+python3 - assets/banner.png <<'PY'
+import struct, sys, zlib
+width, height = 320, 180
+rows = b''.join(b'\x00' + b''.join(bytes((40 + x // 4, 60 + y // 3, 160 + x // 6)) for x in range(width)) for y in range(height))
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
+open(sys.argv[1], 'wb').write(png)
+PY
+cp assets/banner.png banner.png
+git init -q -b main
+git add -A
+git commit -q -m "first zones"
+# Three changes since: zones.rs changed, watering.rs added, the notes changed.
+printf '\npub const DEFAULT_LITRES: f32 = 1.2;\n' >>zones.rs
+printf '//! When each zone is watered.\n\npub fn next(hour: u8) -> u8 {\n    (hour + 12) %% 24\n}\n' >watering.rs
+git add watering.rs
+printf -- '- water at dusk\n' >>docs/notes.md
+touch -d '12 minutes ago' zones.rs
+exec "$files" "$project"

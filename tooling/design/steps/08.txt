@@ -1,0 +1,8 @@
+# Files (08) in the stand-in computer's project: the changed source file is selected, and
+# Amity is asked to summarize it (its stand-in answers).
+wait 1
+click 930,318
+wait 1
+pointer 1110,420
+click 1110,420
+wait 2
