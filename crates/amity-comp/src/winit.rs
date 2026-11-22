@@ -454,5 +454,7 @@ pub fn run_winit() {
         #[cfg(feature = "debug")]
         state.backend_data.fps.tick();
     }
+    // The session's windows as they were last.
+    state.restore_tick();
     state.stop_shell();
 }

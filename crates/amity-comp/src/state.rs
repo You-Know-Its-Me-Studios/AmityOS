@@ -214,6 +214,8 @@ pub struct AmityState<BackendData: Backend + 'static> {
     pub displays: crate::displays::DisplayKeeper,
     /// The Space whose windows are shown (decision 0011); 1 is Personal.
     pub visible_space: u64,
+    /// Session restore: the records written and those still to be taken up.
+    pub restorer: crate::restore::Restorer,
     /// The shell process and its private channel.
     pub shell: ShellLink,
     /// True when this compositor is the user's session (DRM/KMS), false when
@@ -724,6 +726,8 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 )),
                 |_, _, state| {
                     state.displays_tick();
+                    // The session's records are kept up to date.
+                    state.restore_tick();
                     smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
                         std::time::Duration::from_secs(1),
                     )
@@ -813,6 +817,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             wm: Wm::default(),
             displays: crate::displays::DisplayKeeper::default(),
             visible_space: amity_spaces::places::PERSONAL,
+            restorer: crate::restore::Restorer::default(),
             shell: ShellLink::default(),
             session_owner: false,
             work_areas: HashMap::new(),

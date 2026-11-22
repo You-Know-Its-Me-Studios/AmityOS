@@ -153,7 +153,7 @@ impl WindowElement {
 pub struct Wm {
     next_id: u64,
     /// Managed windows, most recently used first; includes minimized windows.
-    mru: Vec<WindowElement>,
+    pub(crate) mru: Vec<WindowElement>,
     /// The window that has (or last had) keyboard focus. Shell surfaces can
     /// hold the keyboard for a while without changing it.
     active: Option<WindowElement>,
@@ -253,6 +253,26 @@ impl<BackendData: Backend> AmityState<BackendData> {
         (size.w > 0 && size.h > 0).then(|| Rectangle::new(location, size))
     }
 
+    /// Where a window goes back to (title bar included): where it is when it floats; where it
+    /// was before it was maximized, snapped or made fullscreen; where it was when it was
+    /// minimized or its Space stopped being shown.
+    pub(crate) fn restore_rectangle(&self, window: &WindowElement) -> Option<Rectangle<i32, Logical>> {
+        let record = window.record()?;
+        if let Some(fullscreen) = record.fullscreen.borrow().as_ref() {
+            return fullscreen.restore;
+        }
+        if record.tiling.get() != Tiling::Floating {
+            return record.restore.get();
+        }
+        match record.minimized_at.get().or(record.hidden_at.get()) {
+            Some(location) => {
+                let size = window.geometry().size;
+                (size.w > 0 && size.h > 0).then(|| Rectangle::new(location, size))
+            }
+            None => self.intended_geometry(window),
+        }
+    }
+
     /// `wanted` if a window placed there would be on a monitor, otherwise a
     /// place for it where new windows open. The monitor a minimized window
     /// was on may be gone by the time it is restored.
@@ -344,13 +364,21 @@ impl<BackendData: Backend> AmityState<BackendData> {
         if record.placed.replace(true) {
             return;
         }
+        // A window that comes back after a restart goes where its record says.
+        let restored = self.take_restored(&window.app_id(), record.space);
         if record.tiling.get() == Tiling::Floating && !window.is_fullscreen() {
             let area = self.window_work_area(window);
             let asked = window.geometry().size;
-            let size = layout::fit_new_size(asked, area.size);
-            let location = match self.wm.placements.pop_front() {
-                Some(fixed) => fixed,
-                None => layout::place_new(record.slot, size, area),
+            let kept = restored
+                .as_ref()
+                .and_then(|kept| crate::restore::fitted(kept, area));
+            let size = kept.map_or_else(|| layout::fit_new_size(asked, area.size), |kept| kept.size);
+            let location = match kept {
+                Some(kept) => kept.loc,
+                None => match self.wm.placements.pop_front() {
+                    Some(fixed) => fixed,
+                    None => layout::place_new(record.slot, size, area),
+                },
             };
             if record.hidden_at.get().is_some() {
                 // Its Space is not shown: it keeps the place it gets until it is.
@@ -363,8 +391,32 @@ impl<BackendData: Backend> AmityState<BackendData> {
                 self.configure_window(window, Rectangle::new(location, size), Tiling::Floating);
             }
         }
+        let flags = restored.as_ref().map_or(0, |kept| kept.flags);
+        if flags & amity_spaces::session::MAXIMIZED != 0 {
+            self.set_tiling(window, Tiling::Maximized);
+        }
+        if flags & amity_spaces::session::MINIMIZED != 0 {
+            match record.hidden_at.get() {
+                // Its Space is not shown: it stays minimized when it is.
+                Some(location) => record.minimized_at.set(Some(location)),
+                None => {
+                    self.minimize_window(window);
+                    return;
+                }
+            }
+        }
+        // A window that comes back takes the keyboard if it was the active one, or if no
+        // window has it (session-restore 8).
+        let takes_focus = restored.is_none()
+            || flags & amity_spaces::session::ACTIVE != 0
+            || self.wm.active.as_ref().is_none_or(|active| !active.alive());
         if !window.is_hidden() {
-            self.focus_window(window);
+            if takes_focus {
+                self.focus_window(window);
+            } else if let Some(active) = self.wm.active.clone() {
+                // It does not cover the window that has the keyboard.
+                self.space.raise_element(&active, true);
+            }
         }
     }
 

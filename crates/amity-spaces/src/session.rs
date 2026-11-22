@@ -44,7 +44,8 @@ const VERSION: u32 = 1;
 /// One window as it is kept.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
-    /// Its application's desktop entry id.
+    /// Its application: the window's app id, which names its desktop entry (the entry's
+    /// id without `.desktop`, or its `StartupWMClass`).
     pub app: String,
     pub space: SpaceId,
     /// Its window id; 0 until one is given (a launch that has no window yet).

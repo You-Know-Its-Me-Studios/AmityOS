@@ -27,6 +27,7 @@ pub mod headless;
 pub mod input_handler;
 pub mod layout;
 pub mod render;
+pub mod restore;
 pub mod shell;
 pub mod shell_link;
 pub mod shortcuts;

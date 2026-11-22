@@ -614,6 +614,8 @@ pub fn run_udev() {
             display_handle.flush_clients().unwrap();
         }
     }
+    // The session's windows as they were last.
+    state.restore_tick();
     state.stop_shell();
 }
 
