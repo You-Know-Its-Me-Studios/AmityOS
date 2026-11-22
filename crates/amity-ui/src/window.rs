@@ -158,6 +158,28 @@ pub fn title_bar<'a, Message: Clone + 'a>(
     shown: Controls,
     on_action: impl Fn(WindowAction) -> Message + Copy,
 ) -> Element<'a, Message> {
+    title_bar_of_height(
+        icon,
+        title,
+        extra,
+        shown,
+        on_action,
+        metric::TITLE_BAR_HEIGHT,
+        18.0,
+    )
+}
+
+/// A [`title_bar`] of another height, its icon `inset` from the window's edge (the
+/// Editor's is 42 px high with its icon at 13, screenshot 19).
+pub fn title_bar_of_height<'a, Message: Clone + 'a>(
+    icon: Option<Element<'a, Message>>,
+    title: &str,
+    extra: Option<Element<'a, Message>>,
+    shown: Controls,
+    on_action: impl Fn(WindowAction) -> Message + Copy,
+    height: f32,
+    inset: f32,
+) -> Element<'a, Message> {
     let mut left = row![].align_y(Alignment::Center).spacing(11.5);
     if let Some(icon) = icon {
         left = left.push(icon);
@@ -170,13 +192,13 @@ pub fn title_bar<'a, Message: Clone + 'a>(
         row![left, space().width(Length::Fill), controls(shown, on_action)]
             .align_y(Alignment::Center)
             .padding(Padding {
-                left: 18.0,
+                left: inset,
                 right: 3.0,
                 ..Padding::ZERO
             }),
     )
     .width(Length::Fill)
-    .height(metric::TITLE_BAR_HEIGHT)
+    .height(height)
     .align_y(Vertical::Center)
     .style(|_| container::Style {
         background: Some(Background::Color(theme::raised())),

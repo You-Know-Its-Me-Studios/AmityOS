@@ -324,14 +324,26 @@ pub fn segmented<'a, Message: Clone + 'a>(
     selected: usize,
     on_select: impl Fn(usize) -> Message + 'a,
 ) -> Element<'a, Message> {
+    segmented_of_height(options, selected, 30.0, 12.0, on_select)
+}
+
+/// A [`segmented`] control whose segments are `height` high, with `padding` beside their
+/// words (26 and 10 px in the Editor's tab row, screenshot 19).
+pub fn segmented_of_height<'a, Message: Clone + 'a>(
+    options: &[&str],
+    selected: usize,
+    height: f32,
+    padding: f32,
+    on_select: impl Fn(usize) -> Message + 'a,
+) -> Element<'a, Message> {
     let segments = options.iter().enumerate().map(|(index, option)| {
         let active = index == selected;
         pressable(label(
             *option,
             typography::BUTTON.weight(if active { 500 } else { 400 }),
         ))
-        .height(30.0)
-        .padding(Padding::from([0.0, 12.0]))
+        .height(height)
+        .padding(Padding::from([0.0, padding]))
         .center()
         .on_press(on_select(index))
         .style(move |status| {
