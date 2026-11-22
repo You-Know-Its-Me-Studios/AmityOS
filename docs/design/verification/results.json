@@ -13,6 +13,13 @@
     "percent_over_8": 3.74,
     "percent_over_32": 1.32
   },
+  "03": {
+    "reference": "03 - Dev Workspace.png",
+    "comparison": "03-dev-workspace.jpg",
+    "mean_difference": 10.575,
+    "percent_over_8": 20.55,
+    "percent_over_32": 5.97
+  },
   "04": {
     "reference": "04 - Shell Design Language.png",
     "comparison": "04-shell-design-language.jpg",
