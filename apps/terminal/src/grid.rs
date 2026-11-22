@@ -13,14 +13,42 @@ use iced::{
     Color, Point, Rectangle, Renderer, Size, Theme,
 };
 
-use crate::{
-    pane::{Pane, CELL_HEIGHT, CELL_WIDTH, FONT_SIZE},
-    Message,
-};
+use crate::pane::{Pane, CELL_HEIGHT, CELL_WIDTH, FONT_SIZE};
 
-/// How far the text stands in from the pane's edges.
+/// What the pointer did on a pane, for the window to act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    /// The wheel: lines back (positive) or forward.
+    Scroll(i32),
+    /// A press began a selection at a cell (column, row) and side of it.
+    SelectFrom(usize, usize, Side),
+    /// The selection reached a cell.
+    SelectTo(usize, usize, Side),
+    /// The button was let go.
+    SelectDone,
+}
+
+/// How far the text stands in from the pane's edges (the Terminal's).
 pub const PAD_X: f32 = 18.5;
 pub const PAD_Y: f32 = 17.0;
+
+/// Where a pane's cells stand: how far in from its edges, and how tall a row is (the
+/// cells are CELL_WIDTH wide).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metrics {
+    pub pad_x: f32,
+    pub pad_y: f32,
+    pub cell_height: f32,
+}
+
+impl Metrics {
+    /// The Terminal's (screenshot 17).
+    pub const TERMINAL: Metrics = Metrics {
+        pad_x: PAD_X,
+        pad_y: PAD_Y,
+        cell_height: CELL_HEIGHT,
+    };
+}
 
 /// The Terminal's colours, measured on screenshot 17: the 16 of the terminal's palette,
 /// the text and the ground.
@@ -84,12 +112,15 @@ fn color(color: AnsiColor, colors: &Colors, bold: bool, foreground: bool) -> Col
 }
 
 /// The grid of a pane, as the window draws it. Rows above `lift.0` are drawn `lift.1`
-/// higher: Amity's card stands between the output and the prompt.
-pub struct Grid<'a> {
+/// higher: Amity's card stands between the output and the prompt. What the pointer does
+/// is sent as `on_pointer(pane, what)`.
+pub struct Grid<'a, Message> {
     pub pane: &'a Pane,
     pub cache: &'a Cache,
     pub focused: bool,
     pub lift: Option<(usize, f32)>,
+    pub on_pointer: fn(u64, Pointer) -> Message,
+    pub metrics: Metrics,
 }
 
 /// Whether the pointer is selecting.
@@ -98,20 +129,19 @@ pub struct Drag {
     selecting: bool,
 }
 
-fn cell_at(position: Point, bounds: Rectangle) -> (usize, usize, Side) {
-    let x = (position.x - PAD_X).max(0.0);
-    let y = (position.y - PAD_Y).max(0.0);
+fn cell_at(position: Point, metrics: Metrics) -> (usize, usize, Side) {
+    let x = (position.x - metrics.pad_x).max(0.0);
+    let y = (position.y - metrics.pad_y).max(0.0);
     let column = (x / CELL_WIDTH) as usize;
     let side = if x - column as f32 * CELL_WIDTH < CELL_WIDTH / 2.0 {
         Side::Left
     } else {
         Side::Right
     };
-    let _ = bounds;
-    (column, (y / CELL_HEIGHT) as usize, side)
+    (column, (y / metrics.cell_height) as usize, side)
 }
 
-impl Program<Message> for Grid<'_> {
+impl<Message> Program<Message> for Grid<'_, Message> {
     type State = Drag;
 
     fn update(
@@ -122,19 +152,25 @@ impl Program<Message> for Grid<'_> {
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
         let id = self.pane.id;
+        let metrics = self.metrics;
         match event {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(bounds) => {
                 let lines = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => (*y * 3.0).round() as i32,
-                    mouse::ScrollDelta::Pixels { y, .. } => (*y / CELL_HEIGHT).round() as i32,
+                    mouse::ScrollDelta::Pixels { y, .. } => (*y / metrics.cell_height).round() as i32,
                 };
-                (lines != 0).then(|| canvas::Action::publish(Message::Scroll(id, lines)).and_capture())
+                (lines != 0).then(|| {
+                    canvas::Action::publish((self.on_pointer)(id, Pointer::Scroll(lines))).and_capture()
+                })
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let position = cursor.position_in(bounds)?;
                 state.selecting = true;
-                let (column, row, side) = cell_at(position, bounds);
-                Some(canvas::Action::publish(Message::SelectFrom(id, column, row, side)).and_capture())
+                let (column, row, side) = cell_at(position, self.metrics);
+                Some(
+                    canvas::Action::publish((self.on_pointer)(id, Pointer::SelectFrom(column, row, side)))
+                        .and_capture(),
+                )
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if state.selecting => {
                 let position = cursor.position_in(bounds).or_else(|| {
@@ -142,12 +178,18 @@ impl Program<Message> for Grid<'_> {
                         .position()
                         .map(|point| Point::new(point.x - bounds.x, point.y - bounds.y))
                 })?;
-                let (column, row, side) = cell_at(position, bounds);
-                Some(canvas::Action::publish(Message::SelectTo(id, column, row, side)))
+                let (column, row, side) = cell_at(position, self.metrics);
+                Some(canvas::Action::publish((self.on_pointer)(
+                    id,
+                    Pointer::SelectTo(column, row, side),
+                )))
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.selecting => {
                 state.selecting = false;
-                Some(canvas::Action::publish(Message::SelectDone(id)))
+                Some(canvas::Action::publish((self.on_pointer)(
+                    id,
+                    Pointer::SelectDone,
+                )))
             }
             _ => None,
         }
@@ -161,6 +203,7 @@ impl Program<Message> for Grid<'_> {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
+        let metrics = self.metrics;
         let geometry = self.cache.draw(renderer, bounds.size(), |frame| {
             frame.fill_rectangle(Point::ORIGIN, bounds.size(), BACKGROUND);
             let term = self.pane.term.lock();
@@ -176,7 +219,7 @@ impl Program<Message> for Grid<'_> {
                     .lift
                     .filter(|(below, _)| row < *below)
                     .map_or(0.0, |(_, by)| by);
-                PAD_Y + row as f32 * CELL_HEIGHT - lifted
+                metrics.pad_y + row as f32 * metrics.cell_height - lifted
             };
             // A run of cells with the same look is drawn as one text.
             let mut run = String::new();
@@ -201,13 +244,13 @@ impl Program<Message> for Grid<'_> {
                 if italic {
                     font.style = iced::font::Style::Italic;
                 }
-                let position = Point::new(PAD_X + start.0 as f32 * CELL_WIDTH, top(start.1));
+                let position = Point::new(metrics.pad_x + start.0 as f32 * CELL_WIDTH, top(start.1));
                 frame.fill_text(Text {
                     content: std::mem::take(run),
                     position,
                     color: ink,
                     size: FONT_SIZE.into(),
-                    line_height: iced::widget::text::LineHeight::Absolute(CELL_HEIGHT.into()),
+                    line_height: iced::widget::text::LineHeight::Absolute(metrics.cell_height.into()),
                     font,
                     ..Text::default()
                 });
@@ -245,8 +288,8 @@ impl Program<Message> for Grid<'_> {
                 };
                 if ground != BACKGROUND {
                     frame.fill_rectangle(
-                        Point::new(PAD_X + column as f32 * CELL_WIDTH, top(row)),
-                        Size::new(CELL_WIDTH * width, CELL_HEIGHT),
+                        Point::new(metrics.pad_x + column as f32 * CELL_WIDTH, top(row)),
+                        Size::new(CELL_WIDTH * width, metrics.cell_height),
                         ground,
                     );
                 }
@@ -277,14 +320,20 @@ impl Program<Message> for Grid<'_> {
                     .intersects(Flags::UNDERLINE | Flags::DOUBLE_UNDERLINE | Flags::UNDERCURL)
                 {
                     frame.fill_rectangle(
-                        Point::new(PAD_X + column as f32 * CELL_WIDTH, top(row) + CELL_HEIGHT - 4.0),
+                        Point::new(
+                            metrics.pad_x + column as f32 * CELL_WIDTH,
+                            top(row) + metrics.cell_height - 4.0,
+                        ),
                         Size::new(CELL_WIDTH * width, 1.0),
                         ink,
                     );
                 }
                 if cell.flags.contains(Flags::STRIKEOUT) {
                     frame.fill_rectangle(
-                        Point::new(PAD_X + column as f32 * CELL_WIDTH, top(row) + CELL_HEIGHT / 2.0),
+                        Point::new(
+                            metrics.pad_x + column as f32 * CELL_WIDTH,
+                            top(row) + metrics.cell_height / 2.0,
+                        ),
                         Size::new(CELL_WIDTH * width, 1.0),
                         ink,
                     );
@@ -299,7 +348,7 @@ impl Program<Message> for Grid<'_> {
                 && (row as usize) < self.pane.lines
             {
                 let at = Point::new(
-                    PAD_X + cursor_point.column.0 as f32 * CELL_WIDTH,
+                    metrics.pad_x + cursor_point.column.0 as f32 * CELL_WIDTH,
                     top(row as usize),
                 );
                 let ink = Color {
@@ -307,15 +356,17 @@ impl Program<Message> for Grid<'_> {
                     ..FOREGROUND
                 };
                 match (self.focused, cursor_shape) {
-                    (true, CursorShape::Beam) => frame.fill_rectangle(at, Size::new(2.0, CELL_HEIGHT), ink),
+                    (true, CursorShape::Beam) => {
+                        frame.fill_rectangle(at, Size::new(2.0, metrics.cell_height), ink)
+                    }
                     (true, CursorShape::Underline) => frame.fill_rectangle(
-                        Point::new(at.x, at.y + CELL_HEIGHT - 2.0),
+                        Point::new(at.x, at.y + metrics.cell_height - 2.0),
                         Size::new(CELL_WIDTH, 2.0),
                         ink,
                     ),
                     (true, _) => frame.fill_rectangle(
                         at,
-                        Size::new(CELL_WIDTH, CELL_HEIGHT),
+                        Size::new(CELL_WIDTH, metrics.cell_height),
                         Color {
                             a: 0.55,
                             ..FOREGROUND
@@ -324,7 +375,7 @@ impl Program<Message> for Grid<'_> {
                     (false, _) => frame.stroke(
                         &Path::rectangle(
                             Point::new(at.x + 0.5, at.y + 0.5),
-                            Size::new(CELL_WIDTH - 1.0, CELL_HEIGHT - 1.0),
+                            Size::new(CELL_WIDTH - 1.0, metrics.cell_height - 1.0),
                         ),
                         canvas::Stroke::default()
                             .with_color(Color { a: 0.6, ..FOREGROUND })

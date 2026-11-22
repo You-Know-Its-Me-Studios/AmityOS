@@ -287,6 +287,11 @@ impl Pane {
         rows.iter().map(|line| line.trim_end().to_owned()).collect()
     }
 
+    /// The shell's process id.
+    pub fn shell_pid(&self) -> u32 {
+        self.pty.child().id()
+    }
+
     /// The row of the cursor on the screen.
     pub fn cursor_row(&self) -> Option<usize> {
         let term = self.term.lock();

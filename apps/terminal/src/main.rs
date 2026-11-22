@@ -4,9 +4,7 @@
 //!
 //! `amity-terminal [--working-directory FOLDER]`
 
-mod grid;
-mod integration;
-mod pane;
+use amity_terminal::{grid, pane};
 
 use std::path::PathBuf;
 
@@ -44,6 +42,16 @@ const CARD: f32 = 67.0;
 const ANSWER_CARD: f32 = 176.0;
 const CARD_MARGIN: f32 = 14.0;
 const MOST_PANES: usize = 4;
+
+/// What the pointer did on a pane, as the window's message.
+fn pointer_message(id: u64, pointer: grid::Pointer) -> Message {
+    match pointer {
+        grid::Pointer::Scroll(lines) => Message::Scroll(id, lines),
+        grid::Pointer::SelectFrom(column, row, side) => Message::SelectFrom(id, column, row, side),
+        grid::Pointer::SelectTo(column, row, side) => Message::SelectTo(id, column, row, side),
+        grid::Pointer::SelectDone => Message::SelectDone(id),
+    }
+}
 
 fn main() -> iced::Result {
     let arguments: Vec<String> = std::env::args().collect();
@@ -852,6 +860,8 @@ impl Terminal {
             cache: &view.cache,
             focused,
             lift,
+            on_pointer: pointer_message,
+            metrics: grid::Metrics::TERMINAL,
         })
         .width(width)
         .height(height);
