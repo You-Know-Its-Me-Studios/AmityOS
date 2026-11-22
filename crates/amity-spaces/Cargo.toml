@@ -7,3 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+amity-apps = { path = "../amity-apps" }
+libc = "0.2"
+serde = { workspace = true }
+serde_json = { workspace = true }

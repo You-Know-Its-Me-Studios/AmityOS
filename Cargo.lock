@@ -165,6 +165,12 @@ dependencies = [
 [[package]]
 name = "amity-spaces"
 version = "0.1.0"
+dependencies = [
+ "amity-apps",
+ "libc",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "amity-tasks"

@@ -151,14 +151,14 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 | input | 0.9.1 | MIT | MIT | named in the brief | amity-comp |  |
 | input-sys | 1.19.0 | MIT | MIT | named in the brief | amity-comp |  |
 | io-lifetimes | 1.0.11 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Apache-2.0 | named in the brief | amity-comp |  |
-| itoa | 1.0.19 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell |  |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell, amity-spaces |  |
 | kamadak-exif | 0.6.2 | BSD-2-Clause | BSD-2-Clause | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 | MIT | named in the brief | amity-shell |  |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | kurbo | 0.11.3 | Apache-2.0 OR MIT | Apache-2.0 | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | layershellev | 0.19.1 | MIT | MIT | named in the brief | amity-shell | vendored in this repository with a patch |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp |  |
-| libc | 0.2.191 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
+| libc | 0.2.191 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell, amity-spaces |  |
 | libdisplay-info | 0.3.0 | MIT | MIT | named in the brief | amity-comp |  |
 | libdisplay-info-sys | 0.3.0 | MIT | MIT | named in the brief | amity-comp |  |
 | libloading | 0.8.9 | ISC | ISC | permissive, not named | amity-comp, amity-gallery, amity-settings, amity-shell |  |
@@ -180,7 +180,7 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 | lyon_path | 1.0.19 | MIT OR Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | lyon_tessellation | 1.0.23 | MIT OR Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | matchers | 0.2.0 | MIT | MIT | named in the brief | amity-comp |  |
-| memchr | 2.8.3 | Unlicense OR MIT | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
+| memchr | 2.8.3 | Unlicense OR MIT | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell, amity-spaces |  |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
 | memoffset | 0.9.1 | MIT | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
@@ -234,9 +234,9 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
 | sctk-adwaita | 0.10.1 | MIT | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | Apache-2.0 | named in the brief | amity-gallery, amity-settings, amity-shell |  |
-| serde | 1.0.229 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell |  |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell |  |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell |  |
+| serde | 1.0.229 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell, amity-spaces |  |
+| serde_core | 1.0.229 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell, amity-spaces |  |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-settings, amity-shell, amity-spaces |  |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp |  |
 | sharded-slab | 0.1.7 | MIT | MIT | named in the brief | amity-comp |  |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
@@ -333,7 +333,7 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 | zcheapstr | 1.4.0 | MIT | MIT | named in the brief | amity-shell |  |
 | zeno | 0.3.3 | Apache-2.0 OR MIT | Apache-2.0 | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | BSD-2-Clause | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
-| zmij | 1.0.23 | MIT | MIT | named in the brief | amity-comp, amity-settings, amity-shell |  |
+| zmij | 1.0.23 | MIT | MIT | named in the brief | amity-comp, amity-settings, amity-shell, amity-spaces |  |
 | zune-core | 0.4.12 | MIT OR Apache-2.0 OR Zlib | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | zune-jpeg | 0.4.21 | MIT OR Apache-2.0 OR Zlib | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
