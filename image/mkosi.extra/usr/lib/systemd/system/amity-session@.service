@@ -1,0 +1,27 @@
+# The AmityOS graphical session of the account named by the instance (the one the
+# first-run setup made), on the first virtual terminal. Started by amity-start.service.
+# The development image's account has amity-session.service instead.
+[Unit]
+Description=AmityOS graphical session of %i
+After=systemd-user-sessions.service plymouth-quit-wait.service dbus.socket systemd-logind.service getty@tty1.service
+Wants=dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service amity-setup.service
+ConditionPathExists=/dev/tty1
+
+[Service]
+User=%i
+WorkingDirectory=~
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland
+ExecStart=/usr/libexec/amity-session
+Restart=on-failure
+RestartSec=2

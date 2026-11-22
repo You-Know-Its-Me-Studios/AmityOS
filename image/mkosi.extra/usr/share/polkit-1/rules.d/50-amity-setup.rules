@@ -1,0 +1,10 @@
+// The first-run setup (design screenshot 06) applies what was chosen as root: the system
+// user of its session may run `amity-setup` through pkexec without a password, since no
+// administrator exists yet. amity-setup --apply refuses once the setup is done.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/bin/amity-setup" &&
+        subject.user == "amity-setup") {
+        return polkit.Result.YES;
+    }
+});

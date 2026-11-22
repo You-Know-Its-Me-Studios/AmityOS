@@ -37,6 +37,13 @@ if ! id amity >/dev/null 2>&1; then
     useradd --create-home --shell /bin/bash --groups sudo,video,audio,input,render amity
     echo 'amity:amity' | chpasswd
 fi
+# The development account stands for the one the first-run setup makes (screenshot 06):
+# the setup is done. The setup's session runs as a system user of its own.
+mkdir -p /var/lib/amityos
+echo amity > /var/lib/amityos/setup-done
+if ! id amity-setup >/dev/null 2>&1; then
+    useradd --system --create-home --home-dir /var/lib/amity-setup --shell /usr/sbin/nologin         --groups video,audio,input,render --comment 'AmityOS first-run setup' amity-setup
+fi
 
 # The locale named in mkosi.conf has to be generated on Ubuntu.
 locale-gen en_US.UTF-8

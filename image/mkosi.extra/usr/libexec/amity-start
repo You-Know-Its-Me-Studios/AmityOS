@@ -1,0 +1,16 @@
+#!/bin/sh
+# Starts the graphical session on the first virtual terminal: the first-run setup's
+# (amity-setup.service) while /var/lib/amityos/setup-done is missing, else the session of
+# the account the setup wrote there (amity-session@ACCOUNT.service). Run at boot by
+# amity-start.service and again when the setup's session ends.
+done=/var/lib/amityos/setup-done
+if [ -s "$done" ]; then
+    user=$(head -n 1 "$done")
+    case $user in
+        '' | *[!a-z0-9_-]* | [!a-z_]*)
+            echo "amity-start: $done does not name an account" >&2
+            exit 1 ;;
+    esac
+    exec systemctl start --no-block "amity-session@$user.service"
+fi
+exec systemctl start --no-block amity-setup.service

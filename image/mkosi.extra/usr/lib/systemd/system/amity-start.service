@@ -1,0 +1,13 @@
+# Starts the graphical session at boot: the first-run setup's while the setup is not done,
+# else the session of the account it made (/usr/libexec/amity-start). Enabled on release
+# images; the development image starts amity-session.service for its own account.
+[Unit]
+Description=Start the AmityOS session or its first-run setup
+After=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/amity-start
+
+[Install]
+WantedBy=graphical.target

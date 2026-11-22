@@ -1,0 +1,28 @@
+# The first-run setup's session on the first virtual terminal (design screenshot 06): the
+# compositor and the shell, which shows only the setup, as the system user amity-setup.
+# Started by amity-start.service while the setup is not done; when it ends, amity-start
+# starts the session of the account the setup made (or the setup again).
+[Unit]
+Description=AmityOS first-run setup
+After=systemd-user-sessions.service plymouth-quit-wait.service dbus.socket systemd-logind.service getty@tty1.service
+Wants=dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/tty1
+ConditionPathExists=!/var/lib/amityos/setup-done
+
+[Service]
+User=amity-setup
+WorkingDirectory=~
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland AMITY_SETUP=1
+ExecStart=/usr/libexec/amity-session
+ExecStopPost=/usr/libexec/amity-start
