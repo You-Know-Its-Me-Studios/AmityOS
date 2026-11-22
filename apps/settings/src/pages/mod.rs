@@ -5,6 +5,7 @@ pub mod amity;
 pub mod appearance;
 pub mod developer;
 pub mod keyboard;
+pub mod network;
 pub mod storage;
 
 use amity_ui::{
@@ -73,7 +74,7 @@ impl CloudState {
 /// delivers the default.
 pub fn on_worker<T, Message>(
     work: impl FnOnce() -> T + Send + 'static,
-    done: fn(T) -> Message,
+    done: impl Fn(T) -> Message + Send + 'static,
 ) -> Task<Message>
 where
     T: Default + Send + 'static,

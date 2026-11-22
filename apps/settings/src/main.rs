@@ -3,6 +3,7 @@
 //! One window: a sidebar with the pages, and the chosen page. Each page is a module in
 //! `pages` with its own model. `--page NAME` opens a page.
 
+mod connection;
 mod developer;
 mod pages;
 mod system;
@@ -57,6 +58,7 @@ pub enum Message {
     About(pages::about::Message),
     Storage(pages::storage::Message),
     Developer(pages::developer::Message),
+    Network(pages::network::Message),
     Keyboard(pages::keyboard::Message),
 }
 
@@ -68,6 +70,7 @@ struct Settings {
     about: pages::about::Model,
     storage: pages::storage::Model,
     developer: pages::developer::Model,
+    network: pages::network::Model,
     keyboard: pages::keyboard::Model,
 }
 
@@ -107,6 +110,7 @@ impl Settings {
             about: pages::about::Model::load(),
             storage: pages::storage::Model::load(),
             developer: pages::developer::Model::load(),
+            network: pages::network::Model::load(),
             keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
@@ -123,6 +127,7 @@ impl Settings {
         let state = serde_json::json!({
             "page": self.page.name(),
             "keyboard": self.keyboard.state(),
+            "network": (self.page == Page::Network).then(|| self.network.state()),
         });
         // In one step, so that a reader never sees half of it.
         let path = std::path::PathBuf::from(path);
@@ -141,6 +146,10 @@ impl Settings {
     fn subscription(&self) -> iced::Subscription<Message> {
         if self.page == Page::Keyboard && self.keyboard.is_recording() {
             iced::event::listen_with(recorded)
+        } else if self.page == Page::Network {
+            // What the network page shows is read again every three seconds.
+            iced::time::every(std::time::Duration::from_secs(3))
+                .map(|_| Message::Network(pages::network::Message::Tick))
         } else {
             iced::Subscription::none()
         }
@@ -151,6 +160,7 @@ impl Settings {
         match page {
             Page::Storage => self.storage.shown().map(Message::Storage),
             Page::Developer => self.developer.shown().map(Message::Developer),
+            Page::Network => self.network.shown().map(Message::Network),
             _ => Task::none(),
         }
     }
@@ -183,6 +193,7 @@ impl Settings {
             Message::About(message) => return self.about.update(message).map(Message::About),
             Message::Storage(message) => return self.storage.update(message).map(Message::Storage),
             Message::Developer(message) => return self.developer.update(message).map(Message::Developer),
+            Message::Network(message) => return self.network.update(message).map(Message::Network),
             Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
@@ -242,6 +253,7 @@ impl Settings {
             Page::About => pages::about::view(&self.about).map(Message::About),
             Page::Storage => pages::storage::view(&self.storage).map(Message::Storage),
             Page::Developer => pages::developer::view(&self.developer).map(Message::Developer),
+            Page::Network => pages::network::view(&self.network).map(Message::Network),
             Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
             other => pages::placeholder(other),
         };

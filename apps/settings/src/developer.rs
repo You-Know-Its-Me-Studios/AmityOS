@@ -171,7 +171,7 @@ pub fn format_environment(variables: &[(String, String)]) -> String {
 
 /// The session's configuration directory: `$XDG_CONFIG_HOME` when it is an absolute
 /// path, `~/.config` otherwise.
-fn config_home(home: &Path) -> PathBuf {
+pub(crate) fn config_home(home: &Path) -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
