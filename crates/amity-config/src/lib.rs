@@ -301,6 +301,56 @@ impl Settings for Amity {
     const NAME: &'static str = "amity";
 }
 
+/// Settings > Sound (design screenshot 32): the alert sound and Amity's voice. The
+/// devices and volumes are the sound server's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sound {
+    /// The name of a sound of the freedesktop.org sound theme ("bell"), or
+    /// [`Sound::NO_ALERT`].
+    pub alert_sound: String,
+    /// Amity reads short replies aloud (Amity has no voice yet: kept for when it has).
+    pub amity_voice: bool,
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Sound {
+            alert_sound: "bell".to_owned(),
+            amity_voice: false,
+        }
+    }
+}
+
+impl Settings for Sound {
+    const NAME: &'static str = "sound";
+}
+
+impl Sound {
+    pub const NO_ALERT: &'static str = "none";
+
+    /// The file of the alert sound: in the sound theme's folders of the system's data
+    /// folders; `None` for no alert, or when the theme does not have it.
+    pub fn alert_file(&self) -> Option<PathBuf> {
+        let name = self.alert_sound.trim();
+        if name == Self::NO_ALERT || name.is_empty() || name.contains('/') {
+            return None;
+        }
+        let data = std::env::var("XDG_DATA_DIRS")
+            .ok()
+            .filter(|dirs| !dirs.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+        data.split(':')
+            .filter(|dir| Path::new(dir).is_absolute())
+            .flat_map(|dir| {
+                ["oga", "ogg", "wav"].map(|extension| {
+                    Path::new(dir).join(format!("sounds/freedesktop/stereo/{name}.{extension}"))
+                })
+            })
+            .find(|file| file.is_file())
+    }
+}
+
 /// The applications pinned to the taskbar (design screenshots 01 and 20), by their
 /// desktop file's id ("org.gnome.TextEditor"), in the order they stand. None are pinned
 /// at first: the system installs no applications of its own yet.
