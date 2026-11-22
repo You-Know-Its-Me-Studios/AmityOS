@@ -190,6 +190,7 @@ main() {
                     key) request "/key?$rest" >/dev/null; sleep 0.4 ;;
                     type) request "/type?$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$rest")" >/dev/null; sleep 0.4 ;;
                     click) request "/click?$rest" >/dev/null; sleep 0.4 ;;
+                    pointer) request "/pointer?$rest" >/dev/null; sleep 0.4 ;;
                     symbol)
                         local frame=$runtime/frame.ppm found=
                         for _ in 1 2 3 4 5; do

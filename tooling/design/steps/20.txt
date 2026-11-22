@@ -1,0 +1,8 @@
+# The desktop's menu (20): a secondary press on the desktop where the reference's menu
+# has its top left corner. The reference shows three menus at once; a session shows one
+# at a time, so the file's menu and the taskbar button's are not in this capture.
+click 320,120,right
+layer amity-menu
+# The pointer on the first row, as in the reference.
+pointer 450,169
+wait 1

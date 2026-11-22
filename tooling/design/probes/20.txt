@@ -1,0 +1,109 @@
+# The context menus (20): the desktop's, a file's with its "Open with" submenu over a Files
+# window, and a taskbar button's. The files, their sizes and times, the recent files, their
+# workspaces and the applications that open a file are this system's: those are measured
+# where they begin.
+# The desktop's menu
+20 corner 320,120 tl
+20 corner 580,392 br
+20 h 145 310 590 1
+20 text 330,128,420,150
+20 corner 327,152 tl
+20 corner 573,186 br
+20 text 333,158,357,182
+20 text 360,158,460,182
+20 text 490,158,568,182
+20 text 333,194,357,216
+20 text 360,194,460,216
+20 text 500,194,568,216
+20 text 333,229,357,251
+20 text 360,229,500,253
+20 text 520,229,568,251
+20 h 262.5 318 585 0.5
+20 text 333,276,357,298
+20 text 360,276,540,300
+20 h 309.5 318 585 0.5
+20 text 333,323,357,345
+20 text 360,323,500,347
+20 text 333,358,357,380
+20 text 360,358,500,382
+# The Files window behind the file's menu: title bar, column headings, rows
+20 corner 640,80 tl
+20 corner 1362,80 tr
+20 v 900 70 196 0.5
+20 text 650,92,690,110
+20 words 690,92,880,112
+20 text 660,138,700,153
+20 text 1060,138,1100,153
+20 text 1195,138,1260,153
+20 words 662,170,740,186
+20 words 1065,170,1120,186
+20 words 1200,170,1280,188
+20 v 800 185 240 0.5
+20 corner 655,196 tl
+20 words 662,205,740,222
+20 words 662,241,780,258
+20 words 662,277,720,293
+# The file's menu
+20 corner 860,214 tl
+20 v 1000 205 480 0.5
+20 text 870,229,960,250
+20 text 1070,230,1118,248
+20 corner 867,256 tl
+20 corner 1121,290 br
+20 text 870,264,960,285
+20 text 1090,262,1118,284
+20 text 870,310,900,332
+20 text 898,311,1070,333
+20 text 1070,312,1118,330
+20 text 870,358,960,379
+20 text 1085,359,1118,377
+20 text 870,393,960,415
+20 text 1040,394,1118,412
+20 text 870,440,990,461
+20 text 1085,441,1118,459
+# The submenu "Open with": the applications are this system's
+20 corner 1132,221 tl
+20 corner 1352,384 br
+20 corner 1139,227 tl
+20 v 1156 225 265 0.5
+20 text 1145,234,1170,256
+20 words 1170,236,1260,256
+20 text 1290,236,1342,254
+20 text 1145,270,1170,292
+20 words 1170,270,1260,292
+20 text 1145,305,1170,327
+20 words 1170,305,1260,327
+20 h 337.5 1130 1355 0.5
+20 text 1142,352,1310,374
+# The taskbar button's menu
+20 corner 96,552 tl
+20 corner 376,812 br
+20 v 200 545 694 0.5
+20 text 105,563,200,580
+20 words 110,592,200,610
+20 wordsr 280,592,365,610
+20 words 110,627,200,645
+20 wordsr 280,627,365,645
+20 words 110,662,200,680
+20 wordsr 280,662,365,680
+20 h 694.5 96 376 0.5
+20 text 110,709,210,728
+20 text 290,709,365,728
+20 text 110,744,250,763
+20 text 110,779,240,798
+# The taskbar
+20 corner 16,824 tl
+20 corner 1424,888 br
+20 v 300 815 900 0.5
+20 corner 27,832 tl
+20 text 30,836,72,876
+20 v 87.5 830 882 0.5
+20 corner 100,832 tl
+20 text 110,844,140,868
+20 h 875.5 100 150 0.5
+20 text 160,844,192,870
+20 corner 555,834 tl
+20 corner 995,834 tr
+20 text 565,848,870,866
+20 wordsr 1350,840,1405,857
+20 wordsr 1340,857,1405,870
