@@ -14,7 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate. Version 4 added the
 /// messages for the shortcut sheet, Settings, a terminal and the user's own shortcuts.
-pub const SHELL_PROTOCOL_VERSION: u32 = 8;
+pub const SHELL_PROTOCOL_VERSION: u32 = 9;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -162,6 +162,10 @@ pub enum CompositorMessage {
     Overview,
     /// The screenshot's shortcut was pressed.
     Screenshot,
+    /// The session is locked (the lock shortcut, or the shell asked): only the lock screen
+    /// is drawn and gets input until the shell unlocks it. Sent again to a shell that
+    /// starts while the session is locked.
+    Locked,
     /// What a `Capture` asked for: the frame written to `path` (a binary PPM picture of
     /// `width` by `height` pixels), or why it was not.
     Captured {
@@ -306,6 +310,10 @@ pub enum ShellMessage {
         region: Option<[i32; 4]>,
     },
     StopRecording,
+    /// Locks the session.
+    Lock,
+    /// Unlocks the session: the shell checked the user's password.
+    Unlock,
     /// Puts window `id` into zone `zone` of snap layout `layout` ([`snap::LAYOUTS`]).
     Snap {
         id: u64,
