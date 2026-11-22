@@ -289,7 +289,9 @@ where
                     row![
                         label(option.to_string(), typography::BODY.size(14.0, 20.0))
                             .color(iced::Color::TRANSPARENT),
-                        space().width(16.0 + 14.0),
+                        // The rows' two gaps (before and after their filling space) and
+                        // the check mark's room.
+                        space().width(16.0 + 16.0 + 14.0),
                     ]
                     .align_y(Alignment::Center),
                 )
