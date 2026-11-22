@@ -267,11 +267,23 @@ Every application the shell starts runs in a service of its own (`amity_apps::la
 - "Include recovery details in report" (ticked): the report has the command line it was started with (what it had open).
 - "Send report" keeps the report in `~/.local/state/amityos/crash-reports`, where it waits until AmityOS can send reports (Phase 8), and says so in place of the box. "Close" and Escape close the dialog; "Reopen" and Enter start the application again.
 
+### 2.22 The boot splash (redesign)
+
+Design screenshot 13. Not drawn by the shell: Plymouth shows the image's `amityos` theme (`image/mkosi.extra/usr/share/plymouth/themes/amityos`, set in `/etc/plymouth/plymouthd.conf`), whose pictures `tooling/plymouth/make_theme.py` makes at one and two pixels per logical pixel (two on screens of 1440 rows or more). Places are measured from the middle of the screen (the emblem's top 142 above it) and the recovery line from its bottom. `Plymouth.SetBootProgressFunction` fills the bar; `Plymouth.SetUpdateStatusFunction` (the units systemd starts) chooses the phase's words; `Plymouth.SetMessageFunction` shows what `amity-recovery-key` says. `amity-recovery-key.service` (sysinit) reads `/dev/input/event*` without waiting until Plymouth's daemon is gone (or three minutes); on a press of F2 it runs `plymouth display-message` and `systemctl reboot --boot-loader-menu=60`.
+
+### 2.21 The lock screen (redesign)
+
+Design screenshot 05. Checked by `tooling/lock_test.sh` on the headless compositor.
+
+The compositor holds the lock (`crates/amity-comp/src/lock.rs`): Super+L, or `Lock` from the shell, locks the session and tells the shell (`Locked`, protocol 9; sent again to a shell that starts while locked). While locked the compositor draws the background and bottom layers and, of the top and overlay layers, only `amity-lock`, `amity-wifi` and `amity-power`; no window is drawn or under the pointer; the keyboard goes only to those surfaces (or to nobody); shortcuts other than the power dialog, switching terminals and the lock itself are passed to the lock screen. `Unlock` from the shell unlocks it and gives the keyboard back to the window that had it.
+
+The shell's lock screen (`amity-lock`, overlay layer, exclusive keyboard) draws the wallpaper itself (not the desktop's items) under a veil darker on the left. The password field has the keyboard when the surface opens and after a press elsewhere. Enter or the arrow runs `amity-auth amity-lock` with the password on its standard input; `amity-auth` loads PAM, answers its questions for a secret with the password and exits 0 when the user is authenticated and their account may be used. "Use security key instead" runs `amity-auth amity-lock-key`. While locked the notification surface is not made, so that nothing takes what is typed; what comes is listed on the lock screen and shown after unlocking.
+
 ### 2.20 Installing an application and permission prompts (redesign)
 
 Design screenshot 22. Checked by `tooling/install_test.sh` on the headless compositor with the stand-in computer's Flatpak.
 
-`org.amityos.Shell.Install(s)` (the handler of `.flatpakref` files calls it) opens the install dialog (`amity-install`, overlay layer, with the keyboard, over the desktop veiled down to the taskbar). `crates/amity-shell/src/install.rs` reads what Flatpak says (`flatpak remote-info`, its metadata) and what the remote's AppStream data says (publisher, verification, icon), and installs with `flatpak install --user`, then `flatpak override --user` for each permission turned off. Escape cancels, Enter installs.
+`org.amityos.Shell.Install(s)` (the handler of `.flatpakref` files calls it) opens the install dialog (`amity-install`, overlay layer, with the keyboard, over the desktop veiled down to the taskbar). `crates/amity-shell/src/install.rs` reads what Flatpak says (`flatpak remote-info`, its metadata) and what the remote's AppStream data says (publisher, verification, icon), and installs with `flatpak install` in the remote's installation (`--system` for a system remote such as the image's Flathub, `--user` otherwise), then `flatpak override --user` for each permission turned off. Escape cancels, Enter installs.
 
 The shell serves `org.freedesktop.impl.portal.Access` as `org.freedesktop.impl.portal.desktop.amity` on a connection of its own. Each `AccessDialog` call shows the permission prompt (`amity-permission`, overlay layer, 180 from the right and 137 from the top); the call is answered when the user chooses: 0 for Allow once and Always allow, 1 for Deny or Escape, 2 when the shell could not ask.
 
