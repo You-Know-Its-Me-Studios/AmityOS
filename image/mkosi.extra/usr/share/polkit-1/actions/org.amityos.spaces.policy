@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Setting a workspace's storage limit (decision 0011): amity-space-quota checks that the
+     folder is one of the asking user's own workspaces, so the user at the computer may do
+     it without an administrator's password. -->
+<policyconfig>
+  <vendor>AmityOS</vendor>
+  <action id="org.amityos.spaces.set-quota">
+    <description>Set the storage limit of one of your workspaces</description>
+    <message>Setting a workspace's storage limit needs permission</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/amity-space-quota</annotate>
+  </action>
+</policyconfig>
