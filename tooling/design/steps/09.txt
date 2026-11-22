@@ -1,0 +1,9 @@
+# The control centre and the notification centre (09): three notifications sent as
+# applications send them (the words are the capture's own), then Super+A.
+notify -a Calendar -A join=Join -A snooze=Snooze "Meeting in 5 minutes" "Standup · office"
+notify -a Backup "Backup finished" "website · 312 files"
+notify -a Downloads "Download complete" "engine-0.4.tar.gz in Downloads"
+wait 1
+key super+a
+layer amity-control
+wait 2

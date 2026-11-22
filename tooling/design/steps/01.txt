@@ -1,0 +1,4 @@
+# The desktop (01): a notification sent as an application sends it (the capture's own
+# words): something done, with two actions.
+notify -a Backup -c transfer.complete -A open=Open -A files=Files "Backup finished" "website · 312 files"
+wait 1.5
