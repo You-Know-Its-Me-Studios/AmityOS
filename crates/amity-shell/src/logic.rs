@@ -42,6 +42,22 @@ pub fn page_start(selected: usize, rows: usize) -> usize {
     }
 }
 
+/// The installed application a window belongs to: the one with its desktop file ID or
+/// window class.
+pub fn entry_for<'a>(app_id: &str, catalogue: &'a [DesktopEntry]) -> Option<&'a DesktopEntry> {
+    let wanted = app_id.to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    catalogue.iter().find(|entry| {
+        entry.id.to_lowercase() == wanted
+            || entry
+                .startup_wm_class
+                .as_ref()
+                .is_some_and(|class| class.to_lowercase() == wanted)
+    })
+}
+
 /// The name to show for a window's application: the installed application
 /// with that desktop file ID or window class, otherwise a readable form of
 /// the identifier.

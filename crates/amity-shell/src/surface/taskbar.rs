@@ -130,6 +130,7 @@ fn app_button<'a>(button: &'a AppButton, index: usize, icon_scale: f32) -> Eleme
     .width(metric::TASKBAR_BUTTON)
     .height(metric::TASKBAR_BUTTON)
     .on_press(Message::AppPressed(index))
+    .on_secondary_press_at(move |bounds, _| Message::AppMenu(index, bounds))
     .style(move |status| {
         if status.pressed {
             Appearance::filled(theme::pressed_fill(), radius::CARD)

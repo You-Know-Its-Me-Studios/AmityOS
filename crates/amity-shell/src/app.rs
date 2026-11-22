@@ -7,14 +7,17 @@ use amity_config::{Appearance, Settings as _, TaskbarPosition, Wallpaper};
 use amity_ipc::{
     CompositorMessage, GlassBlur, GlassRegion, GlassShadow, ShellMessage, SwitcherState, WindowInfo,
 };
-use amity_ui::{icon::Art, theme};
+use amity_ui::{
+    icon::{Art, Icon},
+    theme,
+};
 use chrono::{DateTime, Local};
 use iced::{
     event,
     futures::{channel::mpsc, SinkExt, Stream, StreamExt},
     keyboard::{self, key::Named, Key},
     widget::{image, mouse_area, responsive, sensor, space},
-    window, Color, Element, Subscription, Task, Theme,
+    window, Color, Element, Point, Subscription, Task, Theme,
 };
 use iced_layershell::{
     reexport::{Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption},
@@ -36,7 +39,7 @@ use crate::{
     },
     surface::{
         background::{self, Backdrop},
-        calendar, control, launcher, offline, overlay, power, sheet, taskbar, toast, wifi,
+        calendar, control, launcher, menu, offline, overlay, power, sheet, taskbar, toast, wifi,
     },
 };
 
@@ -331,6 +334,14 @@ pub enum Message {
     ControlDone(u64, Option<String>),
     /// A slider's change ended (0 brightness, 1 volume): what went wrong.
     SliderDone(usize, Option<String>),
+    /// A secondary press on the desktop, where it was.
+    DesktopMenu(Point),
+    /// A secondary press on a taskbar button: which, and where it stands in the bar.
+    AppMenu(usize, iced::Rectangle),
+    MenuChose(menu::Choice),
+    CloseMenu,
+    /// A key with Ctrl: the character, and whether Shift was held.
+    ControlKey(String, bool),
     ClearNotifications,
     /// The notification service said something.
     Service(crate::notifications::Event),
@@ -450,6 +461,13 @@ pub struct Shell {
     service: Option<zbus::Connection>,
     /// The notifications that are kept for the notification centre, the newest first.
     history: Vec<Toast>,
+    /// The menu that is open (screenshot 20), its surface, and the place of its glass
+    /// as the compositor was told.
+    menu: Option<menu::Menu>,
+    menu_surface: Option<window::Id>,
+    menu_glass: Option<(i32, i32, i32, i32)>,
+    /// The applications pinned to the taskbar.
+    pinned: amity_config::Pinned,
     /// Applications' notifications that went out of the centre (past its 50) and whose
     /// applications are still to be told so.
     closing: Vec<u32>,
@@ -608,12 +626,9 @@ fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Op
                 | Named::Enter,
             ) => Some(Message::Key(id, key)),
             // The launcher's shortcuts.
+            // The launcher's shortcuts, and those a menu shows.
             Key::Character(ref character) if modifiers.control() && !modifiers.alt() => {
-                match character.as_str() {
-                    "r" | "R" => Some(Message::LauncherAction(LauncherAction::RunLastBuild)),
-                    "`" => Some(Message::LauncherAction(LauncherAction::OpenTerminal)),
-                    _ => None,
-                }
+                Some(Message::ControlKey(character.to_lowercase(), modifiers.shift()))
             }
             _ => None,
         },
@@ -636,6 +651,131 @@ fn window_picture(window: &WindowInfo, catalogue: &[DesktopEntry]) -> Picture {
         .and_then(amity_apps::find_icon)
         .map(Picture::File)
         .unwrap_or_else(|| Picture::Initials(initials(&application_name(&window.app_id, catalogue))))
+}
+
+/// The taskbar's buttons with the pinned applications first, in their order: a pinned
+/// application's windows stand in its place, and one that is not running has a button
+/// that starts it. `buttons` are those of `windows` in task order. Pins of applications
+/// that are no longer installed are left out.
+fn with_pins(
+    buttons: Vec<AppButton>,
+    pinned: &[String],
+    windows: &[WindowInfo],
+    catalogue: &[DesktopEntry],
+) -> Vec<AppButton> {
+    let ordered = task_order(windows);
+    let mut left: Vec<Option<AppButton>> = buttons.into_iter().map(Some).collect();
+    let mut out = Vec::new();
+    for id in pinned {
+        let Some(entry) = catalogue.iter().find(|entry| &entry.id == id) else {
+            continue;
+        };
+        let mut running = false;
+        for (at, window) in ordered.iter().enumerate() {
+            if crate::logic::entry_for(&window.app_id, catalogue).is_some_and(|found| found.id == entry.id) {
+                if let Some(button) = left.get_mut(at).and_then(Option::take) {
+                    out.push(button);
+                    running = true;
+                }
+            }
+        }
+        if !running {
+            out.push(AppButton {
+                name: entry.name.clone(),
+                picture: entry_picture(entry),
+                mark: Mark::None,
+                press: Press::Launch(entry.id.clone()),
+            });
+        }
+    }
+    out.extend(left.into_iter().flatten());
+    out
+}
+
+/// The desktop's menu (screenshot 20).
+fn desktop_menu() -> Vec<menu::Row> {
+    let item = |symbol, label: &str, keys, choice| menu::Row::Item {
+        symbol: Some(symbol),
+        emblem: false,
+        label: label.to_owned(),
+        keys,
+        destructive: false,
+        choice,
+    };
+    vec![
+        menu::Row::Heading("Desktop"),
+        item(
+            Icon::FolderAdd,
+            "New folder",
+            Some(menu::Keys::ctrl_shift("n")),
+            menu::Choice::NewFolder,
+        ),
+        item(
+            Icon::FilePlus,
+            "New file",
+            Some(menu::Keys::ctrl("n")),
+            menu::Choice::NewFile,
+        ),
+        item(
+            Icon::CommandLine,
+            "Open terminal here",
+            Some(menu::Keys::ctrl("`")),
+            menu::Choice::TerminalHere,
+        ),
+        menu::Row::Line,
+        menu::Row::Item {
+            symbol: None,
+            emblem: true,
+            label: "Ask Amity to tidy desktop".to_owned(),
+            keys: None,
+            destructive: false,
+            choice: menu::Choice::TidyDesktop,
+        },
+        menu::Row::Line,
+        item(
+            Icon::Image,
+            "Change wallpaper",
+            None,
+            menu::Choice::ChangeWallpaper,
+        ),
+        item(
+            Icon::Monitor,
+            "Display settings",
+            None,
+            menu::Choice::DisplaySettings,
+        ),
+    ]
+}
+
+/// Makes a folder or an empty file named `base` in `folder`, or "base 2", "base 3" when
+/// that is taken; never over what is there.
+fn make_unique(folder: &std::path::Path, base: &str, as_folder: bool) -> std::io::Result<PathBuf> {
+    for number in 1..=999 {
+        let name = if number == 1 {
+            base.to_owned()
+        } else {
+            format!("{base} {number}")
+        };
+        let path = folder.join(name);
+        let made = if as_folder {
+            std::fs::create_dir(&path)
+        } else {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map(|_| ())
+        };
+        match made {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "every name is taken",
+    ))
 }
 
 /// The taskbar of a running session: one button per window in creation order, the
@@ -754,6 +894,10 @@ impl Shell {
             service: None,
             history: Vec::new(),
             closing: Vec::new(),
+            menu: None,
+            menu_surface: None,
+            menu_glass: None,
+            pinned: <amity_config::Pinned as amity_config::Settings>::load(),
             control_reading: false,
             slider_out: [false; 2],
             slider_wanted: [None; 2],
@@ -888,6 +1032,7 @@ impl Shell {
     /// keyboard.
     fn open_offline(&mut self) -> Task<Message> {
         let close_launcher = Task::batch([
+            self.close_menu(),
             self.close_launcher(),
             self.close_sheet(),
             self.close_calendar(),
@@ -941,6 +1086,7 @@ impl Shell {
         }
         // One of the shell's dialogs at a time has the keyboard.
         let close = Task::batch([
+            self.close_menu(),
             self.close_launcher(),
             self.close_power(),
             self.close_offline(),
@@ -1106,6 +1252,7 @@ impl Shell {
         }
         // One of the shell's dialogs at a time has the keyboard.
         let close = Task::batch([
+            self.close_menu(),
             self.close_launcher(),
             self.close_power(),
             self.close_offline(),
@@ -1279,6 +1426,7 @@ impl Shell {
         }
         // One of the shell's dialogs at a time has the keyboard.
         let close = Task::batch([
+            self.close_menu(),
             self.close_launcher(),
             self.close_power(),
             self.close_offline(),
@@ -1390,6 +1538,18 @@ impl Shell {
     }
 
     /// Says in a notification that something could not be started.
+    /// Says that something asked for from a menu was not made, and why.
+    fn say_not_made(&mut self, what: &str, problem: String) -> Task<Message> {
+        eprintln!("amity-shell: {what} could not be made: {problem}");
+        self.tell(
+            ToastKind::Failure,
+            &format!("{what} could not be made"),
+            problem,
+            &[("Dismiss", "dismiss")],
+        );
+        self.sync_toast_surface()
+    }
+
     fn say_not_started(&mut self, what: &str, problem: String) -> Task<Message> {
         eprintln!("amity-shell: {what} could not be started: {problem}");
         self.tell(
@@ -1764,6 +1924,303 @@ impl Shell {
     }
 
     /// Reads what the control centre shows of the computer, off the interface's thread.
+    /// Opens a menu on a surface over the whole screen, in place of any other dialog.
+    fn open_menu(&mut self, open: menu::Menu) -> Task<Message> {
+        let close = Task::batch([
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+            self.close_control(),
+        ]);
+        self.menu = Some(open);
+        if self.menu_surface.is_some() {
+            // Another menu was open: this one takes its place on the same surface.
+            self.menu_glass = None;
+            self.sync_menu_glass();
+            return close;
+        }
+        let id = window::Id::unique();
+        self.menu_surface = Some(id);
+        self.menu_glass = None;
+        self.sync_menu_glass();
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-menu".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, open])
+    }
+
+    fn close_menu(&mut self) -> Task<Message> {
+        self.menu = None;
+        self.menu_glass = None;
+        match self.menu_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// Tells the compositor where the menu's glass is.
+    fn sync_menu_glass(&mut self) {
+        let (Some(screen), Some(open)) = (self.screen, &self.menu) else {
+            return;
+        };
+        let (left, top) = open.place(screen);
+        let place = (left as i32, top as i32, open.width as i32, open.height() as i32);
+        if self.menu_glass == Some(place) {
+            return;
+        }
+        self.menu_glass = Some(place);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-menu".to_owned(),
+            regions: vec![GlassRegion {
+                x: place.0,
+                y: place.1,
+                width: place.2,
+                height: place.3,
+                radius: menu::CORNER as u16,
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Panel,
+            }],
+        });
+    }
+
+    /// The menu of the taskbar button `index` (`bounds` in the bar): the files its
+    /// application used last, a new window, pinning, and closing its windows.
+    fn open_app_menu(&mut self, index: usize, bounds: iced::Rectangle) -> Task<Message> {
+        let Some(button) = self.bar.apps.get(index) else {
+            return Task::none();
+        };
+        let entry = match &button.press {
+            Press::Window(id) => self
+                .windows
+                .iter()
+                .find(|window| window.id == *id)
+                .and_then(|window| crate::logic::entry_for(&window.app_id, &self.catalogue)),
+            Press::Launch(id) => self.catalogue.iter().find(|entry| &entry.id == id),
+        }
+        .cloned();
+        let app_id = match &button.press {
+            Press::Window(id) => self
+                .windows
+                .iter()
+                .find(|window| window.id == *id)
+                .map(|window| window.app_id.clone()),
+            Press::Launch(_) => None,
+        };
+        let mut rows = Vec::new();
+        if let Some(entry) = &entry {
+            let program = entry
+                .exec
+                .split_whitespace()
+                .next()
+                .and_then(|program| std::path::Path::new(program).file_name())
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let short_id = entry
+                .id
+                .trim_end_matches(".desktop")
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            let home = self.desktop_places.home.clone();
+            let used = home.as_deref().map(crate::recent::read).unwrap_or_default();
+            let files = crate::recent::of_application(&used, &[&entry.name, &program, &short_id], 3);
+            if !files.is_empty() {
+                rows.push(menu::Row::Heading("Recent"));
+                for file in files {
+                    rows.push(menu::Row::File {
+                        name: file
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        place: crate::recent::place_of(&file, home.as_deref()),
+                        choice: menu::Choice::OpenRecent(file, entry.id.clone()),
+                    });
+                }
+                rows.push(menu::Row::Line);
+            }
+            rows.push(menu::Row::Item {
+                symbol: None,
+                emblem: false,
+                label: "New window".to_owned(),
+                keys: Some(menu::Keys::ctrl_shift("n")),
+                destructive: false,
+                choice: menu::Choice::NewWindow(entry.id.clone()),
+            });
+            let pinned = self.pinned.is_pinned(&entry.id);
+            rows.push(menu::Row::Item {
+                symbol: None,
+                emblem: false,
+                label: if pinned {
+                    "Unpin from taskbar"
+                } else {
+                    "Pin to taskbar"
+                }
+                .to_owned(),
+                keys: None,
+                destructive: false,
+                choice: menu::Choice::TogglePin(entry.id.clone()),
+            });
+        }
+        // Its windows can be closed whether or not it is installed; windows that name
+        // no application are not taken for one.
+        let key = entry
+            .as_ref()
+            .map(|entry| entry.id.clone())
+            .or(app_id.filter(|id| !id.is_empty()));
+        let open_windows = key
+            .as_ref()
+            .is_some_and(|key| self.windows.iter().any(|window| self.window_belongs(window, key)));
+        if let (Some(key), true) = (key, open_windows) {
+            rows.push(menu::Row::Item {
+                symbol: None,
+                emblem: false,
+                label: "Close all windows".to_owned(),
+                keys: None,
+                destructive: true,
+                choice: menu::Choice::CloseAll(key),
+            });
+        }
+        if rows.is_empty() {
+            return Task::none();
+        }
+        let reserved = self.taskbar_reserved();
+        let screen_height = self.screen.map_or(0.0, |screen| screen.height);
+        let (y, above) = match self.appearance.taskbar_position {
+            TaskbarPosition::Bottom => (screen_height - reserved - menu::TASKBAR_GAP, true),
+            TaskbarPosition::Top => (reserved + menu::TASKBAR_GAP, false),
+        };
+        self.open_menu(menu::Menu {
+            rows,
+            at: Point::new(TASKBAR_SIDE_MARGIN as f32 + bounds.x - menu::TASKBAR_LEFT, y),
+            width: menu::TASKBAR_WIDTH,
+            above,
+            highlighted: None,
+        })
+    }
+
+    /// Whether `window` belongs to the application `key`: its installed application's
+    /// id, or for one that is not installed, its own.
+    fn window_belongs(&self, window: &WindowInfo, key: &str) -> bool {
+        match crate::logic::entry_for(&window.app_id, &self.catalogue) {
+            Some(entry) => entry.id == key,
+            None => window.app_id == key,
+        }
+    }
+
+    /// Does what a menu's row says.
+    fn choose(&mut self, choice: menu::Choice) -> Task<Message> {
+        let folder = crate::desktop::folder_of(&self.desktop_places);
+        match choice {
+            menu::Choice::NewFolder | menu::Choice::NewFile => {
+                let as_folder = choice == menu::Choice::NewFolder;
+                let what = if as_folder { "The folder" } else { "The file" };
+                let Some(folder) = folder else {
+                    return self.say_not_made(what, "there is no Desktop folder".to_owned());
+                };
+                let base = if as_folder { "New folder" } else { "New file" };
+                match make_unique(&folder, base, as_folder) {
+                    // The desktop shows it when it next looks at the folder (within a second).
+                    Ok(_) => Task::none(),
+                    Err(error) => self.say_not_made(what, error.to_string()),
+                }
+            }
+            menu::Choice::TerminalHere => {
+                let Some(mut entry) = terminal(&self.catalogue).cloned() else {
+                    return self.say_not_started("A terminal", "none is installed".to_owned());
+                };
+                entry.path = folder.or_else(home_directory).filter(|path| path.is_dir());
+                match self.app_launcher.launch(&entry, &[]) {
+                    Ok(_) => Task::none(),
+                    Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
+                }
+            }
+            menu::Choice::TidyDesktop => {
+                // The request is written in Amity's field; the user sends it.
+                let open = self.open_launcher();
+                let mode = self.set_launcher_mode(LauncherMode::Amity);
+                self.query = "Tidy up my desktop".to_owned();
+                Task::batch([open, mode])
+            }
+            menu::Choice::ChangeWallpaper | menu::Choice::DisplaySettings => {
+                let page = if choice == menu::Choice::ChangeWallpaper {
+                    "appearance"
+                } else {
+                    "displays"
+                };
+                match self.open_settings(Some(page)) {
+                    Ok(()) => Task::none(),
+                    Err(error) => self.say_not_started("Settings", error),
+                }
+            }
+            menu::Choice::OpenRecent(path, id) => {
+                let Some(entry) = self.catalogue.iter().find(|entry| entry.id == id).cloned() else {
+                    return Task::none();
+                };
+                match self
+                    .app_launcher
+                    .launch(&entry, &[path.to_string_lossy().into_owned()])
+                {
+                    Ok(_) => Task::none(),
+                    Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
+                }
+            }
+            menu::Choice::NewWindow(id) => {
+                let Some(entry) = self.catalogue.iter().find(|entry| entry.id == id).cloned() else {
+                    return Task::none();
+                };
+                match self.app_launcher.launch(&entry, &[]) {
+                    Ok(_) => Task::none(),
+                    Err(error) => self.say_not_started(&entry.name.clone(), error.to_string()),
+                }
+            }
+            menu::Choice::TogglePin(id) => {
+                // Read again first: what another program wrote is not written over.
+                let (mut pinned, moved) =
+                    <amity_config::Pinned as amity_config::Settings>::load_for_writing();
+                if let Some(moved) = moved {
+                    eprintln!(
+                        "amity-shell: the pinned applications could not be read; the file is now {}",
+                        moved.display()
+                    );
+                }
+                pinned.toggle(&id);
+                if let Err(error) = amity_config::Settings::save(&pinned) {
+                    eprintln!("amity-shell: the pinned applications were not stored: {error}");
+                    return self.say_not_made("The pin", error.to_string());
+                }
+                self.pinned = pinned;
+                self.refresh_taskbar();
+                Task::none()
+            }
+            menu::Choice::CloseAll(key) => {
+                for window in self
+                    .windows
+                    .iter()
+                    .filter(|window| self.window_belongs(window, &key))
+                {
+                    channel::send(&ShellMessage::Close { id: window.id });
+                }
+                Task::none()
+            }
+        }
+    }
+
     fn read_control(&mut self) -> Task<Message> {
         self.control_age = 0;
         self.control_reading = true;
@@ -1803,6 +2260,7 @@ impl Shell {
             return Task::none();
         }
         let close = Task::batch([
+            self.close_menu(),
             self.close_launcher(),
             self.close_power(),
             self.close_offline(),
@@ -2018,6 +2476,11 @@ impl Shell {
                 }
                 None => space().into(),
             }
+        } else if Some(id) == self.menu_surface {
+            match &self.menu {
+                Some(open) => responsive(move |size| menu::view(open, size)).into(),
+                None => space().into(),
+            }
         } else if Some(id) == self.wifi_surface {
             let (position, reserved) = (self.appearance.taskbar_position, self.taskbar_reserved());
             match &self.wifi {
@@ -2157,6 +2620,35 @@ impl Shell {
         self.history.iter().map(|toast| toast.title.as_str()).collect()
     }
 
+    /// The rows of the menu that is open (their words; "-" for a line), the one the
+    /// keyboard is on, and where the panel stands.
+    pub fn menu_rows(&self) -> Option<(Vec<String>, Option<usize>, Option<(f32, f32)>)> {
+        let open = self.menu.as_ref()?;
+        let rows = open
+            .rows
+            .iter()
+            .map(|row| match row {
+                menu::Row::Heading(words) => words.to_uppercase(),
+                menu::Row::Item { label, .. } => label.clone(),
+                menu::Row::File { name, place, .. } => format!("{name} · {place}"),
+                menu::Row::Line => "-".to_owned(),
+            })
+            .collect();
+        Some((
+            rows,
+            open.highlighted,
+            self.screen.map(|screen| open.place(screen)),
+        ))
+    }
+
+    /// The applications pinned to the taskbar, and the names of the taskbar's buttons.
+    pub fn taskbar_apps(&self) -> (&[String], Vec<&str>) {
+        (
+            &self.pinned.apps,
+            self.bar.apps.iter().map(|button| button.name.as_str()).collect(),
+        )
+    }
+
     /// Whether the notification service is on the bus.
     pub fn serving(&self) -> bool {
         self.service.is_some()
@@ -2255,6 +2747,12 @@ impl Shell {
             self.now,
             &self.appearance,
             self.amity,
+        );
+        self.bar.apps = with_pins(
+            std::mem::take(&mut self.bar.apps),
+            &self.pinned.apps,
+            &self.windows,
+            &self.catalogue,
         );
         self.bar.calendar_open = self.calendar_surface.is_some();
         self.bar.wifi_open = self.wifi_surface.is_some();
@@ -2483,6 +2981,7 @@ impl Shell {
         }
         // One of the shell's dialogs at a time has the keyboard.
         let close_offline = Task::batch([
+            self.close_menu(),
             self.close_offline(),
             self.close_sheet(),
             self.close_calendar(),
@@ -2703,6 +3202,7 @@ impl Shell {
         }
         // One dialog at a time has the keyboard.
         let close_launcher = Task::batch([
+            self.close_menu(),
             self.close_launcher(),
             self.close_offline(),
             self.close_sheet(),
@@ -2870,7 +3370,8 @@ impl Shell {
     /// The surface that has the keyboard: the one dialog that is open. No other surface
     /// of the shell takes the keyboard.
     fn keyboard_surface(&self) -> Option<window::Id> {
-        self.power_surface
+        self.menu_surface
+            .or(self.power_surface)
             .or(self.sheet_surface)
             .or(self.calendar_surface)
             .or(self.wifi_surface)
@@ -2911,11 +3412,13 @@ impl Shell {
                     let power = self.close_power();
                     let sheet = self.update(Message::CloseSheet);
                     let control = self.close_control();
+                    let menu = self.close_menu();
                     Task::batch([
                         launcher,
                         power,
                         sheet,
                         control,
+                        menu,
                         self.update(Message::CloseOffline),
                     ])
                 }
@@ -3089,6 +3592,11 @@ impl Shell {
                     self.control = None;
                     self.control_glass = None;
                     self.bar.control_open = false;
+                }
+                if Some(id) == self.menu_surface {
+                    self.menu_surface = None;
+                    self.menu = None;
+                    self.menu_glass = None;
                 }
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
@@ -3707,6 +4215,32 @@ impl Shell {
                 self.refresh_taskbar();
                 self.slide(1, fraction)
             }
+            Message::DesktopMenu(point) => self.open_menu(menu::Menu {
+                rows: desktop_menu(),
+                at: point,
+                width: menu::DESKTOP_WIDTH,
+                above: false,
+                highlighted: None,
+            }),
+            Message::AppMenu(index, bounds) => self.open_app_menu(index, bounds),
+            Message::CloseMenu => self.close_menu(),
+            Message::MenuChose(choice) => {
+                let close = self.close_menu();
+                Task::batch([close, self.choose(choice)])
+            }
+            Message::ControlKey(character, shift) => {
+                if let Some(open) = &self.menu {
+                    return match open.choice_of_keys(true, shift, &character) {
+                        Some(choice) => self.update(Message::MenuChose(choice)),
+                        None => Task::none(),
+                    };
+                }
+                match character.as_str() {
+                    "r" => self.update(Message::LauncherAction(LauncherAction::RunLastBuild)),
+                    "`" => self.update(Message::LauncherAction(LauncherAction::OpenTerminal)),
+                    _ => Task::none(),
+                }
+            }
             Message::SliderDone(slider, problem) => {
                 self.slider_out[slider] = false;
                 if let (Some(problem), Some(centre)) = (problem, &mut self.control) {
@@ -3877,6 +4411,27 @@ impl Shell {
             }
             Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseSheet),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.menu_surface => match key {
+                Key::Named(Named::Escape) => self.close_menu(),
+                Key::Named(Named::ArrowDown | Named::Tab) => {
+                    if let Some(open) = &mut self.menu {
+                        open.step(true);
+                    }
+                    Task::none()
+                }
+                Key::Named(Named::ArrowUp) => {
+                    if let Some(open) = &mut self.menu {
+                        open.step(false);
+                    }
+                    Task::none()
+                }
+                Key::Named(Named::Enter) => match self.menu.as_ref().and_then(menu::Menu::highlighted_choice)
+                {
+                    Some(choice) => self.update(Message::MenuChose(choice)),
+                    None => Task::none(),
+                },
                 _ => Task::none(),
             },
             Message::Key(id, key) if Some(id) == self.control_surface => match key {

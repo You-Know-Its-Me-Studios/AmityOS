@@ -124,7 +124,14 @@ pub fn view<'a>(
     };
 
     // A press beside the items takes the selection away.
-    let mut layers: Stack<'a, Message> = stack![mouse_area(backdrop).on_press(Message::DesktopPressed)];
+    // A secondary press there opens the desktop's menu where it was.
+    let mut layers: Stack<'a, Message> =
+        stack![pressable(mouse_area(backdrop).on_press(Message::DesktopPressed))
+            .skip_focus()
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| Appearance::clear(0.0))
+            .on_secondary_press_at(|_, point| Message::DesktopMenu(point))];
     let veil = match dim {
         Dim::None => None,
         Dim::Dialog => Some(veil::DIALOG),

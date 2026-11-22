@@ -112,7 +112,7 @@ pub fn entries(folder: &Path, limit: usize) -> Vec<Entry> {
 }
 
 /// The Desktop folder of these places as their settings name it now.
-fn folder_of(places: &Places) -> Option<PathBuf> {
+pub fn folder_of(places: &Places) -> Option<PathBuf> {
     let home = places.home.as_deref()?;
     let named = places
         .config

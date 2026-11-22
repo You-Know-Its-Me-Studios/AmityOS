@@ -173,6 +173,13 @@ pub fn state(shell: &Shell) -> Value {
         })),
         "notifications": shell.kept_titles(),
         "serving": shell.serving(),
+        "menu": shell.menu_rows().map(|(rows, highlighted, place)| json!({
+            "rows": rows,
+            "highlighted": highlighted,
+            "place": place,
+        })),
+        "pinned": shell.taskbar_apps().0,
+        "buttons": shell.taskbar_apps().1,
         "desktop": shell.desktop_items().iter().map(|(name, selected)| json!({
             "name": name,
             "selected": selected,
