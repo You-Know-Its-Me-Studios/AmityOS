@@ -120,6 +120,9 @@ under `/usr/share/doc/<package>/copyright` in the image.
 | pkexec (polkit) | LGPL-2.0-or-later | separate program |
 | Mesa, XWayland, PipeWire, WirePlumber | MIT | the shell asks WirePlumber's `wpctl` for the volume, as a separate program; Settings > Sound runs `pw-dump`, `pw-record` and `pw-play` (pipewire-bin) as separate programs |
 | sound-theme-freedesktop | GPL-2.0+, CC-BY-3.0 and CC-BY-SA-3.0 (by sound) | sound files that Settings and the shell hand to `pw-play` to be played: data, not linked into anything |
+| Linux-PAM (libpam) | BSD-3-Clause or GPL-2.0-or-later | `amity-auth`, a separate program the shell runs for the lock screen, loads `libpam.so.0` when it runs (dlopen); nothing of PAM is in the shell |
+| pam_u2f (libpam-u2f) | BSD-2-Clause | the lock screen's security key, loaded by PAM in `amity-auth` |
+| Plymouth (plymouth, plymouth-label) | GPL-2.0-or-later | the boot splash: a system program that draws the AmityOS theme (a script and pictures, data); nothing of it is linked |
 | ffmpeg (Ubuntu's build) | GPL-2.0-or-later (with libx264) | the compositor hands it the frames of a screen recording to encode: a separate program, nothing is linked |
 | wl-clipboard | GPL-3.0-or-later | the capture tool runs `wl-copy` to put a capture on the clipboard: a separate program |
 | xdg-desktop-portal, Flatpak | LGPL-2.1-or-later | Settings > Privacy & permissions runs `flatpak` as a separate program |

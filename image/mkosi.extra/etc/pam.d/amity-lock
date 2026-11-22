@@ -1,0 +1,4 @@
+#%PAM-1.0
+# The lock screen (design screenshot 05): amity-auth checks the user's own password.
+@include common-auth
+@include common-account

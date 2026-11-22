@@ -1,0 +1,5 @@
+#%PAM-1.0
+# The lock screen's "Use security key instead": a FIDO security key the user registered
+# with pam_u2f (pamu2fcfg, in ~/.config/Yubico/u2f_keys). Without one it refuses.
+auth required pam_u2f.so cue
+@include common-account
