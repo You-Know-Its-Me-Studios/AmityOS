@@ -83,6 +83,13 @@
     "percent_over_8": 2.25,
     "percent_over_32": 1.68
   },
+  "26": {
+    "reference": "26 - Screenshot & Recording.png",
+    "comparison": "26-screenshot-recording.jpg",
+    "mean_difference": 1.992,
+    "percent_over_8": 2.37,
+    "percent_over_32": 1.23
+  },
   "27": {
     "reference": "27 - Keyboard Shortcuts.png",
     "comparison": "27-keyboard-shortcuts.jpg",

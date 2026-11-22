@@ -267,6 +267,14 @@ Every application the shell starts runs in a service of its own (`amity_apps::la
 - "Include recovery details in report" (ticked): the report has the command line it was started with (what it had open).
 - "Send report" keeps the report in `~/.local/state/amityos/crash-reports`, where it waits until AmityOS can send reports (Phase 8), and says so in place of the box. "Close" and Escape close the dialog; "Reopen" and Enter start the application again.
 
+### 2.19 The capture tool (redesign)
+
+Design screenshot 26. Checked by `tooling/capture_test.sh` on the headless compositor.
+
+Super+Shift+S (the shortcut's setting) makes the compositor tell the shell, which opens the tool on the overlay layer (`amity-capture`) covering the screen the pointer is on, with the keyboard; a second press closes it, or stops a recording. The taskbar slides out of its place while the tool is open without giving up its room. The region (`crates/amity-shell/src/capture.rs`) is drawn, moved and resized with the pointer; the window mode follows the window under the pointer (the visible workspace's windows, from their places in the window list). Settings of the tool: `screenshots.json` (folder, timer).
+
+A capture closes the tool, waits for the timer and a quarter of a second so that the tool is gone from the screen, and asks the compositor for the frame (`Capture`, protocol 8): the compositor writes the next frame of that screen without the pointer as a PPM picture in the session's runtime folder (the headless backend reads back the frame it drew; the DRM and nested backends draw the screen again into a texture and read that) and answers `Captured`. The shell cuts the area at the frame's scale and saves a PNG picture (`shot-HHMM.png`, a number added when taken), copies it with `wl-copy`, or saves it in the runtime folder and asks Amity about it. A recording (`Record`) is made by the compositor: frames of the screen are read back at most 30 times a second, cut to the region (even sizes) and written at a steady 30 frames a second by a thread of their own to `ffmpeg`, which encodes H.264 into an MP4 file; `StopRecording` closes it on a thread and `Recorded` says when it is done.
+
 ### 2.18 The workspace overview and the snap layouts (redesign)
 
 Design screenshot 10. Checked by `tooling/overview_test.sh` on the headless compositor.
