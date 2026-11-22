@@ -59,12 +59,14 @@ $screens = @(
     # Amity's window with the stand-in computer's conversations.
     @{ Id = '16'; Env = @('AMITY_COMP_HEADLESS_PLACE=60,28', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/chat-history' },
     # Files in the stand-in computer's project, where the reference has its window.
-    @{ Id = '08'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/files-project' }
+    @{ Id = '08'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/files-project' },
+    # The Store on the stand-in computer's remote, kit and toolchains.
+    @{ Id = '11'; Env = @('AMITY_COMP_HEADLESS_PLACE=80,40', 'AMITY_CAPTURE_EMPTY_DESKTOP=1'); Client = '/mnt/f/AmityOS/tooling/stand-ins/store-catalog' }
 )
 
 if (-not $NoBuild) {
     $build = wsl -d Ubuntu-24.04 -u root -- bash /mnt/f/AmityOS/tooling/dev.sh cargo build --release `
-        -p amity-comp -p amity-shell -p amity-gallery -p amity-settings -p amity-editor -p amity-terminal -p amity-monitor -p amity-chat -p amity-files 2>&1
+        -p amity-comp -p amity-shell -p amity-gallery -p amity-settings -p amity-editor -p amity-terminal -p amity-monitor -p amity-chat -p amity-files -p amity-store 2>&1
     if ($LASTEXITCODE -ne 0) {
         $build | Select-String -Pattern '^(error|warning: unused)|^\s+-->' -Context 0, 12 |
             Select-Object -First 12 | ForEach-Object { $_.ToString() }

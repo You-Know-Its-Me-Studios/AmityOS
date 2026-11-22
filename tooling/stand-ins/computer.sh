@@ -37,7 +37,7 @@ stand_in_computer() {
     echo 0.62 >"$folder/volume"
     install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" \
         "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$stand_ins/coredumpctl" \
-        "$stand_ins/flatpak" "$stand_ins/updatectl" "$folder/bin/"
+        "$stand_ins/flatpak" "$stand_ins/updatectl" "$stand_ins/pkcon" "$folder/bin/"
     # Updates: the running version, a newer one published with its notes (in the
     # computer's own words), and the update definitions that name where it is.
     mkdir -p "$folder/sysupdate.d" "$folder/updates"
@@ -61,11 +61,26 @@ EOF
   "apps": [{"id": "org.standin.Mosaic", "name": "Mosaic", "summary": "Tile and pattern designer",
     "version": "3.2.0", "download": "96.4 MB", "installed": "240.1 MB",
     "permissions": {"shared": ["network"], "sockets": ["wayland", "pulseaudio"], "filesystems": ["xdg-documents", "~/projects"]},
-    "metadata": "[Application]\nname=org.standin.Mosaic\nruntime=org.freedesktop.Platform/x86_64/24.08\n\n[Context]\nshared=network;ipc;\nsockets=wayland;pulseaudio;\nfilesystems=xdg-documents;~/projects;xdg-config/mosaic;\n"}]},
+    "metadata": "[Application]\nname=org.standin.Mosaic\nruntime=org.freedesktop.Platform/x86_64/24.08\n\n[Context]\nshared=network;ipc;\nsockets=wayland;pulseaudio;\nfilesystems=xdg-documents;~/projects;xdg-config/mosaic;\n"},
+   {"id": "org.standin.Sprites", "name": "Sprites", "summary": "Pixel sprite and animation editor", "version": "1.4.2", "download": "18.2 MB", "installed": "52.0 MB",
+    "permissions": {"sockets": ["wayland"], "filesystems": ["xdg-pictures"]},
+    "metadata": "[Application]\nname=org.standin.Sprites\n\n[Context]\nsockets=wayland;\nfilesystems=xdg-pictures;\n"},
+   {"id": "org.standin.Tracker", "name": "Tracker", "summary": "Chiptune music tracker", "version": "0.9.1", "download": "9.8 MB", "installed": "24.5 MB",
+    "permissions": {"sockets": ["wayland", "pulseaudio"]},
+    "metadata": "[Application]\nname=org.standin.Tracker\n\n[Context]\nsockets=wayland;pulseaudio;\n"},
+   {"id": "org.standin.Blocks", "name": "Blocks", "summary": "Tile map and level editor for games", "version": "2.0.0", "download": "31.0 MB", "installed": "88.3 MB",
+    "permissions": {"sockets": ["wayland"], "filesystems": ["~/projects"]},
+    "metadata": "[Application]\nname=org.standin.Blocks\n\n[Context]\nsockets=wayland;\nfilesystems=~/projects;\n"}]},
  "store": [
   {"table": "devices", "object": "camera", "app": "org.standin.Call", "permissions": "yes"},
   {"table": "devices", "object": "camera", "app": "org.standin.Paint", "permissions": "no"},
   {"table": "location", "object": "location", "app": "org.standin.Maps", "permissions": "EXACT,1763700000"}]}
+EOF
+    # PackageKit: the toolchains' packages, which are installed, and one update.
+    cat >"$folder/pkcon.json" <<'EOF'
+{"installed": {"rustc": "1.83.0-1", "cargo": "1.83.0-1", "python3": "3.12.3-1", "python3-pip": "24.0-4", "python3-venv": "3.12.3-1", "git": "1:2.45.2-1", "git-lfs": "3.5.1-1"},
+ "available": {"rust-analyzer": "1.83.0-1", "nodejs": "20.18.1-1", "npm": "9.2.0-1"},
+ "updates": {"python3": "3.12.8-1"}}
 EOF
     # The sound server: two outputs (the second the default, whose volume is the file
     # above), a microphone, two applications playing sound, and how loud each device is.
@@ -118,23 +133,54 @@ stand_in_appstream() {
     <summary>Tile and pattern designer</summary>
     <developer_name>Stand-in Works</developer_name>
     <custom><value key="flathub::verification::verified">true</value></custom>
+    <categories><category>Graphics</category><category>2DGraphics</category></categories>
+  </component>
+  <component type="desktop-application">
+    <id>org.standin.Sprites</id>
+    <name>Sprites</name>
+    <summary>Pixel sprite and animation editor</summary>
+    <developer_name>Stand-in Works</developer_name>
+    <categories><category>Development</category><category>Graphics</category></categories>
+    <keywords><keyword>game</keyword><keyword>pixel art</keyword></keywords>
+  </component>
+  <component type="desktop-application">
+    <id>org.standin.Tracker</id>
+    <name>Tracker</name>
+    <summary>Chiptune music tracker</summary>
+    <developer_name>Stand-in Works</developer_name>
+    <categories><category>AudioVideo</category><category>Development</category><category>Game</category></categories>
+  </component>
+  <component type="desktop-application">
+    <id>org.standin.Blocks</id>
+    <name>Blocks</name>
+    <summary>Tile map and level editor for games</summary>
+    <developer_name>Stand-in Works</developer_name>
+    <categories><category>Development</category></categories>
+    <keywords><keyword>game</keyword><keyword>level</keyword></keywords>
   </component>
 </components>
 EOF
-    python3 - "$active/icons/128x128/org.standin.Mosaic.png" <<'PY'
-import struct, sys, zlib
+    python3 - "$active/icons/128x128" <<'PY'
+import os, struct, sys, zlib
 size = 128
-rows = []
-for y in range(size):
-    row = bytearray([0])
-    for x in range(size):
-        cell = (x // 32 + y // 32) % 2
-        row += bytes((0x4A, 0x1D, 0x5E, 255) if cell else (0xF0, 0xAB, 0xFC, 255))
-    rows.append(bytes(row))
-def chunk(kind, data):
-    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
-png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0))
-png += chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
-open(sys.argv[1], 'wb').write(png)
+def picture(name, colour):
+    rows = []
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            inside = colour(x, y)
+            row += bytes(inside + (255,) if inside else (0, 0, 0, 0))
+        rows.append(bytes(row))
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0))
+    png += chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+    open(os.path.join(sys.argv[1], name + '.png'), 'wb').write(png)
+# Mosaic: a chequer; Sprites: a pixel heart; Tracker: bars; Blocks: stacked tiles.
+picture('org.standin.Mosaic', lambda x, y: (0x4A, 0x1D, 0x5E) if (x // 32 + y // 32) % 2 else (0xF0, 0xAB, 0xFC))
+heart = ['..XX.XX..', '.XXXXXXX.', '.XXXXXXX.', '..XXXXX..', '...XXX...', '....X....']
+picture('org.standin.Sprites', lambda x, y: (0xF4, 0x72, 0xB6) if 16 <= y < 112 and 8 <= x < 120 and heart[(y - 16) // 16][(x - 8) * 9 // 112] == 'X' else None)
+picture('org.standin.Tracker', lambda x, y: (0x5E, 0xEA, 0xD4) if (x // 16) % 2 == 0 and y >= 128 - (20 + (x // 16) * 13 % 90) else None)
+picture('org.standin.Blocks', lambda x, y: (0x93, 0xC5, 0xFD) if (x % 40 < 34 and y % 40 < 34 and (y // 40) >= (2 - x // 43)) else None)
 PY
 }

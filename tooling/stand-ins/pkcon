@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""A stand-in for PackageKit's `pkcon`, for tests and captures on a machine without
+PackageKit: the packages, which are installed and which have updates are in `pkcon.json`
+beside the file that AMITY_STANDIN_VOLUME names (tooling/stand-ins/computer.sh writes it).
+It resolves, lists updates, installs and updates as `pkcon --plain` does; what it was asked
+is written to `pkcon.log`."""
+import json
+import os
+import sys
+
+anchor = os.environ.get('AMITY_STANDIN_VOLUME', '')
+if not anchor:
+    sys.exit(1)
+folder = os.path.dirname(anchor)
+path = os.path.join(folder, 'pkcon.json')
+arguments = [a for a in sys.argv[1:] if a not in ('--plain', '-p', '-y', '--noninteractive')]
+with open(os.path.join(folder, 'pkcon.log'), 'a', encoding='utf-8') as log:
+    log.write(' '.join(arguments) + '\n')
+state = json.load(open(path, encoding='utf-8'))
+
+
+def save():
+    json.dump(state, open(path + '.new', 'w', encoding='utf-8'))
+    os.replace(path + '.new', path)
+
+
+command, names = (arguments[0], arguments[1:]) if arguments else ('', [])
+if command == 'resolve':
+    for name in names:
+        if name in state['installed']:
+            print(f"Installed\t{name}-{state['installed'][name]}.amd64 (installed:ubuntu-main)")
+        elif name in state['available']:
+            print(f"Available\t{name}-{state['available'][name]}.amd64 (ubuntu-main)")
+elif command == 'get-updates':
+    for name, version in state.get('updates', {}).items():
+        print(f"Normal\t{name}-{version}.amd64 (ubuntu-updates)")
+elif command == 'install':
+    unknown = [n for n in names if n not in state['available'] and n not in state['installed']]
+    if unknown:
+        print(f"Command failed: The package {unknown[0]} could not be found", file=sys.stderr)
+        sys.exit(1)
+    for name in names:
+        if name in state['available']:
+            state['installed'][name] = state['available'].pop(name)
+    print('Finished')
+    save()
+elif command == 'update':
+    for name in names:
+        if name in state.get('updates', {}):
+            state['installed'][name] = state['updates'].pop(name)
+    print('Finished')
+    save()
+else:
+    sys.exit(1)

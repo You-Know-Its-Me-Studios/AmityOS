@@ -1,0 +1,19 @@
+#!/bin/bash
+# The stand-in computer's Store (design screenshot 11): the AppStream data of its remote,
+# its own kit of the remote's applications, and one application installed. Then starts the
+# Store. For captures and checks:
+#
+#   store-catalog [STORE]     (default /work/target/release/amity-store)
+set -eu
+store=${1:-/work/target/release/amity-store}
+. /mnt/f/AmityOS/tooling/stand-ins/computer.sh
+stand_in_appstream "$HOME"
+data=$HOME/.local/share/standin-data
+mkdir -p "$data/amityos/store"
+cat >"$data/amityos/store/kits.json" <<'KITS'
+[{"name": "Pixel game kit", "kind": "Starter kit", "shelf": "game-dev",
+  "description": "A sprite editor, a level editor and a music tracker from the stand-in's remote, each installed with what it asks for shown.",
+  "apps": ["org.standin.Sprites", "org.standin.Blocks", "org.standin.Tracker", "org.standin.Mosaic"]}]
+KITS
+export XDG_DATA_DIRS="$data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+exec "$store"

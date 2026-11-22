@@ -98,6 +98,11 @@ elif arguments[:1] == ['install'] and ('--user' in arguments or '--system' in ar
         sys.exit(1)
     state['apps'].append({'id': identifier, 'name': offered['name'], 'permissions': offered.get('permissions', {})})
     save()
+elif arguments[:1] == ['uninstall']:
+    identifier = arguments[-1]
+    app(identifier)
+    state['apps'] = [a for a in state['apps'] if a['id'] != identifier]
+    save()
 elif arguments == ['permissions']:
     print('Table\tObject\tApp\tPermissions\tData')
     for entry in state.get('store', []):

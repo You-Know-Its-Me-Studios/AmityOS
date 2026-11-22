@@ -1,0 +1,2 @@
+# The Store (11) on the stand-in computer: Discover, once what the remote offers is read.
+wait 3

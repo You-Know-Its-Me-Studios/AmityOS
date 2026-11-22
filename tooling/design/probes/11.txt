@@ -1,0 +1,29 @@
+# The Store (11) on the stand-in computer: its remote's applications, its own kit, its
+# toolchains (PackageKit's stand-in) and Amity Cloud's stand-in. The kit's name and words,
+# the toolchains' states and the model's words are this system's: their words are measured
+# for where they begin and how high they stand.
+11 v 900 30 800 1
+11 h 250 70 1390 1
+11 text 102,60,128,85
+11 text 135,62,240,82
+11 text 100,115,165,132
+11 text 100,153,180,170
+11 text 100,267,145,283
+11 text 100,345,200,360
+11 text 100,404,160,422
+11 text 357,78,375,96
+11 words 383,78,880,96
+11 words 375,160,545,175
+11 words 375,180,555,215
+11 words 375,225,850,265
+11 text 390,298,460,318
+11 text 495,298,620,318
+11 text 340,380,435,400
+11 text 1285,383,1325,400
+11 text 358,428,402,462
+11 text 358,480,395,500
+11 text 358,500,512,516
+11 text 340,600,460,622
+11 text 358,650,398,690
+11 text 405,655,450,675
+11 words 405,675,545,692
