@@ -372,6 +372,7 @@ impl Action {
                 | Action::PreviousWorkspace
                 | Action::SnapLayouts
                 | Action::Screenshot
+                | Action::LockScreen
         )
     }
 
@@ -762,7 +763,8 @@ mod tests {
         // What the system does not do yet has no keys in use.
         let bound: Vec<Bound> = shortcuts.bindings().into_iter().map(|(_, bound)| bound).collect();
         assert!(bound.contains(&Bound::Action(Action::AskAmity)));
-        assert!(!bound.contains(&Bound::Action(Action::LockScreen)));
+        assert!(bound.contains(&Bound::Action(Action::LockScreen)));
+        assert!(!bound.contains(&Bound::Action(Action::StopAmityTasks)));
     }
 
     #[test]
@@ -928,7 +930,8 @@ mod tests {
         assert_eq!(find("Deny request").caps, ["Esc"]);
         assert_eq!(find("Move window to workspace").caps, ["Super", "Shift", "1–9"]);
         assert_eq!(find("Quick preview").caps, ["Space"]);
-        assert!(find("Ask Amity").available && !find("Lock screen").available);
+        assert!(find("Ask Amity").available && find("Lock screen").available);
+        assert!(!find("Stop all Amity tasks").available);
 
         // Changed keys show; a pair that no longer goes together shows its first.
         let mut changed = Shortcuts::default();
