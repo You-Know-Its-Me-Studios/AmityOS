@@ -1,0 +1,10 @@
+#!/bin/bash
+# Asks the desktop portal's back end whether the stand-in's video call application may use
+# the camera, as the camera portal does for an application that wants it, and prints the
+# answer: (uint32 0, ...) allowed, (uint32 1, ...) not. For checks and captures.
+exec gdbus call --session --timeout 300 \
+    --dest org.freedesktop.impl.portal.desktop.amity \
+    --object-path /org/freedesktop/portal/desktop \
+    --method org.freedesktop.impl.portal.Access.AccessDialog \
+    /org/freedesktop/portal/desktop/request/1_1/camera org.standin.Call "" \
+    "Video Call wants to use the camera" "Requested through the camera portal" "" "{}"

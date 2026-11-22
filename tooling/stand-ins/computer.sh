@@ -57,6 +57,11 @@ EOF
   {"id": "org.standin.Call", "name": "Video Call", "permissions": {"sockets": ["wayland", "pulseaudio"], "filesystems": ["xdg-config/call:ro"]}},
   {"id": "org.standin.Maps", "name": "Maps", "permissions": {"sockets": ["wayland"]}}],
  "overrides": {"user": {}, "system": {}},
+ "remote": {"name": "flathub", "title": "Flathub", "url": "https://dl.flathub.org/repo/",
+  "apps": [{"id": "org.standin.Mosaic", "name": "Mosaic", "summary": "Tile and pattern designer",
+    "version": "3.2.0", "download": "96.4 MB", "installed": "240.1 MB",
+    "permissions": {"shared": ["network"], "sockets": ["wayland", "pulseaudio"], "filesystems": ["xdg-documents", "~/projects"]},
+    "metadata": "[Application]\nname=org.standin.Mosaic\nruntime=org.freedesktop.Platform/x86_64/24.08\n\n[Context]\nshared=network;ipc;\nsockets=wayland;pulseaudio;\nfilesystems=xdg-documents;~/projects;xdg-config/mosaic;\n"}]},
  "store": [
   {"table": "devices", "object": "camera", "app": "org.standin.Call", "permissions": "yes"},
   {"table": "devices", "object": "camera", "app": "org.standin.Paint", "permissions": "no"},
@@ -96,4 +101,40 @@ on_stand_in_computer() {
         AMITY_SYSUPDATE_DIR="$folder/sysupdate.d" AMITY_OS_RELEASE="$folder/os-release" \
         AMITY_STANDIN_BACKLIGHT="$folder/devices/backlight/intel_backlight/brightness" \
         exec python3 "$stand_ins/devices.py" "$folder/devices" -- "$@"
+}
+
+# stand_in_appstream HOME: the AppStream data of the stand-in's remote, where Flatpak keeps
+# it for the user: the offered application's publisher, that the remote verified it, and
+# its icon (a plain picture made here).
+stand_in_appstream() {
+    local active=$1/.local/share/flatpak/appstream/flathub/x86_64/active
+    mkdir -p "$active/icons/128x128"
+    cat <<'EOF' | gzip -c >"$active/appstream.xml.gz"
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="0.8" origin="flathub">
+  <component type="desktop-application">
+    <id>org.standin.Mosaic</id>
+    <name>Mosaic</name>
+    <summary>Tile and pattern designer</summary>
+    <developer_name>Stand-in Works</developer_name>
+    <custom><value key="flathub::verification::verified">true</value></custom>
+  </component>
+</components>
+EOF
+    python3 - "$active/icons/128x128/org.standin.Mosaic.png" <<'PY'
+import struct, sys, zlib
+size = 128
+rows = []
+for y in range(size):
+    row = bytearray([0])
+    for x in range(size):
+        cell = (x // 32 + y // 32) % 2
+        row += bytes((0x4A, 0x1D, 0x5E, 255) if cell else (0xF0, 0xAB, 0xFC, 255))
+    rows.append(bytes(row))
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0))
+png += chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+open(sys.argv[1], 'wb').write(png)
+PY
 }

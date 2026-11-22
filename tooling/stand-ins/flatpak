@@ -54,13 +54,50 @@ elif arguments[:2] == ['override', '--user'] and len(arguments) == 4:
     option, identifier = arguments[2], arguments[3]
     app(identifier)
     overrides = state.setdefault('overrides', {}).setdefault('user', {}).setdefault(identifier, {})
-    for prefix, key in (('--nofilesystem=', 'filesystems'), ('--nosocket=', 'sockets')):
+    for prefix, key in (('--nofilesystem=', 'filesystems'), ('--nosocket=', 'sockets'), ('--unshare=', 'shared'), ('--nodevice=', 'devices')):
         if option.startswith(prefix):
             overrides.setdefault(key, []).append('!' + option[len(prefix):])
             save()
             break
     else:
         sys.exit(1)
+elif arguments[:2] == ['remotes', '--user']:
+    remote = state.get('remote')
+    if remote:
+        print(f"{remote['name']}\t{remote['title']}\t{remote['url']}")
+elif arguments[:2] == ['remote-info', '--user']:
+    remote = state.get('remote') or {}
+    rest = [a for a in arguments[2:] if not a.startswith('--')]
+    if len(rest) != 2 or rest[0] != remote.get('name'):
+        print(f"error: Nothing matches {rest[-1] if rest else ''} in remote", file=sys.stderr)
+        sys.exit(1)
+    offered = next((a for a in remote.get('apps', []) if a['id'] == rest[1]), None)
+    if offered is None:
+        print(f"error: Nothing matches {rest[1]} in remote {rest[0]}", file=sys.stderr)
+        sys.exit(1)
+    if '--show-metadata' in arguments:
+        print(offered['metadata'])
+    else:
+        print(f"\n{offered['name']} - {offered['summary']}\n")
+        print(f"        ID: {offered['id']}")
+        print(f"       Ref: app/{offered['id']}/x86_64/stable")
+        print(f"      Arch: x86_64")
+        print(f"    Branch: stable")
+        print(f"   Version: {offered['version']}")
+        print(f"  Download: {offered['download']}")
+        print(f" Installed: {offered['installed']}")
+elif arguments[:1] == ['install'] and '--user' in arguments:
+    remote = state.get('remote') or {}
+    identifier = arguments[-1]
+    offered = next((a for a in remote.get('apps', []) if a['id'] == identifier), None)
+    if offered is None:
+        print(f"error: Nothing matches {identifier}", file=sys.stderr)
+        sys.exit(1)
+    if any(a['id'] == identifier for a in state['apps']):
+        print(f"error: {identifier} is already installed", file=sys.stderr)
+        sys.exit(1)
+    state['apps'].append({'id': identifier, 'name': offered['name'], 'permissions': offered.get('permissions', {})})
+    save()
 elif arguments == ['permissions']:
     print('Table\tObject\tApp\tPermissions\tData')
     for entry in state.get('store', []):

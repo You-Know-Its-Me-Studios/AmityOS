@@ -1,0 +1,11 @@
+# The install dialog (22) for the application the stand-in computer's remote offers, asked
+# for over D-Bus as the handler of .flatpakref files asks, and a permission prompt from the
+# desktop portal beside it (the dialog stands left of the prompt).
+start dbus-send --session --type=method_call --dest=org.amityos.Shell /org/amityos/Shell org.amityos.Shell.Install string:flathub/org.standin.Mosaic
+layer amity-install
+start /mnt/f/AmityOS/tooling/stand-ins/ask-camera
+layer amity-permission
+wait 1
+# The third permission turned off, as the reference shows its third.
+click 712,468
+wait 1

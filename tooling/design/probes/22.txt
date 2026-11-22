@@ -1,0 +1,84 @@
+# The install dialog and the permission prompt (22), on the veiled desktop. The
+# application's name, publisher, size and version, the requesting application, the folder
+# and the command are this system's: they are measured where they begin.
+# The install dialog
+22 corner 260,110 tl
+22 corner 779,110 tr
+22 v 520 100 223 0.5
+22 corner 289,139 tl
+22 corner 353,203 br
+22 text 300,150,345,195
+22 words 365,148,600,176
+22 words 365,178,700,197
+# The three facts
+22 corner 289,223 tl
+22 corner 436,277 br
+22 corner 446,223 tl
+22 corner 751,277 br
+22 h 250 280 760 0.5
+22 text 298,232,380,248
+22 words 298,250,375,270
+22 text 378,250,398,268
+22 text 455,232,500,248
+22 words 455,250,520,270
+22 text 612,232,670,248
+22 words 612,250,700,270
+# What it asks for
+22 text 285,297,380,312
+22 corner 289,320 tl
+22 corner 751,498 br
+22 h 380 280 760 0.5
+22 h 439 280 760 0.5
+22 text 304,338,326,362
+22 text 336,333,520,351
+22 text 336,352,600,369
+22 corner 690,337 tl
+22 v 721 330 370 0.5
+22 text 304,397,326,421
+22 text 336,392,420,410
+22 text 336,411,520,428
+22 text 304,456,326,480
+22 text 336,451,440,469
+22 text 336,470,560,487
+22 corner 690,455 tl
+22 v 700 448 488 0.5
+# The buttons
+22 corner 572,518 tl
+22 h 525 560 760 0.5
+22 v 614 510 570 0.5
+22 text 580,530,650,550
+22 corner 666,518 tl
+22 corner 751,560 br
+22 text 675,530,745,550
+# The permission prompt and its caption (only the caption's last word: the rest stands on the
+# artwork's glow)
+22 text 983,111,1042,124
+22 corner 1259,137 tr
+22 corner 860,299 bl
+22 h 250 850 1270 1
+22 corner 881,158 tl
+22 corner 921,198 br
+22 text 888,166,915,192
+22 words 930,160,1130,178
+22 words 1130,160,1230,178
+22 text 930,181,1020,198
+22 words 1018,181,1135,198
+22 corner 881,212 tl
+22 corner 994,250 br
+22 text 895,222,980,240
+22 corner 1002,212 tl
+22 corner 1118,250 br
+22 text 1015,222,1105,240
+22 text 1160,222,1205,240
+22 text 878,264,1180,280
+# The taskbar
+22 corner 16,824 tl
+22 corner 1424,888 br
+22 v 300 815 900 0.5
+22 corner 27,832 tl
+22 text 30,836,72,876
+22 corner 492,834 tl
+22 corner 932,878 br
+22 text 500,848,800,866
+22 wordsr 1350,840,1405,857
+22 wordsr 1340,857,1405,870

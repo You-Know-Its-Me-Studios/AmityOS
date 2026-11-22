@@ -112,6 +112,7 @@ main() {
     rm -f "$out"
     capture_home "$home"
     stand_in_computer "$runtime/computer"
+    stand_in_appstream "$home"
     echo connected >"$runtime/link"
     # The session's bus, for the notifications that steps send (`notify`).
     local bus=
@@ -221,7 +222,7 @@ main() {
                     wait) sleep "$rest" ;;
                     # Another program of the computer, started in the session as the client is.
                     start)
-                        on_stand_in_computer "$runtime/computer"                             env -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME "${session[@]}"                             WAYLAND_DISPLAY="$socket" "${extra[@]}" $rest >>"$runtime/client.log" 2>&1 &
+                        on_stand_in_computer "$runtime/computer"                             env -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME "${session[@]}"                             WAYLAND_DISPLAY="${socket:-}" "${extra[@]}" $rest >>"$runtime/client.log" 2>&1 &
                         sleep 2 ;;
                     amity) echo "$rest" >"$runtime/link" ;;
                     notify) eval "notify-send $rest" >/dev/null 2>&1 & sleep 0.6 ;;
