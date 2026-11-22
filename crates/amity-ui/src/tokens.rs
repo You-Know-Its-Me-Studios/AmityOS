@@ -321,6 +321,13 @@ pub mod shadow {
         blur: 110.0,
         color: Color::BLACK.at(85),
     };
+    /// A menu (screenshot 20), drawn by `amity_ui::shadow::cast`. Fitted on the Files
+    /// window under the "Open with" menu: a Gaussian of 46 px, 14 px down, 78 %.
+    pub const MENU: Shadow = Shadow {
+        offset_y: 14.0,
+        blur: 92.0,
+        color: Color::BLACK.at(78),
+    };
     /// The taskbar and notifications (the compositor draws these, with the same
     /// values). Fitted on the wallpaper around both in screenshot 01: a Gaussian of
     /// 24 px, 12 px down, 50 %.

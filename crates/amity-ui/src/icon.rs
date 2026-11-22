@@ -157,10 +157,14 @@ icons! {
     CommandLine => "own/command-line",
     Contrast => "own/contrast",
     Folder => "own/folder",
+    // A flatter folder with a plus: "New folder" in the desktop's menu (screenshot 20).
+    FolderAdd => "own/folder-plus",
     GridPlus => "own/grid-plus",
     GridRound => "own/grid-round",
     Keyboard => "own/keyboard",
     Prompt => "own/prompt",
+    // A filled triangle: "play" in Settings > Sound (screenshot 32).
+    PlayFilled => "own/play-filled",
     Record => "own/record",
     Region => "own/region",
     Restart => "own/restart",

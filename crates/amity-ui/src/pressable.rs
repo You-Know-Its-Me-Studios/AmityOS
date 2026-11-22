@@ -15,7 +15,7 @@ use iced::{
     },
     alignment, border,
     keyboard::{self, key},
-    touch, window, Alignment, Background, Border, Color, Element, Event, Length, Padding, Rectangle,
+    touch, window, Alignment, Background, Border, Color, Element, Event, Length, Padding, Point, Rectangle,
     Renderer, Shadow, Size, Theme, Vector,
 };
 
@@ -89,6 +89,9 @@ pub struct Pressable<'a, Message> {
     /// above its button): made from the control's place in its surface.
     on_press_at: Option<Box<dyn Fn(Rectangle) -> Message + 'a>>,
     on_secondary_press: Option<Message>,
+    /// What a secondary press says when it has to say where it was: made from the
+    /// control's place in its surface and the pointer's.
+    on_secondary_press_at: Option<Box<dyn Fn(Rectangle, Point) -> Message + 'a>>,
     width: Length,
     height: Length,
     padding: Padding,
@@ -109,6 +112,7 @@ pub fn pressable<'a, Message>(content: impl Into<Element<'a, Message>>) -> Press
         on_press: None,
         on_press_at: None,
         on_secondary_press: None,
+        on_secondary_press_at: None,
         width: Length::Shrink,
         height: Length::Shrink,
         padding: Padding::ZERO,
@@ -155,6 +159,13 @@ impl<'a, Message> Pressable<'a, Message> {
     /// The message for the secondary (right) mouse button, usually a context menu.
     pub fn on_secondary_press(mut self, message: Message) -> Self {
         self.on_secondary_press = Some(message);
+        self
+    }
+
+    /// A secondary press says where it was (a menu that opens at the pointer, or at the
+    /// control): `message` is given the control's place in its surface and the pointer's.
+    pub fn on_secondary_press_at(mut self, message: impl Fn(Rectangle, Point) -> Message + 'a) -> Self {
+        self.on_secondary_press_at = Some(Box::new(message));
         self
     }
 
@@ -361,7 +372,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                     }
                 }
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
-                    if let (Some(message), true) = (&self.on_secondary_press, cursor.is_over(bounds)) {
+                    let at = cursor.position_over(bounds);
+                    if let (Some(message), Some(point)) = (&self.on_secondary_press_at, at) {
+                        shell.publish(message(bounds, point));
+                        shell.capture_event();
+                    } else if let (Some(message), Some(_)) = (&self.on_secondary_press, at) {
                         shell.publish(message.clone());
                         shell.capture_event();
                     }
