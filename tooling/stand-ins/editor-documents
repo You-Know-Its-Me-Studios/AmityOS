@@ -1,0 +1,50 @@
+#!/bin/bash
+# The stand-in computer's documents for the Editor (design screenshot 19): a folder with
+# a Markdown plan, a list and a change log in the home, and a recovery copy of changes to
+# the plan that were kept but not saved (the Editor brings them back, unsaved, with the
+# time they were kept). Then starts the Editor on the three files. For captures and checks:
+#
+#   editor-documents [EDITOR]     (default /work/target/release/amity-editor)
+set -eu
+editor=${1:-/work/target/release/amity-editor}
+folder=$HOME/garden/balcony
+mkdir -p "$folder"
+cd "$folder"
+
+cat >plan.md <<'EOF'
+# Balcony garden — spring plan
+
+## Bed 1: Herbs by the rail
+
+Basil and thyme go along the railing where the afternoon sun stays longest, and the mint is kept in its own pot so that it cannot spread into the rest.
+
+- [ ] Order seed compost (two bags)
+- [ ] Fix the drip line at pot 4
+- [x] Clean last year's planters
+EOF
+cat >shopping.txt <<'EOF'
+seed compost x2
+twine
+copper tape
+EOF
+cat >CHANGELOG.md <<'EOF'
+# Changes
+
+- Moved the chilli pots indoors.
+EOF
+
+# The plan with a section added since it was last saved, as the Editor keeps it.
+state=${AMITY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/amity}
+python3 - "$folder/plan.md" "$state/editor/recovery" <<'PY'
+import os, sys
+path, folder = sys.argv[1:3]
+# The Editor names a recovery copy by the FNV-1a hash of the file's path.
+value = 0xcbf29ce484222325
+for byte in path.encode():
+    value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+os.makedirs(folder, exist_ok=True)
+text = open(path, encoding='utf-8').read() + '\n## Bed 2: Tomatoes on the wall\nCherry vines + bamboo canes…\n'
+with open(os.path.join(folder, f'{value:016x}'), 'w', encoding='utf-8') as copy:
+    copy.write(text)
+PY
+exec "$editor" plan.md shopping.txt CHANGELOG.md

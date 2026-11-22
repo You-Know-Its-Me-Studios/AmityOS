@@ -1,0 +1,16 @@
+# The Editor (19): the stand-in's plan, with changes brought back from its recovery copy.
+# The paragraph is selected from its end back to its start (the cursor at Ln 5, Col 1),
+# and the pointer rests on Amity's "Rewrite".
+key Down
+key Down
+key Down
+key Down
+key Down
+key Down
+key End
+key shift+Up
+key shift+Up
+key shift+Home
+wait 1
+pointer 174,217
+wait 1
