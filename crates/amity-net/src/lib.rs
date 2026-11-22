@@ -9,6 +9,8 @@
 //! computer could read it: it is handed over in a file only its owner can read, in the
 //! user's runtime directory, which is removed as soon as NetworkManager has it.
 
+pub mod connections;
+
 use std::{
     io::Write,
     os::unix::fs::OpenOptionsExt,
@@ -82,6 +84,8 @@ pub struct Network {
     pub rate: u32,
     /// Whether the computer is connected to it.
     pub in_use: bool,
+    /// Whether it does not say its name: one the user named ("Join other network").
+    pub hidden: bool,
 }
 
 impl Network {
@@ -178,6 +182,7 @@ pub fn networks(listing: &str) -> Vec<Network> {
             frequency: number(frequency),
             rate: number(rate),
             in_use: in_use.trim() == "*",
+            hidden: false,
         };
         match found.iter_mut().find(|known| known.ssid == network.ssid) {
             Some(known) => {
@@ -258,8 +263,10 @@ pub struct Wifi {
     pub problem: Option<String>,
 }
 
-/// Reads the computer's Wi-Fi.
-pub fn read(tool: &dyn Tool) -> Wifi {
+/// Reads the computer's Wi-Fi. With `scan`, NetworkManager may look for networks
+/// before it answers (when its list is old); without, it answers with what it found
+/// last, at once.
+pub fn read(tool: &dyn Tool, scan: bool) -> Wifi {
     let status = match tool.run(&["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]) {
         Ok(status) => status,
         Err(problem) => {
@@ -283,18 +290,25 @@ pub fn read(tool: &dyn Tool) -> Wifi {
     if !enabled {
         return wifi;
     }
-    let listing = tool
-        .run(&[
-            "-t",
-            "-f",
-            "IN-USE,SSID,SIGNAL,SECURITY,FREQ,RATE",
-            "device",
-            "wifi",
-            "list",
-            "ifname",
-            &device,
-        ])
-        .unwrap_or_default();
+    let listing = match tool.run(&[
+        "-t",
+        "-f",
+        "IN-USE,SSID,SIGNAL,SECURITY,FREQ,RATE",
+        "device",
+        "wifi",
+        "list",
+        "--rescan",
+        if scan { "auto" } else { "no" },
+        "ifname",
+        &device,
+    ]) {
+        Ok(listing) => listing,
+        // A list that could not be read is not a list without networks.
+        Err(problem) => {
+            wifi.problem = Some(problem);
+            return wifi;
+        }
+    };
     let mut all = networks(&listing);
     if all.first().is_some_and(|network| network.in_use) {
         wifi.connected = Some(all.remove(0));
@@ -412,8 +426,20 @@ pub fn connect(
             .map(drop)
             .map_err(|problem| plainly(&problem))
     };
-    if kept.iter().any(|name| name == ssid) && password.is_none() {
-        return up(None);
+    // A network NetworkManager keeps is connected to with what it keeps, or with the
+    // password that was typed, for this once. What it keeps is never removed here: it
+    // may have been set up with more than this picker knows of.
+    if kept.iter().any(|name| name == ssid) {
+        let secret = match password {
+            Some(password) => {
+                if let Some(problem) = password_problem(network, password) {
+                    return Err(problem.to_owned());
+                }
+                Some(Secret::write(runtime, password)?)
+            }
+            None => None,
+        };
+        return up(secret.as_ref());
     }
     let secret = match (network.secured(), password) {
         (true, None) => return Err("The network asks for a password.".to_owned()),
@@ -425,10 +451,6 @@ pub fn connect(
         }
         (false, _) => None,
     };
-    // A network that was kept with another password is kept anew.
-    if kept.iter().any(|name| name == ssid) {
-        let _ = tool.run(&["connection", "delete", "id", ssid]);
-    }
     let mut add = vec![
         "connection",
         "add",
@@ -444,12 +466,36 @@ pub fn connect(
     if network.secured() {
         add.extend(["wifi-sec.key-mgmt", network.key_management()]);
     }
-    tool.run(&add).map_err(|problem| plainly(&problem))?;
+    if network.hidden {
+        add.extend(["802-11-wireless.hidden", "yes"]);
+    }
+    let added = tool.run(&add).map_err(|problem| plainly(&problem))?;
     let result = up(secret.as_ref());
     if result.is_err() {
-        let _ = tool.run(&["connection", "delete", "id", ssid]);
+        // What was added here is removed again, and nothing else: by its UUID where
+        // NetworkManager said it.
+        let _ = match added_uuid(&added) {
+            Some(uuid) => tool.run(&["connection", "delete", "uuid", &uuid]),
+            None => tool.run(&["connection", "delete", "id", ssid]),
+        };
     }
     result
+}
+
+/// The UUID in what `nmcli connection add` says: "Connection 'Office' (UUID)
+/// successfully added."
+fn added_uuid(said: &str) -> Option<String> {
+    let (_, rest) = said.rsplit_once('(')?;
+    let (uuid, _) = rest.split_once(')')?;
+    let well_formed = uuid.len() == 36
+        && uuid.chars().enumerate().all(|(at, character)| {
+            if [8, 13, 18, 23].contains(&at) {
+                character == '-'
+            } else {
+                character.is_ascii_hexdigit()
+            }
+        });
+    well_formed.then(|| uuid.to_owned())
 }
 
 #[cfg(test)]
@@ -590,7 +636,7 @@ mod tests {
             ("device show", Ok("IP4.ADDRESS[1]:192.168.1.24/24\n")),
             ("connection show", Ok("Studio 5G:802-11-wireless\n")),
         ]);
-        let wifi = read(&tool);
+        let wifi = read(&tool, true);
         assert_eq!(wifi.device.as_deref(), Some("wlan0"));
         assert!(wifi.enabled && wifi.problem.is_none());
         assert_eq!(
@@ -604,17 +650,28 @@ mod tests {
 
         // Switched off: the device is there, and nothing is listed or asked for.
         let off = Fake::new(&[("device status", Ok(STATUS)), ("WIFI radio", Ok("disabled\n"))]);
-        let wifi = read(&off);
+        let wifi = read(&off, true);
         assert!(wifi.device.is_some() && !wifi.enabled && wifi.others.is_empty());
         assert_eq!(off.asked().len(), 2);
 
         // No Wi-Fi device; and no NetworkManager.
         let wired = Fake::new(&[("device status", Ok("enp3s0:ethernet:connected:Wired\n"))]);
-        assert_eq!(read(&wired), Wifi::default());
+        assert_eq!(read(&wired, true), Wifi::default());
         let none = Fake::new(&[("device status", Err("NetworkManager is not running."))]);
-        let wifi = read(&none);
+        let wifi = read(&none, true);
         assert_eq!(wifi.problem.as_deref(), Some("NetworkManager is not running."));
         assert!(wifi.device.is_none());
+
+        // A list that cannot be read is said to be so; asked without a scan.
+        let failing = Fake::new(&[
+            ("device status", Ok(STATUS)),
+            ("WIFI radio", Ok("enabled\n")),
+            ("device wifi list", Err("Scanning not allowed")),
+        ]);
+        let wifi = read(&failing, false);
+        assert_eq!(wifi.problem.as_deref(), Some("Scanning not allowed"));
+        assert!(wifi.enabled && wifi.device.is_some());
+        assert!(failing.asked()[2].contains("list --rescan no ifname wlan0"));
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -647,15 +704,29 @@ mod tests {
         assert!(asked.iter().all(|request| !request.contains("correct horse")));
         assert_eq!(std::fs::read_dir(&runtime).unwrap().count(), 0);
 
-        // A password that is not accepted: said plainly, and the network is forgotten.
-        let refusing = Fake::new(&[(
-            "connection up",
-            Err("Connection activation failed: (7) Secrets were required, but not provided."),
-        )]);
+        // A password that is not accepted: said plainly, and what was added is removed
+        // by the UUID NetworkManager gave it.
+        let refusing = Fake::new(&[
+            (
+                "connection up",
+                Err("Connection activation failed: (7) Secrets were required, but not provided."),
+            ),
+            (
+                "connection add",
+                Ok("Connection 'Office Guest' (6f1c1a52-3f4e-4d7b-9a51-2b0c5d3e8f10) successfully added.\n"),
+            ),
+        ]);
         assert_eq!(
             connect(&refusing, "wlan0", &office, Some("wrong password"), &[], &runtime),
             Err("The password was not accepted.".to_owned())
         );
+        assert_eq!(
+            refusing.asked().last().unwrap(),
+            "connection delete uuid 6f1c1a52-3f4e-4d7b-9a51-2b0c5d3e8f10"
+        );
+        // Without a UUID in its answer, by the name it was added under.
+        let refusing = Fake::new(&[("connection up", Err("Secrets were required"))]);
+        assert!(connect(&refusing, "wlan0", &office, Some("wrong password"), &[], &runtime).is_err());
         assert_eq!(
             refusing.asked().last().unwrap(),
             "connection delete id Office Guest"
@@ -693,7 +764,9 @@ mod tests {
             ]
         );
 
-        // A network NetworkManager keeps needs no password; with a new one it is kept anew.
+        // A network NetworkManager keeps needs no password; a password typed for it is
+        // handed over for this once, and what it keeps is neither replaced nor removed,
+        // also when connecting fails.
         let studio = Network {
             ssid: "Studio 5G".to_owned(),
             security: "WPA3".to_owned(),
@@ -712,8 +785,12 @@ mod tests {
             Ok(())
         );
         let asked = tool.asked();
-        assert_eq!(asked[0], "connection delete id Studio 5G");
-        assert!(asked[1].ends_with("wifi-sec.key-mgmt sae"));
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].starts_with("--wait 30 connection up id Studio 5G ifname wlan0 passwd-file "));
+        let refusing = Fake::new(&[("connection up", Err("Secrets were required"))]);
+        assert!(connect(&refusing, "wlan0", &studio, Some("old secret"), &kept, &runtime).is_err());
+        assert!(refusing.asked().iter().all(|request| !request.contains("delete")));
+        assert_eq!(std::fs::read_dir(&runtime).unwrap().count(), 0);
 
         // A network that asks for a name too.
         let campus = Network {
@@ -726,6 +803,20 @@ mod tests {
             .unwrap_err()
             .contains("cannot be given here yet"));
         assert!(tool.asked().is_empty());
+
+        // A network the user named because it does not say its name.
+        let named = Network {
+            ssid: "Back room".to_owned(),
+            security: "WPA2".to_owned(),
+            hidden: true,
+            ..Network::default()
+        };
+        let tool = Fake::new(&[]);
+        assert_eq!(
+            connect(&tool, "wlan0", &named, Some("quiet please"), &[], &runtime),
+            Ok(())
+        );
+        assert!(tool.asked()[0].ends_with("wifi-sec.key-mgmt wpa-psk 802-11-wireless.hidden yes"));
 
         // Switching and leaving.
         let tool = Fake::new(&[]);
