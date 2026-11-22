@@ -45,9 +45,18 @@ PY
 
     request() { curl -s --max-time 5 --unix-socket "$runtime/debug.sock" "http://localhost$1"; }
     key() { request "/key?$1" >/dev/null; sleep 0.35; }
+    # type_text TEXT: typed 16 characters at a time, as a person types; a burst of a whole
+    # line at once was sometimes cut short under load.
     type_text() {
-        request "/type?$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1")" >/dev/null
-        sleep "$(python3 -c 'import sys; print(0.4 + len(sys.argv[1]) * 0.02)' "$1")"
+        local piece
+        while IFS= read -r piece; do
+            request "/type?$piece" >/dev/null
+            sleep 0.25
+        done < <(python3 -c 'import sys, urllib.parse
+text = sys.argv[1]
+for start in range(0, len(text), 16):
+    print(urllib.parse.quote(text[start:start + 16]))' "$1")
+        sleep 0.3
     }
     click() { request "/pointer?$1,$2" >/dev/null; sleep 0.2; request "/click?$1,$2" >/dev/null; sleep 0.5; }
     check() {  # check DESCRIPTION COMMAND...
