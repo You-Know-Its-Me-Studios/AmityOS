@@ -371,6 +371,7 @@ impl Action {
                 | Action::NextWorkspace
                 | Action::PreviousWorkspace
                 | Action::SnapLayouts
+                | Action::Screenshot
         )
     }
 

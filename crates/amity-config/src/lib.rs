@@ -417,6 +417,52 @@ impl Updates {
     }
 }
 
+/// The capture tool (design screenshot 26): where captures are saved and how long it waits
+/// before it takes one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Screenshots {
+    /// The folder, as the user sees it: `~/Pictures`, or an absolute path.
+    pub folder: String,
+    /// Seconds before a capture: one of [`Screenshots::TIMERS`].
+    pub timer: u8,
+}
+
+impl Default for Screenshots {
+    fn default() -> Self {
+        Screenshots {
+            folder: "~/Pictures".to_owned(),
+            timer: 0,
+        }
+    }
+}
+
+impl Settings for Screenshots {
+    const NAME: &'static str = "screenshots";
+}
+
+impl Screenshots {
+    pub const TIMERS: [u8; 4] = [0, 3, 5, 10];
+    /// The folders offered, in the home folder.
+    pub const FOLDERS: [&'static str; 4] = ["~/Pictures", "~/Desktop", "~/Documents", "~/Videos"];
+
+    /// The timer after `timer` in [`Screenshots::TIMERS`], around at the end.
+    pub fn next_timer(timer: u8) -> u8 {
+        let at = Self::TIMERS.iter().position(|value| *value == timer).unwrap_or(0);
+        Self::TIMERS[(at + 1) % Self::TIMERS.len()]
+    }
+
+    /// The folder as a path, `~` being `home`.
+    pub fn folder_in(&self, home: &Path) -> PathBuf {
+        match self.folder.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None if self.folder == "~" => home.to_path_buf(),
+            None if Path::new(&self.folder).is_absolute() => PathBuf::from(&self.folder),
+            None => home.join("Pictures"),
+        }
+    }
+}
+
 /// Settings > Sound (design screenshot 32): the alert sound and Amity's voice. The
 /// devices and volumes are the sound server's own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
