@@ -31,6 +31,7 @@ $screens = @(
     @{ Id = '15' },
     @{ Id = '24' },
     @{ Id = '25' },
+    @{ Id = '26'; Env = @('AMITY_CAPTURE_EMPTY_DESKTOP=1') },
     @{ Id = '27' },
     @{ Id = '04'; Size = '2880x2360'; Client = '/work/target/release/amity-gallery --bare' },
     @{ Id = '07'; Env = $place; Client = "$settings --page amity" },

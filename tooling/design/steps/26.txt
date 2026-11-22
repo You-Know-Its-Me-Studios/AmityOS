@@ -1,0 +1,12 @@
+# The capture tool (26) over an empty desktop. A capture of the region the tool starts
+# with is taken first, so that its card stands at the top right as in the reference; then
+# the tool is opened again.
+key super+shift+s
+layer amity-capture
+wait 1
+key Return
+layer amity-capture-card
+wait 1
+key super+shift+s
+layer amity-capture
+wait 1

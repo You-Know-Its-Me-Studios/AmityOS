@@ -1,0 +1,67 @@
+# The capture tool (26): a region chosen on the dimmed desktop, the tool bar under it and the
+# card of the last capture. The region's size, the folder captures go to and the saved
+# file's path are this system's: they are measured where they begin.
+# The region: its outline, three handles (the fourth is under the card) and its size tag
+26 h 300 120 145 0.5
+26 v 400 110 130 0.5
+26 v 400 745 770 0.5
+26 h 123 120 150 0.5
+26 v 133 110 135 0.5
+26 h 757 1295 1320 0.5
+26 v 133 745 770 0.5
+26 corner 132,88 tl
+26 v 175 82 120 0.5
+26 words 135,92,218,110
+# The tool bar
+26 corner 183,800 tl
+26 corner 1256,860 br
+26 v 700 790 870 0.5
+26 corner 192,808 tl
+26 corner 285,852 br
+26 v 238 800 860 0.5
+26 text 200,820,225,840
+26 text 226,820,280,840
+26 text 296,820,322,840
+26 text 322,820,380,840
+26 text 400,820,420,840
+26 text 422,813,475,830
+26 text 422,830,475,847
+26 v 493 800 860 0.5
+26 text 506,820,530,840
+26 text 534,813,590,830
+26 text 534,830,590,847
+26 text 612,820,634,840
+26 text 636,813,690,830
+26 text 636,830,690,847
+26 text 728,820,750,840
+26 text 752,813,790,830
+26 text 752,830,790,847
+26 text 812,813,850,830
+26 text 812,830,850,847
+26 words 852,820,935,840
+26 text 936,822,950,838
+26 text 984,818,1012,842
+26 text 1012,813,1056,830
+26 text 1012,830,1056,847
+26 corner 1066,808 tl
+26 v 1095 800 860 0.5
+26 text 1072,820,1118,840
+26 corner 1129,808 tl
+26 corner 1211,852 br
+26 v 1170 800 860 0.5
+26 text 1135,820,1205,840
+26 text 1220,818,1244,842
+# The card of the last capture: the thumbnail is the capture itself
+26 corner 1116,24 tl
+26 corner 1416,24 tr
+26 v 1380 15 37 0.5
+26 corner 1129,37 tl
+26 corner 1403,177 br
+26 text 1125,186,1260,205
+26 words 1125,206,1310,222
+26 corner 1129,232 tl
+26 corner 1261,266 br
+26 text 1150,240,1240,258
+26 corner 1269,232 tl
+26 corner 1403,266 br
+26 text 1300,240,1370,258

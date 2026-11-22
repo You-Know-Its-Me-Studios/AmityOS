@@ -52,9 +52,12 @@ capture_home() {
     today=$(date +%Y%m%d); tomorrow=$(date -d tomorrow +%Y%m%d)
     mkdir -p "$home/projects/website/src" "$home/projects/engine/src" "$home/Documents" "$home/Downloads" \
         "$home/.local/share/amityos/calendars"
-    # What stands on the desktop: three folders and a file in the Desktop folder.
-    mkdir -p "$home/Desktop/Projects" "$home/Desktop/Sketches" "$home/Desktop/Website drafts 2026"
-    echo 'Read me first.' >"$home/Desktop/README.txt"
+    # What stands on the desktop: three folders and a file in the Desktop folder (none
+    # when the capture asks for an empty desktop).
+    if [ -z "${CAPTURE_EMPTY_DESKTOP:-}" ]; then
+        mkdir -p "$home/Desktop/Projects" "$home/Desktop/Sketches" "$home/Desktop/Website drafts 2026"
+        echo 'Read me first.' >"$home/Desktop/README.txt"
+    fi
     # An application of the capture's own, which a step can have quit unexpectedly.
     mkdir -p "$home/.local/share/applications"
     printf '[Desktop Entry]
@@ -93,7 +96,7 @@ main() {
             -w) wait=$2; shift 2 ;;
             -p) profile=$2; shift 2 ;;
             -l) layers=$2; shift 2 ;;
-            -e) extra+=("$2"); shift 2 ;;
+            -e) extra+=("$2"); [ "$2" = AMITY_CAPTURE_EMPTY_DESKTOP=1 ] && CAPTURE_EMPTY_DESKTOP=1; shift 2 ;;
             -t) steps=$2; shift 2 ;;
             --) shift; break ;;
             *) echo "unknown option $1" >&2; return 1 ;;
