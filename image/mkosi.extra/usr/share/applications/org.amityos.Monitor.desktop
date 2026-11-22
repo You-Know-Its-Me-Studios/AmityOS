@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+Comment=See what the computer and Amity are doing
+Exec=amity-monitor
+Icon=org.amityos.Monitor
+Terminal=false
+Categories=System;Monitor;
+Keywords=processes;cpu;memory;network;tasks;usage;
+StartupWMClass=org.amityos.Monitor
