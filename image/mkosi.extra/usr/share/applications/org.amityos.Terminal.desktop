@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Run commands in your shell
+Exec=amity-terminal
+Icon=org.amityos.Terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;command;prompt;console;bash;
+StartupWMClass=org.amityos.Terminal
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New window
+Exec=amity-terminal

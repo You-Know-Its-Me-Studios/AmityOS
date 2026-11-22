@@ -25,6 +25,14 @@ sed -i '/^SUPPORT_URL=/d;/^BUG_REPORT_URL=/d;/^PRIVACY_POLICY_URL=/d;/^LOGO=/d' 
 printf 'AmityOS 0.1 (development) \\n \\l\n\n' > /etc/issue
 
 # Development account. The first-run setup (Phase 8) replaces this.
+# New users' ~/.bashrc brings in the AmityOS prompt (screenshot 17).
+if ! grep -q amityos/bash/prompt.sh /etc/skel/.bashrc 2>/dev/null; then
+    printf '
+# The AmityOS prompt.
+[ -f /usr/share/amityos/bash/prompt.sh ] && . /usr/share/amityos/bash/prompt.sh
+' >>/etc/skel/.bashrc
+fi
+
 if ! id amity >/dev/null 2>&1; then
     useradd --create-home --shell /bin/bash --groups sudo,video,audio,input,render amity
     echo 'amity:amity' | chpasswd
