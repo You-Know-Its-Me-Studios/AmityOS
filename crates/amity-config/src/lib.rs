@@ -314,6 +314,37 @@ impl Settings for Amity {
     const NAME: &'static str = "amity";
 }
 
+/// Settings > Desktops & workspaces (design screenshot 29): how workspaces behave. The
+/// workspaces themselves are the Spaces' catalogue (`amity-spaces`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workspaces {
+    /// How the screen moves between workspaces: "slide", "fade" or "none".
+    pub animation: String,
+    /// Each workspace's windows come back after a restart.
+    pub restore_windows: bool,
+    /// Amity uses only the notes of the workspace it is asked in.
+    pub separate_memory: bool,
+}
+
+impl Default for Workspaces {
+    fn default() -> Self {
+        Workspaces {
+            animation: "slide".to_owned(),
+            restore_windows: true,
+            separate_memory: true,
+        }
+    }
+}
+
+impl Settings for Workspaces {
+    const NAME: &'static str = "workspaces";
+}
+
+impl Workspaces {
+    pub const ANIMATIONS: [&'static str; 3] = ["slide", "fade", "none"];
+}
+
 /// Settings > Updates (design screenshot 37): when AmityOS updates itself, and what it
 /// installed. The updates themselves are systemd-sysupdate's (decision 0009); the shell
 /// installs scheduled and automatic ones (`updatectl update`).
