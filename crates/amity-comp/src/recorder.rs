@@ -164,16 +164,28 @@ fn write_frames(
                 }
             }
         }
-        if let Err(error) = stdin.write_all(&latest) {
-            failed = Some(format!("ffmpeg stopped taking frames: {error}"));
+        // One frame for every tick that has passed, so that the video lasts as long as the
+        // recording did even when writing fell behind (at most a second at once).
+        let now = Instant::now();
+        let mut due = 1;
+        while next + TICK * due <= now && due < RATE {
+            due += 1;
+        }
+        for _ in 0..due {
+            if let Err(error) = stdin.write_all(&latest) {
+                failed = Some(format!("ffmpeg stopped taking frames: {error}"));
+                break;
+            }
+        }
+        if failed.is_some() {
             break;
         }
-        next += TICK;
+        next += TICK * due;
         let now = Instant::now();
         if next > now {
             std::thread::sleep(next - now);
-        } else {
-            // Behind: catch up without writing a burst.
+        } else if now - next > Duration::from_secs(1) {
+            // More than a second behind: the rest is let go.
             next = now;
         }
     }
