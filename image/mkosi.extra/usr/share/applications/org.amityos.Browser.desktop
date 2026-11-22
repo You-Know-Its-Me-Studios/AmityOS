@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Browser
+Comment=Browse the web and work on your own sites, with Amity beside you
+Exec=amity-browser %u
+Icon=org.amityos.Browser
+Terminal=false
+Categories=Network;WebBrowser;Development;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+Keywords=web;internet;localhost;developer tools;console;
+StartupWMClass=org.amityos.Browser

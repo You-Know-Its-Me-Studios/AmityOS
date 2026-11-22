@@ -60,4 +60,8 @@ systemctl --global enable amityd.service
 # New accounts' VS Code has Amity's extension (staged into /usr/share/amityos/vscode).
 mkdir -p /etc/skel/.vscode/extensions
 ln -sfn /usr/share/amityos/vscode/amityos.amity-0.1.0 /etc/skel/.vscode/extensions/amityos.amity-0.1.0
+if [ -d /home/amity ]; then
+    install -d -o amity -g amity /home/amity/.vscode /home/amity/.vscode/extensions
+    ln -sfn /usr/share/amityos/vscode/amityos.amity-0.1.0 /home/amity/.vscode/extensions/amityos.amity-0.1.0
+fi
 systemctl set-default graphical.target
