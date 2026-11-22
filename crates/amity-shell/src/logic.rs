@@ -138,7 +138,11 @@ pub fn power_command(choice: crate::model::PowerChoice, session: Option<&str>) -
 pub fn confirm_label(choice: crate::model::PowerChoice, saveable: usize, others: usize) -> String {
     let action = choice.label();
     if saveable == 0 {
-        return if others == 0 { action.to_owned() } else { format!("{action} anyway") };
+        return if others == 0 {
+            action.to_owned()
+        } else {
+            format!("{action} anyway")
+        };
     }
     let mut letters = action.chars();
     let first = letters
@@ -603,7 +607,10 @@ mod tests {
     fn the_confirming_button_names_the_choice() {
         use crate::model::PowerChoice;
         assert_eq!(confirm_label(PowerChoice::ShutDown, 0, 0), "Shut down");
-        assert_eq!(confirm_label(PowerChoice::ShutDown, 2, 1), "Save all and shut down");
+        assert_eq!(
+            confirm_label(PowerChoice::ShutDown, 2, 1),
+            "Save all and shut down"
+        );
         assert_eq!(confirm_label(PowerChoice::SignOut, 1, 0), "Save all and sign out");
         assert_eq!(confirm_label(PowerChoice::Restart, 0, 0), "Restart");
         assert_eq!(confirm_label(PowerChoice::Restart, 0, 1), "Restart anyway");

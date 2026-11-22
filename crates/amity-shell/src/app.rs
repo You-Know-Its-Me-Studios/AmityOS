@@ -35,8 +35,7 @@ use crate::{
         AmityLink, AppButton, CalendarState, ControlCentre, CrashDialog, DesktopItem, Dim, FoundFile,
         LauncherAction, LauncherMode, LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice,
         PowerDialog, Press, Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind,
-        UnsavedApp,
-        WifiPicker, WorkspaceKind,
+        UnsavedApp, WifiPicker, WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
@@ -5104,17 +5103,20 @@ impl Shell {
 
     /// Asks the application of `key` to save its document.
     fn ask_to_save(&self, key: &str) -> Task<Message> {
-        let (Some(connection), Some(unsaved)) = (self.service.clone(), self.unsaved.iter().find(|known| known.key == key))
-        else {
+        let (Some(connection), Some(unsaved)) = (
+            self.service.clone(),
+            self.unsaved.iter().find(|known| known.key == key),
+        ) else {
             return Task::none();
         };
         let Some(saver) = unsaved.saver.clone() else {
             return Task::none();
         };
         let (key, document) = (key.to_owned(), unsaved.what.clone());
-        Task::perform(crate::notifications::ask_to_save(connection, saver, document), move |result| {
-            Message::UnsavedSaved(key.clone(), result)
-        })
+        Task::perform(
+            crate::notifications::ask_to_save(connection, saver, document),
+            move |result| Message::UnsavedSaved(key.clone(), result),
+        )
     }
 
     /// Carries out the dialog's choice. The dialog stays until the command has ended:
@@ -5122,8 +5124,12 @@ impl Shell {
     /// The confirm button: the applications that can save are asked to first ("Save all
     /// and …"), and the choice is carried out once all of them have.
     fn confirm_power_saving(&mut self) -> Task<Message> {
-        let saveable: Vec<crate::notifications::Unsaved> =
-            self.unsaved.iter().filter(|unsaved| unsaved.saver.is_some()).cloned().collect();
+        let saveable: Vec<crate::notifications::Unsaved> = self
+            .unsaved
+            .iter()
+            .filter(|unsaved| unsaved.saver.is_some())
+            .cloned()
+            .collect();
         let Some(connection) = self.service.clone().filter(|_| !saveable.is_empty()) else {
             return self.confirm_power();
         };
@@ -5135,7 +5141,9 @@ impl Shell {
                 let mut results = Vec::new();
                 for unsaved in saveable {
                     let saver = unsaved.saver.clone().unwrap_or_default();
-                    let result = crate::notifications::ask_to_save(connection.clone(), saver, unsaved.what.clone()).await;
+                    let result =
+                        crate::notifications::ask_to_save(connection.clone(), saver, unsaved.what.clone())
+                            .await;
                     results.push((unsaved.key, result));
                 }
                 results
@@ -6926,7 +6934,12 @@ impl Shell {
             Message::PowerConfirm => self.confirm_power_saving(),
             // Applications cannot be asked to save yet.
             Message::PowerSave(index) => {
-                let Some(app) = self.power.as_ref().and_then(|dialog| dialog.unsaved.get(index)).cloned() else {
+                let Some(app) = self
+                    .power
+                    .as_ref()
+                    .and_then(|dialog| dialog.unsaved.get(index))
+                    .cloned()
+                else {
                     return Task::none();
                 };
                 self.ask_to_save(&app.key)
@@ -6934,7 +6947,11 @@ impl Shell {
             Message::UnsavedSaved(key, result) => {
                 if let Err(why) = result {
                     let name = self.power.as_ref().and_then(|dialog| {
-                        dialog.unsaved.iter().find(|app| app.key == key).map(|app| app.app.clone())
+                        dialog
+                            .unsaved
+                            .iter()
+                            .find(|app| app.key == key)
+                            .map(|app| app.app.clone())
                     });
                     if let Some(dialog) = &mut self.power {
                         dialog.error = Some(format!("{} did not save: {why}", name.unwrap_or_default()));
@@ -6955,7 +6972,11 @@ impl Shell {
                     .filter(|(_, result)| result.is_err())
                     .filter_map(|(key, _)| {
                         self.power.as_ref().and_then(|dialog| {
-                            dialog.unsaved.iter().find(|app| app.key == *key).map(|app| app.app.clone())
+                            dialog
+                                .unsaved
+                                .iter()
+                                .find(|app| app.key == *key)
+                                .map(|app| app.app.clone())
                         })
                     })
                     .collect();
@@ -6963,7 +6984,10 @@ impl Shell {
                     self.confirm_power()
                 } else {
                     if let Some(dialog) = &mut self.power {
-                        dialog.error = Some(format!("{} did not save, so nothing was done.", failed.join(", ")));
+                        dialog.error = Some(format!(
+                            "{} did not save, so nothing was done.",
+                            failed.join(", ")
+                        ));
                     }
                     Task::none()
                 }

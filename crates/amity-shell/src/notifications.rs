@@ -271,7 +271,9 @@ impl ShellService {
     #[zbus(name = "Saved")]
     fn saved(&self, document: String, #[zbus(header)] header: zbus::message::Header<'_>) {
         if let Some(sender) = header.sender() {
-            let _ = self.events.unbounded_send(Event::Kept(format!("{sender} {document}")));
+            let _ = self
+                .events
+                .unbounded_send(Event::Kept(format!("{sender} {document}")));
         }
     }
 
@@ -640,7 +642,11 @@ mod tests {
 
 /// Asks one of AmityOS's own applications to save a document: `Save(document)` on
 /// `org.amityos.Document` at `/org/amityos/Document` of its bus name; true when it saved.
-pub async fn ask_to_save(connection: zbus::Connection, saver: String, document: String) -> Result<(), String> {
+pub async fn ask_to_save(
+    connection: zbus::Connection,
+    saver: String,
+    document: String,
+) -> Result<(), String> {
     let reply = connection
         .call_method(
             Some(saver.as_str()),
@@ -668,4 +674,3 @@ pub async fn has_owner(connection: zbus::Connection, name: String) -> bool {
     };
     proxy.name_has_owner(name).await.unwrap_or(false)
 }
-

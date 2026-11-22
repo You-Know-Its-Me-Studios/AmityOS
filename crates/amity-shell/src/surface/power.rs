@@ -116,14 +116,14 @@ fn warning<'a>(dialog: &'a PowerDialog) -> Option<Element<'a, Message>> {
                 space().width(0).into()
             } else {
                 button_with(
-                label("Save", typography::BUTTON.weight(400).size(12.0, 18.0)),
-                ButtonKind::Secondary,
-                ButtonSize::Inline,
-            )
-            .height(30)
-            .padding(Padding::from([0.0, 11.3]))
-            .on_press(Message::PowerSave(index))
-            .into()
+                    label("Save", typography::BUTTON.weight(400).size(12.0, 18.0)),
+                    ButtonKind::Secondary,
+                    ButtonSize::Inline,
+                )
+                .height(30)
+                .padding(Padding::from([0.0, 11.3]))
+                .on_press(Message::PowerSave(index))
+                .into()
             };
             content = content.push(
                 row![
