@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""A stand-in for PipeWire's `pw-record`, for tests and captures on a machine without a
+sound server: recording a device (`--target NAME`) to standard output gives a square wave
+as loud as `levels` in `sound.json` says for that device (0 when it says nothing), as 16
+bit samples at the rate asked for, a tenth of a second at a time, until it is stopped.
+What it was asked is written to `pw-record.log`."""
+import json
+import os
+import struct
+import sys
+import time
+
+volume_file = os.environ.get('AMITY_STANDIN_VOLUME', '')
+if not os.access(volume_file, os.R_OK):
+    sys.exit(1)
+folder = os.path.dirname(volume_file)
+arguments = sys.argv[1:]
+with open(os.path.join(folder, 'pw-record.log'), 'a', encoding='utf-8') as log:
+    log.write(' '.join(arguments) + '\n')
+target = arguments[arguments.index('--target') + 1] if '--target' in arguments else ''
+rate = int(arguments[arguments.index('--rate') + 1]) if '--rate' in arguments else 48000
+if arguments[-1:] != ['-']:
+    sys.exit(1)
+levels = json.load(open(os.path.join(folder, 'sound.json'), encoding='utf-8')).get('levels', {})
+amplitude = int(max(0.0, min(1.0, float(levels.get(target, 0.0)))) * 32767)
+samples = rate // 10
+chunk = b''.join(struct.pack('<h', amplitude if index % 20 < 10 else -amplitude) for index in range(samples))
+try:
+    while True:
+        sys.stdout.buffer.write(chunk)
+        sys.stdout.buffer.flush()
+        time.sleep(0.1)
+except (BrokenPipeError, KeyboardInterrupt):
+    pass

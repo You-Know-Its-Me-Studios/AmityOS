@@ -4,8 +4,8 @@
 # NetworkManager knows a neighbourhood of networks. Meant to be sourced.
 #
 #   stand_in_computer FOLDER     makes FOLDER/devices (the kernel's lists), FOLDER/bin
-#                                (`nmcli` and `wpctl`), FOLDER/nmcli.json (the networks)
-#                                and FOLDER/volume
+#                                (the stand-in programs), FOLDER/nmcli.json (the networks),
+#                                FOLDER/volume and FOLDER/sound.json (the sound server)
 #   on_stand_in_computer FOLDER COMMAND... &
 #                                runs COMMAND where the kernel's lists are FOLDER's, with
 #                                the stand-in programs first on its PATH. It takes the
@@ -35,7 +35,20 @@ stand_in_computer() {
     echo raw >"$folder/devices/backlight/intel_backlight/type"
     echo blocked >"$folder/rfkill"
     echo 0.62 >"$folder/volume"
-    install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" "$folder/bin/"
+    install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" \
+        "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$folder/bin/"
+    # The sound server: two outputs (the second the default, whose volume is the file
+    # above), a microphone, two applications playing sound, and how loud each device is.
+    cat >"$folder/sound.json" <<'EOF'
+{"default_sink": 41, "default_source": 50,
+ "sinks": [{"id": 40, "name": "alsa_output.hdmi-stereo", "description": "HDMI Audio", "volume": 1.0},
+           {"id": 41, "name": "alsa_output.analog-stereo", "description": "Built-in Speakers"}],
+ "sources": [{"id": 50, "name": "alsa_input.analog-stereo", "description": "Built-in Microphone", "volume": 0.78}],
+ "streams": [{"id": 70, "app": "Radio", "binary": "radio", "volume": 0.8},
+             {"id": 71, "app": "Video Call", "icon": "camera-web", "binary": "call", "volume": 0.65},
+             {"id": 72, "app": "Build Watcher", "binary": "watcher", "volume": 0.2}],
+ "levels": {"alsa_output.analog-stereo": 0.1, "alsa_input.analog-stereo": 0.003}}
+EOF
     cat >"$folder/nmcli.json" <<'EOF'
 {"device": "wlan0", "enabled": true, "connected": "Harbour 5G", "address": "192.168.0.18",
  "kept": ["Harbour 5G", "Lighthouse", "Station Cafe"], "autoconnect": {"Station Cafe": false},

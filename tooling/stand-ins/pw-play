@@ -1,0 +1,7 @@
+#!/bin/sh
+# A stand-in for PipeWire's `pw-play`, for tests and captures on a machine without a
+# sound server: it writes down which file it was asked to play (`pw-play.log`, beside the
+# file that AMITY_STANDIN_VOLUME names) and plays nothing.
+file=${AMITY_STANDIN_VOLUME:-}
+[ -r "$file" ] || exit 1
+echo "$*" >>"$(dirname "$file")/pw-play.log"

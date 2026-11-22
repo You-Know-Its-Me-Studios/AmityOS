@@ -1,20 +1,104 @@
-#!/bin/sh
-# A stand-in for WirePlumber's `wpctl`, for tests and captures on a machine without a
-# sound server: the volume of the default output is the number in the file that
-# AMITY_STANDIN_VOLUME names ("0.62", or "0.62 [MUTED]"); it is said, set and muted.
-file=${AMITY_STANDIN_VOLUME:-}
-[ -r "$file" ] || exit 1
-echo "$*" >>"$(dirname "$file")/wpctl.log"
-read -r level muted <"$file"
-case $1 in
-    get-volume) echo "Volume: $(cat "$file")" ;;
-    set-volume) echo "$3${muted:+ $muted}" >"$file" ;;
-    set-mute)
-        # 1 mutes, 0 unmutes, toggle does what it says.
-        case $3 in
-            1) echo "$level [MUTED]" >"$file" ;;
-            0) echo "$level" >"$file" ;;
-            *) if [ -n "$muted" ]; then echo "$level" >"$file"; else echo "$level [MUTED]" >"$file"; fi ;;
-        esac ;;
-    *) exit 1 ;;
-esac
+#!/usr/bin/env python3
+"""A stand-in for WirePlumber's `wpctl`, for tests and captures on a machine without a
+sound server. The volume of the default output is the number in the file that
+AMITY_STANDIN_VOLUME names ("0.62", or "0.62 [MUTED]"); the other devices, the
+applications playing sound and which devices are the defaults are in `sound.json` beside
+it (tooling/stand-ins/computer.sh writes both). It says, sets and mutes volumes, and
+changes the defaults; what it was asked is written to `wpctl.log`."""
+import json
+import os
+import sys
+
+volume_file = os.environ.get('AMITY_STANDIN_VOLUME', '')
+if not os.access(volume_file, os.R_OK):
+    sys.exit(1)
+folder = os.path.dirname(volume_file)
+with open(os.path.join(folder, 'wpctl.log'), 'a', encoding='utf-8') as log:
+    log.write(' '.join(sys.argv[1:]) + '\n')
+state_path = os.path.join(folder, 'sound.json')
+try:
+    state = json.load(open(state_path, encoding='utf-8'))
+except (OSError, ValueError):
+    state = {'default_sink': None, 'sinks': [], 'sources': [], 'streams': []}
+
+
+def default_volume():
+    level, _, muted = open(volume_file, encoding='utf-8').read().strip().partition(' ')
+    return float(level), bool(muted)
+
+
+def write_default(level, muted):
+    with open(volume_file, 'w', encoding='utf-8') as out:
+        out.write(f'{level:.2f}'.rstrip('0').rstrip('.') if level not in (0, 1) else f'{level:.1f}')
+        out.write(' [MUTED]\n' if muted else '\n')
+
+
+def node(target):
+    """The device or stream `target` names, and whether it is the default output."""
+    if target == '@DEFAULT_AUDIO_SINK@':
+        return None, True
+    try:
+        number = int(target)
+    except ValueError:
+        sys.exit(1)
+    if number == state.get('default_sink'):
+        return None, True
+    for kind in ('sinks', 'sources', 'streams'):
+        for found in state.get(kind, []):
+            if found['id'] == number:
+                return found, False
+    sys.exit(1)
+
+
+def save():
+    with open(state_path, 'w', encoding='utf-8') as out:
+        json.dump(state, out)
+
+
+arguments = sys.argv[1:]
+if not arguments:
+    sys.exit(1)
+command = arguments[0]
+if command == 'get-volume' and len(arguments) == 2:
+    found, default = node(arguments[1])
+    if default:
+        print('Volume: ' + open(volume_file, encoding='utf-8').read().strip())
+    else:
+        print(f"Volume: {found.get('volume', 1.0):.2f}" + (' [MUTED]' if found.get('mute') else ''))
+elif command == 'set-volume' and len(arguments) == 3:
+    found, default = node(arguments[1])
+    level = max(0.0, min(1.5, float(arguments[2])))
+    if default:
+        write_default(level, default_volume()[1])
+    else:
+        found['volume'] = level
+        save()
+elif command == 'set-mute' and len(arguments) == 3:
+    found, default = node(arguments[1])
+    if default:
+        level, muted = default_volume()
+        muted = {'1': True, '0': False}.get(arguments[2], not muted)
+        write_default(level, muted)
+    else:
+        found['mute'] = {'1': True, '0': False}.get(arguments[2], not found.get('mute', False))
+        save()
+elif command == 'set-default' and len(arguments) == 2:
+    number = int(arguments[1])
+    sink = next((sink for sink in state.get('sinks', []) if sink['id'] == number), None)
+    source = next((source for source in state.get('sources', []) if source['id'] == number), None)
+    if sink is not None:
+        # The default output's volume is the file's: the old default keeps its own.
+        old = next((s for s in state['sinks'] if s['id'] == state.get('default_sink')), None)
+        level, muted = default_volume()
+        if old is not None:
+            old['volume'], old['mute'] = level, muted
+        state['default_sink'] = number
+        write_default(sink.get('volume', 1.0), sink.get('mute', False))
+        save()
+    elif source is not None:
+        state['default_source'] = number
+        save()
+    else:
+        sys.exit(1)
+else:
+    sys.exit(1)

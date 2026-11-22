@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""A stand-in for PipeWire's `pw-dump`, for tests and captures on a machine without a
+sound server: it describes, as `pw-dump` does, the devices and applications of
+`sound.json` beside the file that AMITY_STANDIN_VOLUME names, the default output with
+that file's volume (see the stand-in `wpctl`)."""
+import json
+import os
+import sys
+
+volume_file = os.environ.get('AMITY_STANDIN_VOLUME', '')
+if not os.access(volume_file, os.R_OK):
+    sys.exit(1)
+folder = os.path.dirname(volume_file)
+state = json.load(open(os.path.join(folder, 'sound.json'), encoding='utf-8'))
+level, _, muted = open(volume_file, encoding='utf-8').read().strip().partition(' ')
+
+
+def name_of(kind, number):
+    return next((found['name'] for found in state.get(kind, []) if found['id'] == number), None)
+
+
+objects = [{
+    'id': 31, 'type': 'PipeWire:Interface:Metadata', 'props': {'metadata.name': 'default'},
+    'metadata': [
+        {'subject': 0, 'key': 'default.audio.sink', 'type': 'Spa:String:JSON',
+         'value': {'name': name_of('sinks', state.get('default_sink'))}},
+        {'subject': 0, 'key': 'default.audio.source', 'type': 'Spa:String:JSON',
+         'value': {'name': name_of('sources', state.get('default_source'))}},
+    ],
+}]
+
+
+def props(volume, mute):
+    return {'Props': [{'mute': bool(mute), 'channelVolumes': [volume ** 3, volume ** 3]}]}
+
+
+for kind, media in (('sinks', 'Audio/Sink'), ('sources', 'Audio/Source')):
+    for device in state.get(kind, []):
+        if kind == 'sinks' and device['id'] == state.get('default_sink'):
+            volume, mute = float(level), bool(muted)
+        else:
+            volume, mute = device.get('volume', 1.0), device.get('mute', False)
+        objects.append({'id': device['id'], 'type': 'PipeWire:Interface:Node', 'info': {
+            'props': {'media.class': media, 'node.name': device['name'], 'node.description': device['description']},
+            'params': props(volume, mute)}})
+for stream in state.get('streams', []):
+    info = {'media.class': 'Stream/Output/Audio', 'application.name': stream['app']}
+    if stream.get('icon'):
+        info['application.icon-name'] = stream['icon']
+    if stream.get('binary'):
+        info['application.process.binary'] = stream['binary']
+    objects.append({'id': stream['id'], 'type': 'PipeWire:Interface:Node', 'info': {
+        'props': info, 'params': props(stream.get('volume', 1.0), stream.get('mute', False))}})
+json.dump(objects, sys.stdout, indent=1)

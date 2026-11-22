@@ -1,0 +1,70 @@
+# Settings > Sound (32). The devices' names, the volumes and levels, and the applications
+# that play sound (with their volumes) are this system's: they are measured where they begin.
+32 text 418,118,600,158
+# Output: a card with the device dropdown, the volume slider and the level meter
+32 corner 421,174 tl
+32 corner 842,322 br
+32 v 600 165 330 0.5
+32 h 300 410 870 1
+32 text 436,202,520,220
+# The dropdowns are as wide as the names in them (this system's), right-aligned: their
+# right ends are measured.
+32 corner 823,227 br
+32 h 210 805 840 0.5
+32 v 700 188 232 0.5
+32 text 798,203,815,217
+32 text 438,240,458,260
+32 v 600 244 256 0.5
+32 h 250 465 785 1
+32 v 659 236 264 0.5
+32 h 250 650 670 0.5
+32 wordsr 780,242,826,258
+32 text 436,274,480,290
+32 h 280 495 830 1
+32 v 520 270 292 0.5
+# Input: the same with a microphone and a two-line label
+32 corner 858,174 tl
+32 corner 1279,322 br
+32 v 1000 165 330 0.5
+32 text 872,202,960,220
+32 corner 1260,227 br
+32 h 210 1240 1270 0.5
+32 text 1234,203,1252,217
+32 text 876,238,896,262
+32 h 250 900 1220 1
+32 v 1145 236 264 0.5
+32 wordsr 1220,242,1264,258
+32 text 872,274,920,304
+32 h 288 930 1265 1
+# APP VOLUME: a card of rows, 43 apart; each a symbol, a name, a volume bar and its value
+32 text 418,342,560,358
+32 corner 421,368 tl
+32 v 1265 362 500 0.5
+32 text 438,380,460,402
+32 words 465,380,620,402
+32 h 389.5 660 1230 1
+32 v 800 384 396 0.5
+32 wordsr 1220,382,1264,400
+32 text 436,422,460,446
+32 words 465,422,620,446
+32 h 432.5 660 1230 1
+32 wordsr 1220,425,1264,443
+32 text 436,465,460,489
+32 words 465,465,620,489
+32 h 475.5 660 1230 1
+32 wordsr 1220,468,1264,486
+# ALERTS & AMITY VOICE
+32 text 418,518,640,534
+32 corner 421,544 tl
+32 corner 1279,665 br
+32 v 1265 538 670 0.5
+32 text 436,555,700,573
+32 text 436,575,800,592
+# The play button stands left of the alert sound's dropdown, which is as wide as the
+# sound's name: the dropdown's right end is measured.
+32 corner 1260,592 br
+32 text 1232,568,1250,582
+32 text 436,615,720,633
+32 text 436,635,800,652
+32 h 635 1205 1265 1
+32 v 1236 612 658 0.5
