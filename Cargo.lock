@@ -159,6 +159,17 @@ dependencies = [
 [[package]]
 name = "amity-files"
 version = "0.1.0"
+dependencies = [
+ "amity-apps",
+ "amity-fs",
+ "amity-ui",
+ "amityd",
+ "chrono",
+ "iced",
+ "image",
+ "libc",
+ "serde_json",
+]
 
 [[package]]
 name = "amity-fs"

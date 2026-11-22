@@ -1,5 +1,6 @@
 [package]
 name = "amity-files"
+description = "AmityOS Files"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,3 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+amity-apps = { path = "../../crates/amity-apps" }
+amity-fs = { path = "../../crates/amity-fs" }
+amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
+amityd = { path = "../../crates/amityd" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+iced = { version = "0.14", default-features = false }
+# PNG and JPEG only: the thumbnails.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+libc = "0.2"
+serde_json = { workspace = true }
