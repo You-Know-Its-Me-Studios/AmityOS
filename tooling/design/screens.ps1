@@ -31,6 +31,7 @@ $screens = @(
     @{ Id = '04'; Size = '2880x2360'; Client = '/work/target/release/amity-gallery --bare' },
     @{ Id = '07'; Env = $place; Client = "$settings --page amity" },
     @{ Id = '28'; Env = $place; Client = "$settings --page appearance" },
+    @{ Id = '31'; Env = $place; Client = "$settings --page network" },
     @{ Id = '33'; Env = $place; Client = "$settings --page keyboard" },
     @{ Id = '35'; Env = $place; Client = "$settings --page storage" },
     @{ Id = '36'; Env = $place; Client = "$settings --page developer" },

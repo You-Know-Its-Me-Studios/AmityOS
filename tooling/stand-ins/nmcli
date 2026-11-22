@@ -62,6 +62,20 @@ def network(name):
     return next((n for n in state['networks'] if n['ssid'] == name), None)
 
 
+def uuid_of(name):
+    # A profile's UUID: one of its own, or one its name always gives.
+    return state.get('profiles', {}).get(name, {}).get('uuid') or str(uuid.uuid5(uuid.NAMESPACE_URL, 'amity:' + name))
+
+
+def named():
+    # The profile a request names: after `id`, or by its UUID after `uuid`.
+    if 'id' in arguments:
+        return value_after('id')
+    wanted = value_after('uuid')
+    names = list(state.get('kept', [])) + list(state.get('vpns', {})) + list(state.get('profiles', {}))
+    return next((name for name in names if uuid_of(name) == wanted), None)
+
+
 words = [a for a in arguments if a not in ('-t',)]
 joined = ' '.join(arguments)
 device = state.get('device')
@@ -109,14 +123,33 @@ elif 'connection show' in joined and 'key-mgmt' in joined:
 elif 'connection show' in joined:
     fields = (value_after('-f') or 'NAME,TYPE').split(',')
     autoconnect = state.get('autoconnect', {})
+    vpns = state.get('vpns', {})
     rows = [(name, '802-11-wireless') for name in state.get('kept', [])] + [('Wired connection 1', '802-3-ethernet')]
+    rows += [(name, 'wireguard') for name in vpns]
     for name, kind in rows:
-        values = {'NAME': escape(name), 'TYPE': kind,
-                  'AUTOCONNECT': 'yes' if autoconnect.get(name, True) else 'no',
-                  'ACTIVE': 'yes' if state.get('connected') == name else 'no'}
+        active = vpns[name] if kind == 'wireguard' else state.get('connected') == name
+        values = {'NAME': escape(name), 'UUID': uuid_of(name), 'TYPE': kind,
+                  'AUTOCONNECT': 'yes' if autoconnect.get(name, kind != 'wireguard') else 'no',
+                  'ACTIVE': 'yes' if active else 'no'}
         print(':'.join(values[field] for field in fields))
+elif 'connection import' in joined:
+    path = arguments[-1]
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    text = open(path, encoding='utf-8').read()
+    name = os.path.basename(path).rsplit('.', 1)[0]
+    note = f"file mode {mode:o}, {'a WireGuard configuration' if '[Interface]' in text and 'PrivateKey' in text else 'not a configuration'}"
+    arguments[-1] = 'FILE'
+    state.setdefault('vpns', {})[name] = False
+    save()
+    print(f"Connection '{name}' ({uuid.uuid4()}) successfully added.")
+elif 'connection up' in joined and named() in state.get('vpns', {}):
+    state['vpns'][named()] = True
+    save()
+elif 'connection down' in joined and named() in state.get('vpns', {}):
+    state['vpns'][named()] = False
+    save()
 elif 'connection modify' in joined:
-    state.setdefault('autoconnect', {})[value_after('id')] = value_after('connection.autoconnect') == 'yes'
+    state.setdefault('autoconnect', {})[named()] = value_after('connection.autoconnect') == 'yes'
     save()
 elif 'connection add' in joined:
     name = value_after('con-name')
