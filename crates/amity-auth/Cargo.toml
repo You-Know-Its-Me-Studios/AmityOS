@@ -1,0 +1,11 @@
+[package]
+name = "amity-auth"
+description = "Checks the user's password with PAM for the lock screen (a separate program)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"

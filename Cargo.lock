@@ -57,6 +57,20 @@ name = "amity-apps"
 version = "0.1.0"
 
 [[package]]
+name = "amity-auth"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "amity-boot"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "amity-comp"
 version = "0.1.0"
 dependencies = [
