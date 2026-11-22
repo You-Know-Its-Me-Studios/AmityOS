@@ -87,6 +87,13 @@ pub struct Editor {
     pub folder: String,
     /// The applications' names, separated by commas.
     pub apps: String,
+    /// The storage limit in whole MiB; 0 is none (not for Personal, the user's own home).
+    pub quota: String,
+    /// What the workspace's folder takes now, when it has one.
+    pub used: Option<u64>,
+    /// The limit as stored, in bytes: kept as it is when the field is not changed, so
+    /// that saving never rounds it (spaces spec 2.5).
+    pub stored_quota: u64,
 }
 
 #[derive(Debug, Default)]
@@ -110,6 +117,7 @@ pub enum Message {
     ChooseKind(Kind),
     Folder(String),
     Apps(String),
+    Quota(String),
     Save,
     Cancel,
     ChooseAnimation(Animation),
@@ -199,6 +207,7 @@ impl Model {
             Message::New => {
                 self.editor = Some(Editor {
                     kind: Some("web"),
+                    quota: "0".to_owned(),
                     ..Editor::default()
                 });
                 self.notice = None;
@@ -226,6 +235,9 @@ impl Model {
                             .map(|app| self.name_of_app(app))
                             .collect::<Vec<_>>()
                             .join(", "),
+                        quota: (space.quota / MIB).to_string(),
+                        stored_quota: space.quota,
+                        used: self.places.as_ref().and_then(|places| used_by(places, id)),
                     });
                     self.notice = None;
                 }
@@ -259,6 +271,11 @@ impl Model {
             Message::Apps(apps) => {
                 if let Some(editor) = &mut self.editor {
                     editor.apps = apps.chars().take(400).collect();
+                }
+            }
+            Message::Quota(quota) => {
+                if let Some(editor) = &mut self.editor {
+                    editor.quota = quota.chars().filter(char::is_ascii_digit).take(9).collect();
                 }
             }
             Message::Cancel => {
@@ -299,6 +316,25 @@ impl Model {
                         }
                     }
                 }
+                let personal = editor.id == Some(amity_spaces::places::PERSONAL);
+                let quota = if personal {
+                    0
+                } else if editor.id.is_some() && editor.quota == (editor.stored_quota / MIB).to_string() {
+                    editor.stored_quota
+                } else {
+                    match amity_spaces::storage::quota_from_mib(if editor.quota.is_empty() {
+                        "0"
+                    } else {
+                        &editor.quota
+                    }) {
+                        Ok(quota) => quota,
+                        Err(why) => {
+                            self.notice = Some((why.to_owned(), true));
+                            return Task::none();
+                        }
+                    }
+                };
+                let mut saved_id = None;
                 let saved = self.change(|catalog, places| {
                     let id = match editor.id {
                         Some(id) => {
@@ -313,10 +349,28 @@ impl Model {
                     };
                     catalog
                         .set_workspace(id, editor.kind, folder.as_deref(), &apps, places)
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| error.to_string())?;
+                    if id != amity_spaces::places::PERSONAL {
+                        // A limit below what the workspace takes now is refused.
+                        let used = used_by(places, id).unwrap_or(0);
+                        catalog.set_quota(id, quota, used).map_err(|error| match error {
+                            amity_spaces::CatalogError::BelowUsage(used) => format!(
+                                "The workspace takes {} already: its limit cannot be smaller.",
+                                amity_spaces::storage::format_mib(used)
+                            ),
+                            other => other.to_string(),
+                        })?;
+                    }
+                    saved_id = Some(id);
+                    Ok(())
                 });
                 if saved {
                     self.editor = None;
+                    if let (Some(id), Some(places)) = (saved_id, self.places.clone()) {
+                        if id != amity_spaces::places::PERSONAL {
+                            self.notice = enforce_quota(&places, id, quota);
+                        }
+                    }
                 }
             }
             Message::ChooseAnimation(Animation(animation)) => {
@@ -364,12 +418,80 @@ impl Model {
                 "kind": editor.kind,
                 "folder": editor.folder,
                 "apps": editor.apps,
+                "quota": editor.quota,
+                "used": editor.used,
             })),
+            "quotas": self.catalog().map(|catalog| catalog.listed().map(|space| (space.id, space.quota)).collect::<Vec<_>>()),
             "animation": self.settings.animation,
             "restore": self.settings.restore_windows,
             "memory": self.settings.separate_memory,
             "notice": self.notice.as_ref().map(|(text, _)| text.clone()),
         })
+    }
+}
+
+const MIB: u64 = 1024 * 1024;
+
+/// What workspace `id`'s folder takes now; `None` when it has none yet.
+fn used_by(places: &Places, id: SpaceId) -> Option<u64> {
+    let folder = places.space(id).folder;
+    folder
+        .is_dir()
+        .then(|| {
+            amity_spaces::storage::measure(&folder, None)
+                .map(|usage| usage.bytes)
+                .ok()
+        })
+        .flatten()
+}
+
+/// Makes workspace `id`'s folders (a btrfs subvolume where the file system allows) and
+/// sets its storage limit through `amity-space-quota` as the file system allows. Returns
+/// what the page says, if anything: a limit that cannot be enforced is kept and shown.
+fn enforce_quota(places: &Places, id: SpaceId, quota: u64) -> Option<(String, bool)> {
+    let space = places.space(id);
+    if let Err(error) = amity_spaces::storage::make(&amity_spaces::System, &space) {
+        return Some((
+            format!("The workspace's folders could not be made: {error}"),
+            true,
+        ));
+    }
+    if !amity_spaces::storage::is_subvolume(&space.folder) {
+        return (quota > 0).then(|| {
+            (
+                "The storage limit is kept but not enforced: the workspace's folder is not on a btrfs volume.".to_owned(),
+                false,
+            )
+        });
+    }
+    let output = std::process::Command::new("pkexec")
+        .arg("amity-space-quota")
+        .arg(&space.folder)
+        .arg(quota.to_string())
+        .stdin(std::process::Stdio::null())
+        .env("LC_ALL", "C")
+        .output();
+    match output {
+        Ok(output) if output.status.success() => None,
+        Ok(output) => {
+            let said = String::from_utf8_lossy(&output.stderr);
+            let line = said
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .trim_start_matches("amity-space-quota: ")
+                .to_owned();
+            Some((
+                format!("The storage limit is kept but not enforced: {line}"),
+                false,
+            ))
+        }
+        Err(error) => Some((
+            format!("The storage limit is kept but not enforced: pkexec could not be run ({error})."),
+            false,
+        )),
     }
 }
 
@@ -647,11 +769,17 @@ fn editor(editor: &Editor) -> Element<'static, Message> {
             ]
             .align_y(Alignment::End),
             space().height(10),
-            column![
-                caption("Opens with (application names, separated by commas)"),
-                space().height(4),
-                field("Text Editor, Files", &editor.apps, Message::Apps, false)
-            ],
+            row![
+                column![
+                    caption("Opens with (application names, separated by commas)"),
+                    space().height(4),
+                    field("Text Editor, Files", &editor.apps, Message::Apps, false)
+                ]
+                .width(Length::FillPortion(5)),
+                space().width(12),
+                quota_field(editor, field("0", &editor.quota, Message::Quota, true)),
+            ]
+            .align_y(Alignment::End),
             space().height(14),
             row![
                 space().width(Length::Fill),
@@ -664,6 +792,30 @@ fn editor(editor: &Editor) -> Element<'static, Message> {
         .padding(Padding::from([16.0, 19.0])),
     )
     .width(Length::Fill)
+    .into()
+}
+
+/// The storage limit: whole MiB, 0 for none, with what the workspace takes now. Personal
+/// is the user's own home and has none.
+fn quota_field(editor: &Editor, input: Element<'static, Message>) -> Element<'static, Message> {
+    if editor.id == Some(amity_spaces::places::PERSONAL) {
+        return space().width(0).into();
+    }
+    let used = editor
+        .used
+        .map(|used| {
+            format!(
+                "Storage limit (MiB, 0 for none) · uses {}",
+                amity_spaces::storage::format_mib(used)
+            )
+        })
+        .unwrap_or_else(|| "Storage limit (MiB, 0 for none)".to_owned());
+    column![
+        label(used, typography::SMALL.size(12.0, 16.0)).color(theme::muted()),
+        space().height(4),
+        input
+    ]
+    .width(Length::FillPortion(3))
     .into()
 }
 
