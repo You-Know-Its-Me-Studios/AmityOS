@@ -1,0 +1,12 @@
+#!/bin/bash
+# One of monitor-tasks' stand-in Amity tasks: a web server in the current folder on port
+# $1, and a client that reads its download.bin at about 1.5 MB/s over one connection.
+port=$1
+python3 -m http.server "$port" --bind 127.0.0.1 >/dev/null 2>&1 &
+sleep 0.5
+exec python3 - "$port" <<'PY'
+import sys, time, urllib.request
+answer = urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/download.bin")
+while answer.read(75000):
+    time.sleep(0.05)
+PY

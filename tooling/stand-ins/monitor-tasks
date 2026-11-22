@@ -1,0 +1,34 @@
+#!/bin/bash
+# The stand-in computer's work for the System Monitor (design screenshot 12): two tasks
+# started as Amity's task runner starts them (AMITY_TASK names their workspace, and their
+# children keep it): for garden-api a local web server with a client that reads from it
+# at about 1.5 MB/s, for seed-shop a compression job. Then the System Monitor; when it
+# ends, or this is stopped, the tasks end too. For captures and checks:
+#
+#   monitor-tasks [MONITOR]     (default /work/target/release/amity-monitor)
+set -u
+monitor=${1:-/work/target/release/amity-monitor}
+here=$(dirname "$(readlink -f "$0")")
+work=$(mktemp -d /tmp/amity-monitor-tasks.XXXXXX)
+cd "$work"
+# What the server offers is a large file of zeros that takes no room; what the packer
+# compresses is real data.
+truncate -s 4G download.bin
+head -c 40000000 /dev/urandom >payload.bin
+port=$((20000 + RANDOM % 20000))
+AMITY_TASK=garden-api bash "$here/monitor-task-web" "$port" >/dev/null 2>&1 &
+web=$!
+AMITY_TASK=seed-shop bash -c 'while :; do xz -9 -T1 -c payload.bin >/dev/null; done' >/dev/null 2>&1 &
+packer=$!
+stop() {
+    pkill -P "$web" 2>/dev/null
+    pkill -P "$packer" 2>/dev/null
+    kill "$web" "$packer" 2>/dev/null
+    cd /
+    rm -rf "$work"
+}
+trap 'stop; exit 0' INT TERM
+trap stop EXIT
+"$monitor" &
+shown=$!
+wait "$shown"

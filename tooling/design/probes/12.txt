@@ -1,0 +1,25 @@
+# The System Monitor (12) on the stand-in computer with two of Amity's tasks running. The
+# values, charts, processes and names are this system's: their words are measured for
+# where they begin and how high they stand.
+12 v 300 30 800 1
+12 h 200 70 1380 1
+12 text 95,58,210,78
+12 text 230,58,300,76
+12 text 315,58,385,76
+12 text 400,58,460,76
+12 text 478,58,570,76
+12 text 1325,58,1340,76
+12 text 118,138,155,158
+12 wordsr 300,130,390,160
+12 words 118,232,330,250
+12 text 1052,135,1155,155
+12 text 120,295,190,312
+12 text 595,295,630,312
+12 text 760,295,830,312
+12 text 930,295,980,312
+12 text 1095,295,1180,312
+12 words 150,335,400,355
+12 words 595,335,660,355
+12 text 120,735,135,755
+12 text 140,735,390,755
+12 text 1175,735,1305,755
