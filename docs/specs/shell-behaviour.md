@@ -243,6 +243,30 @@ A menu stands on a surface of its own over the whole screen and has the keyboard
 
 **Pinned applications** (`pinned.json` in the settings, by their desktop file's id, at most 12) stand first in the taskbar in the order they were pinned: a pinned application's windows stand in its place, and one that is not running has a button that starts it. Nothing is pinned at first. Pins of applications that are no longer installed are left out.
 
+### 2.15 The displays (redesign)
+
+Design screenshot 30 (Settings > Displays). Checked by `tooling/displays_test.sh` on the headless compositor with a second display beside the drawn one.
+
+The compositor reports the displays it drives to `$XDG_RUNTIME_DIR/amityos/displays.json` (`amity_config::displays::Report`) whenever what it would say changes: each display's id (maker, model and serial number, or its connector's name), connector, whether it is the computer's own (eDP, LVDS, DSI), the modes it offers and the preferred one, its mode, scale and place in logical pixels, and which is primary; the primary display first, then by place. Once a second it looks at `displays.json` in the settings (`amity_config::displays::Displays`) and applies what changed, and applies it again when a display comes or goes: a mode the display offers (else its preferred one), a scale of 100, 125, 150 or 200 %, and places (displays without one follow at the right, top-aligned; one that would overlap another loses its place; the whole is moved to start at 0,0). Windows move with their display; a window that would stand on no display is put on the primary one.
+
+The primary display is the one the settings name, else the first. The shell's surfaces that name no display go to it (the taskbar, the launcher, the dialogs, the notifications); when it changes they are moved there. Surfaces that name their display (the desktop's backgrounds) stay.
+
+"Identify displays": Settings touches `$XDG_RUNTIME_DIR/amityos/identify-displays`; within a second the compositor asks the shell (`IdentifyDisplays`) to show each display's number, in the report's order, on a surface of its own on that display for three seconds.
+
+Night light: on, with "Schedule" (from sunset to sunrise at the place of the computer's time zone, from `zone1970.tab`; 21:00 to 07:00 without one) or "Always on". While it is on and in its hours the compositor warms the displays' colours to 4000 K through the kernel's gamma tables of each display; off, it makes them neutral again. The headless backend records the warmth and draws nothing warmer (its frames are measured).
+
+### 2.16 An application that quits unexpectedly (redesign)
+
+Design screenshot 23. Checked by `tooling/crash_test.sh` on the headless compositor with a session bus of the test's own.
+
+Every application the shell starts runs in a service of its own (`amity_apps::launch`), whose `ExecStopPost` tells the shell how it ended: `org.amityos.Shell.AppEnded(unit, $SERVICE_RESULT, $EXIT_CODE, $EXIT_STATUS)` on the session bus, sent with `dbus-send`; the shell serves that name next to the notifications. Only services of the shell's own applications (`app-AmityOS-…`) are taken. An application quit unexpectedly when it ended with a core dump, ran out of memory, or ended by a signal it did not ask for (not TERM, INT, HUP, KILL or PIPE): then the dialog opens on the veiled desktop, in place of any other of the shell's dialogs, with the keyboard.
+
+- The title names the application (the one the shell started in that service, else the installed application the service's name holds); "Your other apps are fine."
+- Amity's card: Amity reads the crash report with the user once Amity Cloud answers; its stand-in cannot, which the card says. "Ask a follow-up" opens the launcher on Amity with "Why did … quit unexpectedly?" written in it. "Show fix" cannot be pressed: nothing finds a fix yet.
+- "Technical details" (open; a press closes and opens it): the process and its number, what ended it, the first three frames of the crashed thread's stack, and how long it ran when the shell started it. The report is systemd-coredump's (`coredumpctl info COREDUMP_USER_UNIT=…`), asked for again for six seconds while systemd-coredump writes it.
+- "Include recovery details in report" (ticked): the report has the command line it was started with (what it had open).
+- "Send report" keeps the report in `~/.local/state/amityos/crash-reports`, where it waits until AmityOS can send reports (Phase 8), and says so in place of the box. "Close" and Escape close the dialog; "Reopen" and Enter start the application again.
+
 ### 2.10 The clock and the calendar above it (redesign)
 
 Design screenshot 25. Checked by `tooling/calendar_test.sh` on the headless compositor.
