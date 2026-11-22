@@ -118,6 +118,13 @@
     "percent_over_8": 3.29,
     "percent_over_32": 2.04
   },
+  "34": {
+    "reference": "34 - Settings - Privacy & Permissions.png",
+    "comparison": "34-settings-privacy-permissions.jpg",
+    "mean_difference": 4.137,
+    "percent_over_8": 4.14,
+    "percent_over_32": 2.89
+  },
   "35": {
     "reference": "35 - Settings - Storage.png",
     "comparison": "35-settings-storage.jpg",

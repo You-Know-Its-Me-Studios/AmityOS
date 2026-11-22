@@ -120,7 +120,7 @@ under `/usr/share/doc/<package>/copyright` in the image.
 | pkexec (polkit) | LGPL-2.0-or-later | separate program |
 | Mesa, XWayland, PipeWire, WirePlumber | MIT | the shell asks WirePlumber's `wpctl` for the volume, as a separate program; Settings > Sound runs `pw-dump`, `pw-record` and `pw-play` (pipewire-bin) as separate programs |
 | sound-theme-freedesktop | GPL-2.0+, CC-BY-3.0 and CC-BY-SA-3.0 (by sound) | sound files that Settings and the shell hand to `pw-play` to be played: data, not linked into anything |
-| xdg-desktop-portal, Flatpak | LGPL-2.1-or-later | |
+| xdg-desktop-portal, Flatpak | LGPL-2.1-or-later | Settings > Privacy & permissions runs `flatpak` as a separate program |
 | foot (terminal until the Amity terminal exists) | MIT | separate program |
 | adwaita-icon-theme (pointer cursors and application icons until the AmityOS icon set) | LGPL-3.0-or-later / CC-BY-SA-3.0 | data files, not linked; replaced in Phase 4 |
 | Inter, JetBrains Mono, Noto fonts | OFL-1.1 | |
