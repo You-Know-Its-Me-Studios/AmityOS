@@ -314,6 +314,78 @@ impl Settings for Amity {
     const NAME: &'static str = "amity";
 }
 
+/// Settings > Updates (design screenshot 37): when AmityOS updates itself, and what it
+/// installed. The updates themselves are systemd-sysupdate's (decision 0009); the shell
+/// installs scheduled and automatic ones (`updatectl update`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Updates {
+    /// Installs a new version at night, when the computer is on.
+    pub auto_install: bool,
+    /// "stable", "beta", "nightly".
+    pub channel: String,
+    /// When updates were last looked for (seconds since 1970), and the newest version
+    /// that was found then.
+    pub checked: Option<u64>,
+    pub available: Option<String>,
+    /// When an update is to be installed (seconds since 1970): "Schedule for tonight".
+    pub scheduled: Option<u64>,
+    /// A version that was installed and starts with the next restart.
+    pub pending_restart: Option<String>,
+    /// What was installed, the newest first.
+    pub history: Vec<Installed>,
+}
+
+/// An update that was installed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Installed {
+    pub version: String,
+    /// Seconds since 1970.
+    pub time: u64,
+    pub ok: bool,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Updates {
+            auto_install: true,
+            channel: "stable".to_owned(),
+            checked: None,
+            available: None,
+            scheduled: None,
+            pending_restart: None,
+            history: Vec::new(),
+        }
+    }
+}
+
+impl Settings for Updates {
+    const NAME: &'static str = "updates";
+}
+
+impl Updates {
+    pub const CHANNELS: [&'static str; 3] = ["stable", "beta", "nightly"];
+    /// At most this many installed updates are remembered.
+    pub const HISTORY: usize = 20;
+
+    /// Remembers an installed update.
+    pub fn record(&mut self, version: &str, time: u64, ok: bool) {
+        self.history.insert(
+            0,
+            Installed {
+                version: version.to_owned(),
+                time,
+                ok,
+            },
+        );
+        self.history.truncate(Self::HISTORY);
+        if ok {
+            self.pending_restart = Some(version.to_owned());
+            self.available = None;
+        }
+    }
+}
+
 /// Settings > Sound (design screenshot 32): the alert sound and Amity's voice. The
 /// devices and volumes are the sound server's own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
