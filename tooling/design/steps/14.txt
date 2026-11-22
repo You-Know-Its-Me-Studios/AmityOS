@@ -1,4 +1,7 @@
-# The power dialog (14): Ctrl+Alt+Delete opens it.
+# The power dialog (14): two applications of the stand-in computer hold back signing out
+# through the desktop portal (with their reasons), then Ctrl+Alt+Delete opens it.
+start /mnt/f/AmityOS/tooling/stand-ins/hold-sign-out
+wait 1
 key ctrl+alt+Delete
 layer amity-power
 wait 1

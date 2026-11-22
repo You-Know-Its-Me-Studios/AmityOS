@@ -1,0 +1,11 @@
+#!/bin/bash
+# Asks the desktop portal's back end to hold back signing out for two of the stand-in
+# computer's applications, as the Inhibit portal does for an application that asks (with
+# the reasons the applications would give). For checks and captures.
+call() {
+    gdbus call --session --dest org.freedesktop.impl.portal.desktop.amity \
+        --object-path /org/freedesktop/portal/desktop \
+        --method org.freedesktop.impl.portal.Inhibit.Inhibit "$@" >/dev/null
+}
+call /org/freedesktop/portal/desktop/request/1_9/paint org.standin.Paint "" 1 "{'reason': <'Unsaved changes in harbour.png'>}"
+call /org/freedesktop/portal/desktop/request/1_9/call org.standin.Call "" 1 "{'reason': <'A call is in progress'>}"
