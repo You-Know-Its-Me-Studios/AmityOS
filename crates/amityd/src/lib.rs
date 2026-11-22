@@ -16,7 +16,7 @@
 //! [`provider`].
 
 use std::{
-    fmt, io,
+    fmt, fs, io,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -210,8 +210,124 @@ impl Provider for StandIn {
 }
 
 /// The provider this build of AmityOS has: the stand-in, as there is no Amity Cloud.
+/// What is sent to it is written to the activity log.
 pub fn provider() -> Box<dyn Provider> {
-    Box::new(StandIn::from_environment())
+    Box::new(Logged(StandIn::from_environment()))
+}
+
+/// A provider whose requests are written to the activity log ([`ActivityLog`]).
+pub struct Logged<P: Provider>(pub P);
+
+impl<P: Provider> Provider for Logged<P> {
+    fn status(&self) -> Status {
+        self.0.status()
+    }
+
+    fn ask(&self, request: &Request) -> Result<Reply, Error> {
+        let result = self.0.ask(request);
+        if !matches!(result, Err(Error::EmptyRequest)) {
+            let source = match self.0.status().source {
+                Source::StandIn => "the stand-in for Amity Cloud",
+                Source::Cloud => "Amity Cloud",
+            };
+            let outcome = match &result {
+                Ok(_) => "answered".to_owned(),
+                Err(error) => format!("not sent: {error}"),
+            };
+            if let Err(error) = ActivityLog::record(request, source, &outcome, now_seconds()) {
+                eprintln!("amityd: the activity log was not written: {error}");
+            }
+        }
+        result
+    }
+}
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// "2026-11-22 06:40 UTC" for seconds since 1970.
+fn utc_words(seconds: i64) -> String {
+    let days = seconds.div_euclid(86400);
+    let in_day = seconds.rem_euclid(86400);
+    // Days since 1970 as a civil date (Howard Hinnant's algorithm).
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02} UTC",
+        in_day / 3600,
+        in_day / 60 % 60
+    )
+}
+
+/// What AmityOS sent to Amity, one line per request, newest last, in the user's state
+/// folder (`amity-activity.log`, beside the queue): when, to whom, how much and about
+/// which folder, and whether it was answered. The words of a request are not written:
+/// the log says what left the computer, not what was in it.
+pub struct ActivityLog;
+
+impl ActivityLog {
+    /// The log keeps at most this many lines: older ones are dropped.
+    pub const LIMIT: usize = 1000;
+
+    pub fn path() -> Option<PathBuf> {
+        Queue::default_path().map(|queue| queue.with_file_name("amity-activity.log"))
+    }
+
+    /// Adds a line for `request`.
+    pub fn record(request: &Request, source: &str, outcome: &str, time: i64) -> io::Result<()> {
+        let Some(path) = Self::path() else {
+            return Ok(());
+        };
+        let mut line = format!(
+            "{}  to {source}: a request of {} characters",
+            utc_words(time),
+            request.text.trim().chars().count()
+        );
+        if let Some(folder) = &request.folder {
+            line.push_str(&format!(", about {}", folder.display()));
+        }
+        line.push_str(&format!("; {outcome}"));
+        let mut lines: Vec<String> = fs::read_to_string(&path)
+            .map(|text| text.lines().map(str::to_owned).collect())
+            .unwrap_or_default();
+        lines.push(line);
+        let start = lines.len().saturating_sub(Self::LIMIT);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let temporary = path.with_extension("log.tmp");
+        fs::write(
+            &temporary,
+            lines[start..].join(
+                "
+",
+            ) + "
+",
+        )?;
+        fs::rename(&temporary, &path)
+    }
+
+    /// Empties the log.
+    pub fn clear() -> io::Result<()> {
+        match Self::path() {
+            Some(path) => match fs::remove_file(path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            },
+            None => Ok(()),
+        }
+    }
 }
 
 /// Requests made while Amity could not be reached, kept until it can be ("2 requests
@@ -381,6 +497,13 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_are_written_as_dates() {
+        assert_eq!(utc_words(0), "1970-01-01 00:00 UTC");
+        assert_eq!(utc_words(1_782_043_200), "2026-06-21 12:00 UTC");
+        assert_eq!(utc_words(951_782_400), "2000-02-29 00:00 UTC");
+    }
 
     #[test]
     fn the_stand_in_says_what_it_is() {
