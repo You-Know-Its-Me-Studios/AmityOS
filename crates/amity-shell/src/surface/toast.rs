@@ -9,7 +9,7 @@ use amity_ui::{
     tokens::{radius, typography},
 };
 use iced::{
-    widget::{column, container, row, space},
+    widget::{column, container, row, space, text::Wrapping},
     Alignment, Element, Length, Padding,
 };
 
@@ -26,6 +26,11 @@ pub const HEIGHT_PLAIN: f32 = 72.0;
 /// Distance from the top and right edges of the screen, and between toasts.
 pub const MARGIN: f32 = 20.0;
 pub const GAP: f32 = 12.0;
+/// How many characters of a name fit a title beside what the title says of it
+/// ("… could not be opened"), and how many characters fit the line under the title (the
+/// code face, 7.8 wide each, in the 262 beside the symbol).
+pub const NAME_FITS: usize = 12;
+pub const DETAIL_FITS: usize = 33;
 
 pub fn height_of(toast: &Toast) -> f32 {
     if toast.actions.is_empty() {
@@ -48,9 +53,14 @@ fn card<'a>(toast: &'a Toast) -> Element<'a, Message> {
         ToastKind::Failure => (Icon::X, theme::danger()),
         ToastKind::Information => (Icon::Info, theme::accent_soft()),
     };
+    // The card has the height of its two lines and its buttons: neither line wraps. What
+    // is longer than its line was shortened by who made the notification (`TITLE_FITS`,
+    // `DETAIL_FITS`), and what is wider still is cut at the card's edge.
     let mut text = column![
         row![
-            label(toast.title.clone(), typography::LABEL_STRONG.size(14.0, 20.0)).color(theme::text()),
+            label(toast.title.clone(), typography::LABEL_STRONG.size(14.0, 20.0))
+                .color(theme::text())
+                .wrapping(Wrapping::None),
             space().width(Length::Fill),
             column![
                 space().height(2),
@@ -62,9 +72,12 @@ fn card<'a>(toast: &'a Toast) -> Element<'a, Message> {
             ],
         ]
         .align_y(Alignment::Center),
-        label(toast.detail.clone(), typography::CODE.size(13.0, 20.0)).color(theme::muted()),
+        label(toast.detail.clone(), typography::CODE.size(13.0, 20.0))
+            .color(theme::muted())
+            .wrapping(Wrapping::None),
     ]
-    .width(Length::Fill);
+    .width(Length::Fill)
+    .clip(true);
     if !toast.actions.is_empty() {
         let mut actions = row![].spacing(8).align_y(Alignment::Start);
         for (index, action) in toast.actions.iter().enumerate() {

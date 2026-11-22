@@ -21,52 +21,6 @@ pub fn task_order(windows: &[WindowInfo]) -> Vec<&WindowInfo> {
     ordered
 }
 
-/// The user's Desktop folder: the one their `user-dirs.dirs` names (`XDG_DESKTOP_DIR`),
-/// or `Desktop` in the home directory. `None` when the file names the home directory
-/// itself, which is how it says that there is no Desktop folder.
-pub fn desktop_folder(home: &std::path::Path, user_dirs: &str) -> Option<std::path::PathBuf> {
-    let named = user_dirs.lines().find_map(|line| {
-        let value = line
-            .trim()
-            .strip_prefix("XDG_DESKTOP_DIR=")?
-            .trim()
-            .trim_matches('"');
-        match value.strip_prefix("$HOME") {
-            Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-                Some(home.join(rest.trim_start_matches('/')))
-            }
-            _ if std::path::Path::new(value).is_absolute() => Some(std::path::PathBuf::from(value)),
-            _ => None,
-        }
-    });
-    let folder = named.unwrap_or_else(|| home.join("Desktop"));
-    (folder.components().ne(home.components())).then_some(folder)
-}
-
-/// What is in a folder, as the desktop shows it: each entry's name, its path, and
-/// whether it is a folder. In the order of the names, capitals and small letters
-/// together; hidden entries are left out. At most `limit` entries are read.
-pub fn desktop_entries(folder: &std::path::Path, limit: usize) -> Vec<(String, std::path::PathBuf, bool)> {
-    let mut entries: Vec<(String, std::path::PathBuf, bool)> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .take(limit)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                return None;
-            }
-            let path = entry.path();
-            // A link is what it leads to; one that leads nowhere is shown as a file.
-            let is_folder = std::fs::metadata(&path).is_ok_and(|details| details.is_dir());
-            Some((name, path, is_folder))
-        })
-        .collect();
-    entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then(a.0.cmp(&b.0)));
-    entries
-}
-
 /// Moves the launcher selection without wrapping (§3.3).
 pub fn move_selection(selected: usize, count: usize, down: bool) -> usize {
     if count == 0 {
@@ -641,64 +595,5 @@ mod tests {
         assert_eq!(real_name(passwd, "bob"), "bob");
         assert_eq!(real_name(passwd, "nobody-here"), "nobody-here");
         assert_eq!(real_name("", "ada"), "ada");
-    }
-
-    #[test]
-    fn the_desktop_is_the_users_desktop_folder() {
-        let home = PathBuf::from("/home/ada");
-        // Without the file, and with one that says nothing of it: `Desktop`.
-        assert_eq!(desktop_folder(&home, ""), Some(home.join("Desktop")));
-        assert_eq!(
-            desktop_folder(&home, "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n"),
-            Some(home.join("Desktop"))
-        );
-        // As the file names it: under the home directory, or anywhere.
-        let named = "# written by xdg-user-dirs\nXDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"\n";
-        assert_eq!(desktop_folder(&home, named), Some(home.join("Schreibtisch")));
-        assert_eq!(
-            desktop_folder(&home, "XDG_DESKTOP_DIR=\"/mnt/desk\"\n"),
-            Some(PathBuf::from("/mnt/desk"))
-        );
-        // The home directory itself means that there is no Desktop folder.
-        assert_eq!(desktop_folder(&home, "XDG_DESKTOP_DIR=\"$HOME/\"\n"), None);
-        assert_eq!(desktop_folder(&home, "XDG_DESKTOP_DIR=\"$HOME\"\n"), None);
-        // What is not a place is not taken for one.
-        assert_eq!(
-            desktop_folder(&home, "XDG_DESKTOP_DIR=\"$HOMEWORK/x\"\n"),
-            Some(home.join("Desktop"))
-        );
-        assert_eq!(
-            desktop_folder(&home, "XDG_DESKTOP_DIR=\"relative\"\n"),
-            Some(home.join("Desktop"))
-        );
-    }
-
-    #[test]
-    fn what_is_in_the_desktop_folder_is_listed_by_name() {
-        let folder = std::env::temp_dir().join(format!("amity-desktop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(folder.join("notes")).unwrap();
-        std::fs::create_dir_all(folder.join("Archive")).unwrap();
-        std::fs::write(folder.join("README.txt"), "read me").unwrap();
-        std::fs::write(folder.join("budget.ods"), "").unwrap();
-        std::fs::write(folder.join(".hidden"), "").unwrap();
-
-        let listed: Vec<(String, bool)> = desktop_entries(&folder, 100)
-            .into_iter()
-            .map(|(name, _, is_folder)| (name, is_folder))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("Archive".to_owned(), true),
-                ("budget.ods".to_owned(), false),
-                ("notes".to_owned(), true),
-                ("README.txt".to_owned(), false),
-            ]
-        );
-        // No more are read than asked for, and a folder that is not there has nothing.
-        assert!(desktop_entries(&folder, 2).len() <= 2);
-        assert!(desktop_entries(&folder.join("nothing"), 100).is_empty());
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

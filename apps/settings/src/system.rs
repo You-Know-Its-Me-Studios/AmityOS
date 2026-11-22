@@ -40,7 +40,7 @@ pub fn os_version(os_release: &str) -> Option<String> {
 pub fn channel(os_release: &str) -> Option<String> {
     let kind = os_release.lines().find_map(|line| {
         let (name, value) = line.split_once('=')?;
-        (name.trim() == "RELEASE_TYPE").then(|| value.trim().trim_matches('"').to_ascii_lowercase())
+        (name.trim() == "RELEASE_TYPE").then(|| value.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
     })?;
     let named = match kind.as_str() {
         "stable" => "Stable",
@@ -284,6 +284,10 @@ mod tests {
             Some("Development")
         );
         assert_eq!(channel("RELEASE_TYPE=\"Stable\"\n").as_deref(), Some("Stable"));
+        assert_eq!(
+            channel("RELEASE_TYPE='lts'\n").as_deref(),
+            Some("Long-term support")
+        );
         assert_eq!(channel("RELEASE_TYPE=whatever\n"), None);
     }
 

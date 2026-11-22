@@ -24,9 +24,9 @@ use iced_layershell::{
 use crate::{
     channel,
     logic::{
-        application_name, clone_folder_name, desktop_entries, desktop_folder, ellipsize, has_default_route,
-        initials, move_selection, page_start, power_command, real_name, repository_address, task_action,
-        task_order, terminal, time_ago, tools, without_credentials,
+        application_name, clone_folder_name, ellipsize, has_default_route, initials, move_selection,
+        page_start, power_command, real_name, repository_address, task_action, task_order, terminal,
+        time_ago, tools, without_credentials,
     },
     model::{
         AmityLink, AppButton, CalendarState, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
@@ -86,40 +86,10 @@ fn home_directory() -> Option<PathBuf> {
         .filter(|home| home.is_absolute() && home.parent().is_some())
 }
 
-/// How many entries of the Desktop folder are read at most.
-const DESKTOP_ITEMS: usize = 200;
+/// Every how many seconds the system is asked about its Wi-Fi, sound and battery.
+const STATUS_SECONDS: u8 = 3;
 /// A second press on a desktop item within this time opens it.
 const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// When a folder was last changed: an entry added, removed or renamed.
-fn changed_at(folder: &std::path::Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(folder).ok()?.modified().ok()
-}
-
-/// Opens a file or folder with the application the system has for its kind
-/// (`xdg-open`). Returns what went wrong, if it did within a few seconds: that nothing
-/// opens the kind is known at once, and an application that is still there after that
-/// has opened it.
-fn open_with_the_system(path: &std::path::Path) -> Option<String> {
-    let mut opener = match std::process::Command::new("xdg-open").arg(path).spawn() {
-        Ok(opener) => opener,
-        Err(error) => return Some(format!("xdg-open: {error}")),
-    };
-    for _ in 0..50 {
-        match opener.try_wait() {
-            Ok(Some(status)) if status.success() => return None,
-            Ok(Some(_)) => return Some("nothing here opens it".to_owned()),
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
-            Err(error) => return Some(error.to_string()),
-        }
-    }
-    // Still running: it is the application itself. It is waited for, so that it does
-    // not stay behind when it ends.
-    std::thread::spawn(move || {
-        let _ = opener.wait();
-    });
-    None
-}
 
 /// Runs `work` on a thread of its own and delivers what it returns; a worker that dies
 /// delivers the default.
@@ -321,8 +291,12 @@ pub enum Message {
     DesktopItemPressed(usize),
     /// The desktop was pressed beside its items.
     DesktopPressed,
+    /// The desktop was read: at the start, and whenever its folder changed.
+    DesktopRead(crate::desktop::Read),
     /// Opening a desktop item ended: its name, and what went wrong, if anything.
     ItemOpened(String, Option<String>),
+    /// What the system says of its Wi-Fi, sound and battery was read.
+    StatusRead(Status),
     /// An action button of a notification: its id and the action's key.
     ToastAction(u32, String),
 }
@@ -422,16 +396,17 @@ pub struct Shell {
     /// The taskbar as shown: rebuilt whenever something it shows changes.
     bar: Taskbar,
     /// What stands on the desktop: the home folder, and what is in the user's Desktop
-    /// folder as it was last read. The folder, and when it was last changed as far as
-    /// that reading knows: it is read again when that is no longer so.
+    /// folder as it was last read, and the places it is read from (on a thread of its
+    /// own, whenever the folder changes).
     desktop: Vec<DesktopItem>,
-    /// The user's home directory, as the session names it.
-    home: Option<PathBuf>,
-    desktop_folder: Option<PathBuf>,
-    desktop_stamp: Option<std::time::SystemTime>,
+    desktop_places: crate::desktop::Places,
     /// The desktop item that was pressed last, and when: a second press soon after
     /// opens it.
     desktop_pressed: Option<(usize, std::time::Instant)>,
+    /// What the system last said of its Wi-Fi, sound and battery, and the seconds
+    /// since it was asked.
+    status: Status,
+    status_age: u8,
     toasts: Vec<Toast>,
     /// Where what the shell shows is written for tests (development only).
     state_file: Option<PathBuf>,
@@ -590,7 +565,8 @@ pub fn session_taskbar(
         .collect();
     Taskbar {
         sections: Sections {
-            // Shown once the services behind them exist. Amity's state is what its
+            // The status symbols are the shell's to set, from what the system says
+            // (`refresh_taskbar`). There are no workspaces yet. Amity's state is what its
             // stand-in reports (decision 0006).
             status: false,
             workspace: false,
@@ -675,14 +651,13 @@ impl Shell {
             reveal_strip: None,
             trash_checked: None,
             desktop: Vec::new(),
-            home: home_directory(),
-            desktop_folder: None,
-            desktop_stamp: None,
+            desktop_places: crate::desktop::Places::of_session(),
             desktop_pressed: None,
+            status: Status::default(),
+            status_age: 0,
             toasts: Vec::new(),
             state_file: crate::debug::state_file(),
         };
-        shell.read_desktop();
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
             settings: NewLayerShellSettings {
@@ -700,7 +675,8 @@ impl Shell {
         });
         shell.sync_taskbar_glass();
         let toasts = shell.sync_toast_surface();
-        (shell, Task::batch([open_taskbar, toasts]))
+        let status = on_worker(crate::status::read_status, Message::StatusRead);
+        (shell, Task::batch([open_taskbar, toasts, status]))
     }
 
     pub fn namespace() -> String {
@@ -1063,10 +1039,10 @@ impl Shell {
     /// Says in a notification that something could not be started.
     fn say_not_started(&mut self, what: &str, problem: String) -> Task<Message> {
         eprintln!("amity-shell: {what} could not be started: {problem}");
-        self.notify(
+        self.tell(
             ToastKind::Failure,
-            &format!("{what} could not be started"),
-            ellipsize(&problem, 40),
+            &format!("{} could not be started", ellipsize(what, toast::NAME_FITS)),
+            problem,
             &[("Dismiss", "dismiss")],
         );
         self.sync_toast_surface()
@@ -1096,7 +1072,7 @@ impl Shell {
             return Task::none();
         };
         let name = if shortcut.name.trim().is_empty() {
-            "The shortcut's command".to_owned()
+            "The command".to_owned()
         } else {
             shortcut.name.clone()
         };
@@ -1177,6 +1153,25 @@ impl Shell {
     /// Shows a notification of the shell's own, the newest first. While the focus timer
     /// runs it is kept back and shown when the timer ends.
     fn notify(&mut self, kind: ToastKind, title: &str, detail: String, actions: &[(&str, &str)]) -> u32 {
+        self.post(kind, title, detail, actions, false)
+    }
+
+    /// Says what came of something the user has just done (a press that could not open
+    /// an item, keys that could not start a program). It is shown at once, also while
+    /// the focus timer runs: the user is waiting for it, and nothing else would say
+    /// that the press did nothing.
+    fn tell(&mut self, kind: ToastKind, title: &str, detail: String, actions: &[(&str, &str)]) -> u32 {
+        self.post(kind, title, detail, actions, true)
+    }
+
+    fn post(
+        &mut self,
+        kind: ToastKind,
+        title: &str,
+        detail: String,
+        actions: &[(&str, &str)],
+        at_once: bool,
+    ) -> u32 {
         /// No more are kept back than anyone would read afterwards.
         const KEPT_BACK: usize = 20;
         let id = self.next_toast;
@@ -1185,7 +1180,8 @@ impl Shell {
             id,
             kind,
             title: title.to_owned(),
-            detail,
+            // The line under the title is one line: what is longer is shortened.
+            detail: ellipsize(&detail, toast::DETAIL_FITS),
             age: "now".to_owned(),
             actions: actions
                 .iter()
@@ -1195,7 +1191,7 @@ impl Shell {
                 })
                 .collect(),
         };
-        if self.focus_until.is_some() {
+        if self.focus_until.is_some() && !at_once {
             if self.kept_back.len() >= KEPT_BACK {
                 self.kept_back.remove(0);
             }
@@ -1269,6 +1265,8 @@ impl Shell {
         Subscription::batch([
             Subscription::run(channel::events).map(Message::Channel),
             Subscription::run(minute_ticks),
+            Subscription::run_with(self.desktop_places.clone(), crate::desktop::watch)
+                .map(Message::DesktopRead),
             iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::SettingsTick),
             iced::time::every(AMITY_LOOK).map(|_| Message::AmityTick),
             window::open_events().map(Message::SurfaceOpened),
@@ -1430,57 +1428,34 @@ impl Shell {
         task
     }
 
-    /// Reads what stands on the desktop: the home folder, then what is in the user's
+    /// The desktop was read: the home folder stands first, then what is in the user's
     /// Desktop folder. What was selected stays selected if it is still there.
-    fn read_desktop(&mut self) {
-        let Some(home) = self.home.clone() else {
-            self.desktop.clear();
-            self.desktop_folder = None;
-            self.desktop_stamp = None;
-            return;
-        };
+    fn take_desktop(&mut self, read: crate::desktop::Read) {
         let selected = self
             .desktop
             .iter()
             .find(|item| item.selected)
             .and_then(|item| item.path.clone());
-        let config = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|config| config.is_absolute())
-            .unwrap_or_else(|| home.join(".config"));
-        let named = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
-        let folder = desktop_folder(&home, &named);
-        let mut items = vec![DesktopItem {
+        let home = read.home.into_iter().map(|home| DesktopItem {
             name: "Home".to_owned(),
             picture: Picture::Art(Art::Home),
             selected: false,
             path: Some(home),
-        }];
-        if let Some(folder) = &folder {
-            items.extend(desktop_entries(folder, DESKTOP_ITEMS).into_iter().map(
-                |(name, path, is_folder)| DesktopItem {
-                    name,
-                    picture: Picture::Art(if is_folder { Art::Folder } else { Art::Document }),
-                    selected: false,
-                    path: Some(path),
-                },
-            ));
-        }
+        });
+        let entries = read.entries.into_iter().map(|entry| DesktopItem {
+            name: entry.name,
+            picture: Picture::Art(if entry.folder { Art::Folder } else { Art::Document }),
+            selected: false,
+            path: Some(entry.path),
+        });
+        let mut items: Vec<DesktopItem> = home.chain(entries).collect();
         for item in &mut items {
             item.selected = selected.is_some() && item.path == selected;
         }
-        self.desktop_stamp = folder.as_deref().and_then(changed_at);
-        self.desktop_folder = folder;
         self.desktop = items;
+        // The places of the items may have changed: a press before this and one after
+        // it are not two presses on one item.
         self.desktop_pressed = None;
-    }
-
-    /// Once a second: the desktop is read again when its folder has changed (an entry
-    /// was added, removed or renamed), or is there now and was not before.
-    fn watch_desktop(&mut self) {
-        if self.desktop_folder.as_deref().and_then(changed_at) != self.desktop_stamp {
-            self.read_desktop();
-        }
     }
 
     /// Opens a desktop item with the application that opens its kind, off the
@@ -1497,7 +1472,7 @@ impl Shell {
             async move {
                 let (sender, receiver) = iced::futures::channel::oneshot::channel();
                 std::thread::spawn(move || {
-                    let _ = sender.send(open_with_the_system(&path));
+                    let _ = sender.send(crate::desktop::open(&path));
                 });
                 receiver.await.ok().flatten()
             },
@@ -1516,6 +1491,11 @@ impl Shell {
             self.amity,
         );
         self.bar.calendar_open = self.calendar_surface.is_some();
+        // The status symbols say what the system said last; where it said nothing (no
+        // Wi-Fi device, no sound server, no battery) there is no symbol, and without any
+        // the taskbar has no place for them.
+        self.bar.status = self.status;
+        self.bar.sections.status = self.status != Status::default();
     }
 
     /// Once an hour: deletes what has been in the trash longer than Settings > Storage
@@ -2190,7 +2170,16 @@ impl Shell {
                 // This tick comes once a second: the focus timer counts by it, and the
                 // desktop looks whether its folder has changed.
                 let focus = self.second();
-                self.watch_desktop();
+                // Every third second the system is asked about its Wi-Fi, sound and
+                // battery, off this thread.
+                self.status_age += 1;
+                let status = if self.status_age >= STATUS_SECONDS {
+                    self.status_age = 0;
+                    on_worker(crate::status::read_status, Message::StatusRead)
+                } else {
+                    Task::none()
+                };
+                let focus = Task::batch([focus, status]);
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
@@ -2432,7 +2421,7 @@ impl Shell {
                         let id = self.notify(
                             ToastKind::Information,
                             "Amity answered",
-                            ellipsize(&request.text, 36),
+                            request.text.clone(),
                             &[("Show answer", ANSWER_KEY), ("Dismiss", "dismiss")],
                         );
                         self.answers.push((id, reply.text));
@@ -2651,6 +2640,10 @@ impl Shell {
                     Task::none()
                 }
             }
+            Message::DesktopRead(read) => {
+                self.take_desktop(read);
+                Task::none()
+            }
             Message::DesktopPressed => {
                 for item in &mut self.desktop {
                     item.selected = false;
@@ -2658,13 +2651,20 @@ impl Shell {
                 self.desktop_pressed = None;
                 Task::none()
             }
+            Message::StatusRead(status) => {
+                if status != self.status {
+                    self.status = status;
+                    self.refresh_taskbar();
+                }
+                Task::none()
+            }
             Message::ItemOpened(name, problem) => match problem {
                 Some(problem) => {
                     eprintln!("amity-shell: {name} could not be opened: {problem}");
-                    self.notify(
+                    self.tell(
                         ToastKind::Failure,
-                        &format!("{} could not be opened", ellipsize(&name, 24)),
-                        ellipsize(&problem, 40),
+                        &format!("{} could not be opened", ellipsize(&name, toast::NAME_FITS)),
+                        problem,
                         &[("Dismiss", "dismiss")],
                     );
                     self.sync_toast_surface()
@@ -3189,14 +3189,51 @@ mod tests {
     }
 
     #[test]
+    fn the_status_symbols_say_what_the_system_says() {
+        let mut shell = session();
+        // A computer that says nothing of Wi-Fi, sound or battery has no place for them.
+        let _ = shell.update(Message::StatusRead(Status::default()));
+        assert!(!shell.taskbar().sections.status);
+
+        // A laptop on its battery, connected through Wi-Fi, without a sound server.
+        let laptop = Status {
+            wifi: Some(true),
+            volume: None,
+            battery: Some((0.62, false)),
+        };
+        let _ = shell.update(Message::StatusRead(laptop));
+        assert!(shell.taskbar().sections.status);
+        assert_eq!(shell.taskbar().status, laptop);
+        // It stays when the taskbar is put together again for another reason.
+        let _ = shell.update(Message::Tick);
+        assert_eq!(shell.taskbar().status, laptop);
+
+        // The system is asked again every few seconds, and what it then says is shown.
+        shell.status_age = 0;
+        for _ in 0..STATUS_SECONDS {
+            let _ = shell.update(Message::SettingsTick);
+        }
+        assert_eq!(shell.status_age, 0);
+        let _ = shell.update(Message::StatusRead(Status::default()));
+        assert!(!shell.taskbar().sections.status);
+    }
+
+    #[test]
     fn the_desktop_shows_the_home_folder_and_what_is_in_the_desktop_folder() {
         let home = std::env::temp_dir().join(format!("amity-desktop-shell-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("Desktop/photos")).unwrap();
         std::fs::write(home.join("Desktop/notes.txt"), "x").unwrap();
         let mut shell = session();
-        shell.home = Some(home.clone());
-        shell.read_desktop();
+        // The desktop is read on a thread of its own; here its readings are handed over.
+        let places = crate::desktop::Places {
+            home: Some(home.clone()),
+            config: Some(home.join("settings")),
+        };
+        let read = |shell: &mut Shell, places: &crate::desktop::Places| {
+            let _ = shell.update(Message::DesktopRead(crate::desktop::read(places).0));
+        };
+        read(&mut shell, &places);
         assert_eq!(
             shell.desktop_items(),
             [("Home", false), ("notes.txt", false), ("photos", false)]
@@ -3207,10 +3244,7 @@ mod tests {
         let _ = shell.update(Message::DesktopItemPressed(1));
         assert_eq!(shell.desktop_items()[1], ("notes.txt", true));
         std::fs::write(home.join("Desktop/a first.txt"), "x").unwrap();
-        // The folder's time of change has whole seconds on some file systems: the
-        // reading is asked for.
-        shell.desktop_stamp = None;
-        shell.watch_desktop();
+        read(&mut shell, &places);
         assert_eq!(
             shell.desktop_items(),
             [
@@ -3252,10 +3286,9 @@ mod tests {
         // Without a Desktop folder the home folder stands alone; without a home
         // directory nothing does.
         std::fs::remove_dir_all(home.join("Desktop")).unwrap();
-        shell.watch_desktop();
+        read(&mut shell, &places);
         assert_eq!(shell.desktop_items(), [("Home", false)]);
-        shell.home = None;
-        shell.read_desktop();
+        read(&mut shell, &crate::desktop::Places::default());
         assert!(shell.desktop_items().is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -3267,11 +3300,26 @@ mod tests {
         let _ = shell.update(Message::FocusToggle);
         assert!(shell.calendar_state().unwrap().focusing);
 
-        // While it runs, what the shell has to say is kept back.
-        let _ = shell.say_not_started("A terminal", "none is installed".to_owned());
-        let _ = shell.say_not_started("Notes", "no such file".to_owned());
+        // While it runs, what the shell has to say is kept back: two answers of Amity's.
+        let answer = |shell: &mut Shell, number: u32| {
+            let answered = Asked {
+                request: amityd::Request::new(format!("request {number}")),
+                result: Ok(amityd::Reply {
+                    source: amityd::Source::StandIn,
+                    text: format!("answer {number}"),
+                }),
+            };
+            let _ = shell.update(Message::WaitingSent(Some(answered)));
+        };
+        answer(&mut shell, 1);
+        answer(&mut shell, 2);
         assert!(shell.toast_titles().is_empty());
         assert_eq!(shell.kept_back(), 2);
+        // What answers something the user has just done is shown at once all the same.
+        let _ = shell.say_not_started("A terminal", "none is installed".to_owned());
+        assert_eq!(shell.toast_titles(), ["A terminal could not be started"]);
+        assert_eq!(shell.kept_back(), 2);
+        shell.toasts.clear();
         // It counts down by the second, also while the calendar is closed.
         let _ = shell.update(Message::ToggleCalendar);
         shell.focus_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(90));
@@ -3299,22 +3347,14 @@ mod tests {
         );
 
         // Of the answers that come while it runs no more are kept than are ever offered.
-        let asked = shell.kept_back();
-        for number in 0..5 {
-            let answered = Asked {
-                request: amityd::Request::new(format!("request {number}")),
-                result: Ok(amityd::Reply {
-                    source: amityd::Source::StandIn,
-                    text: format!("answer {number}"),
-                }),
-            };
-            let _ = shell.update(Message::WaitingSent(Some(answered)));
+        for number in 3..8 {
+            answer(&mut shell, number);
         }
-        assert_eq!(shell.kept_back(), asked + ANSWERS_SHOWN);
+        assert_eq!(shell.kept_back(), ANSWERS_SHOWN);
         let kept: Vec<u32> = shell.kept_back.iter().map(|toast| toast.id).collect();
         assert!(shell.answers.iter().all(|(id, _)| kept.contains(id)));
-        shell.kept_back.retain(|toast| toast.title != "Amity answered");
-        shell.answers.clear();
+        let details: Vec<String> = shell.kept_back.iter().map(|toast| toast.detail.clone()).collect();
+        assert_eq!(details, ["request 5", "request 6", "request 7"]);
 
         // Its time is over: it says so, and shows what it kept back, the newest first.
         shell.focus_until = Some(std::time::Instant::now());
@@ -3324,21 +3364,24 @@ mod tests {
             shell.toast_titles(),
             [
                 "Focus time is over",
-                "Notes could not be started",
-                "A terminal could not be started"
+                "Amity answered",
+                "Amity answered",
+                "Amity answered"
             ]
         );
+        assert_eq!(shell.toasts[1].detail, "request 7");
         assert_eq!(shell.kept_back(), 0);
         let state = shell.calendar_state().unwrap();
         assert_eq!((state.focus.as_str(), state.focusing), ("25:00", false));
 
-        // Stopped by hand, it says nothing itself.
+        // Stopped by hand, it says nothing itself, and shows what it kept back.
+        shell.toasts.clear();
+        shell.answers.clear();
         let _ = shell.update(Message::FocusToggle);
-        let _ = shell.say_not_started("Notes", "no such file".to_owned());
-        let before = shell.toast_titles().len();
+        answer(&mut shell, 9);
+        assert!(shell.toast_titles().is_empty());
         let _ = shell.update(Message::FocusToggle);
         assert!(shell.focus_until.is_none());
-        assert_eq!(shell.toast_titles().len(), before + 1);
-        assert_eq!(shell.toast_titles()[0], "Notes could not be started");
+        assert_eq!(shell.toast_titles(), ["Amity answered"]);
     }
 }

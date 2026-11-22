@@ -9,8 +9,10 @@ mod app;
 mod calendar;
 mod channel;
 mod debug;
+mod desktop;
 mod logic;
 mod model;
+mod status;
 mod surface;
 
 use std::borrow::Cow;
