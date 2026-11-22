@@ -481,6 +481,7 @@ mod tests {
             maximized: false,
             fullscreen: false,
             output: None,
+            space: 1,
         }
     }
 

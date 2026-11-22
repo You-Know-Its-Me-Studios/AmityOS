@@ -336,6 +336,8 @@ pub enum Message {
     SliderDone(usize, Option<String>),
     /// A secondary press on the desktop, where it was.
     DesktopMenu(Point),
+    /// A press on the taskbar's workspace, where it stands in the bar.
+    WorkspaceMenu(iced::Rectangle),
     /// Updates were looked for (the newest version found), or one was installed.
     UpdateChecked(Option<Result<Option<String>, String>>),
     UpdateInstalled(String, Option<Result<(), String>>),
@@ -472,6 +474,12 @@ pub struct Shell {
     service: Option<zbus::Connection>,
     /// The notifications that are kept for the notification centre, the newest first.
     history: Vec<Toast>,
+    /// The workspaces (Spaces, decision 0011): where their files are and their catalogue
+    /// as it was last read, when it was written, and the workspaces whose applications
+    /// were started in this session.
+    spaces: Option<(amity_spaces::Places, amity_spaces::Catalog)>,
+    spaces_stamp: Option<std::time::SystemTime>,
+    opened_spaces: std::collections::HashSet<u64>,
     /// Settings > Updates: the seconds since the shell last looked whether an update is
     /// due, and whether one is being looked for or installed.
     update_age: u32,
@@ -975,6 +983,9 @@ impl Shell {
             service: None,
             history: Vec::new(),
             closing: Vec::new(),
+            spaces: None,
+            spaces_stamp: None,
+            opened_spaces: std::collections::HashSet::new(),
             update_age: 0,
             updating: false,
             crash: None,
@@ -2017,6 +2028,158 @@ impl Shell {
     }
 
     /// Reads what the control centre shows of the computer, off the interface's thread.
+    /// The visible workspace: Personal until the catalogue says another.
+    fn visible_space(&self) -> u64 {
+        self.spaces
+            .as_ref()
+            .map_or(amity_spaces::places::PERSONAL, |(_, catalog)| catalog.visible)
+    }
+
+    /// Reads the catalogue of workspaces.
+    fn read_spaces(&mut self) {
+        let Some(places) = amity_spaces::Places::detect() else {
+            return;
+        };
+        let path = places.catalog();
+        self.spaces_stamp = std::fs::metadata(&path)
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        match amity_spaces::Catalog::load(&path) {
+            Ok(catalog) => self.spaces = Some((places, catalog)),
+            Err(error) => eprintln!("amity-shell: the workspaces cannot be read: {error}"),
+        }
+    }
+
+    /// Whether the catalogue was written since it was read.
+    fn spaces_changed(&self) -> bool {
+        let Some(places) = self.spaces.as_ref().map(|(places, _)| places) else {
+            return false;
+        };
+        std::fs::metadata(places.catalog())
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            != self.spaces_stamp
+    }
+
+    /// The menu of the taskbar's workspace: the workspaces, the visible one ticked, and
+    /// the workspace settings.
+    fn open_workspace_menu(&mut self, bounds: iced::Rectangle) -> Task<Message> {
+        self.read_spaces();
+        let Some((_, catalog)) = &self.spaces else {
+            return Task::none();
+        };
+        let mut rows = vec![menu::Row::Heading("Workspaces")];
+        for space in catalog.listed() {
+            rows.push(menu::Row::Item {
+                symbol: (space.id == catalog.visible).then_some(Icon::Check),
+                emblem: false,
+                label: amity_spaces::Catalog::title(space),
+                keys: None,
+                destructive: false,
+                choice: menu::Choice::SwitchSpace(space.id),
+            });
+        }
+        rows.push(menu::Row::Line);
+        rows.push(menu::Row::Item {
+            symbol: Some(Icon::Settings),
+            emblem: false,
+            label: "Workspace settings".to_owned(),
+            keys: None,
+            destructive: false,
+            choice: menu::Choice::WorkspaceSettings,
+        });
+        let reserved = self.taskbar_reserved();
+        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+        let (y, above) = match self.appearance.taskbar_position {
+            TaskbarPosition::Bottom => (screen.height - reserved - menu::TASKBAR_GAP, true),
+            TaskbarPosition::Top => (reserved + menu::TASKBAR_GAP, false),
+        };
+        self.open_menu(menu::Menu {
+            rows,
+            at: Point::new(TASKBAR_SIDE_MARGIN as f32 + bounds.x - menu::TASKBAR_LEFT, y),
+            width: menu::DESKTOP_WIDTH,
+            above,
+            highlighted: None,
+        })
+    }
+
+    /// Shows workspace `id`: the compositor shows its windows (the others keep running),
+    /// and the first time in this session its applications are started.
+    fn switch_space(&mut self, id: u64) -> Task<Message> {
+        self.read_spaces();
+        let Some((places, catalog)) = &mut self.spaces else {
+            return Task::none();
+        };
+        if let Err(error) = catalog.switch_to(id) {
+            return self.say_not_made("The workspace", error.to_string());
+        }
+        if let Err(error) = catalog.save(&places.catalog()) {
+            eprintln!("amity-shell: the visible workspace was not kept: {error}");
+        }
+        let apps = catalog
+            .space(id)
+            .map(|space| space.apps.clone())
+            .unwrap_or_default();
+        self.spaces_stamp = std::fs::metadata(places.catalog())
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        channel::send(&ShellMessage::VisibleSpace { id });
+        self.refresh_taskbar();
+        if self.opened_spaces.insert(id) {
+            for app in apps {
+                if let Some(entry) = self.catalogue.iter().find(|entry| entry.id == app).cloned() {
+                    if let Err(error) = self.start_app(&entry, &[]) {
+                        eprintln!(
+                            "amity-shell: {} did not start in the workspace: {error}",
+                            entry.name
+                        );
+                    }
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Where an application started now runs: the visible workspace's slice, folders and
+    /// confinement; `None` in Personal (the session's own).
+    fn launch_place(&self) -> Option<amity_apps::Place> {
+        let (places, catalog) = self.spaces.as_ref()?;
+        let id = catalog.visible;
+        if id == amity_spaces::places::PERSONAL {
+            return None;
+        }
+        let space = places.space(id);
+        if let Err(error) = amity_spaces::storage::make(&amity_spaces::System, &space) {
+            eprintln!("amity-shell: the workspace's folders could not be made: {error}");
+        }
+        if let Err(error) = amity_spaces::storage::link_shares(&space, catalog.shares_into(id)) {
+            eprintln!("amity-shell: the workspace's shared folders could not be linked: {error}");
+        }
+        let document = amity_spaces::environment::load(&space.environment()).unwrap_or_default();
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let mut place = amity_spaces::launch::place(
+            catalog,
+            places,
+            id,
+            &document,
+            runtime.as_deref(),
+            amity_spaces::launch::WRAPPER,
+        )
+        .ok()?;
+        // A workspace for a project starts its applications in the project.
+        let project = catalog
+            .space(id)
+            .and_then(|record| record.folder.as_ref())
+            .and_then(|folder| {
+                let link = space.shared().join(folder.file_name()?);
+                link.is_dir().then_some(link)
+            });
+        if project.is_some() {
+            place.home = project;
+        }
+        Some(place)
+    }
+
     /// Once a minute: whether an update is due (scheduled for now, or automatic at
     /// night) or updates are to be looked for; that is done off the interface's thread.
     fn updates_minute(&mut self) -> Task<Message> {
@@ -2049,7 +2212,8 @@ impl Shell {
         entry: &DesktopEntry,
         targets: &[String],
     ) -> Result<amity_apps::launch::CommandLine, amity_apps::LaunchError> {
-        let line = self.app_launcher.launch(entry, targets)?;
+        let place = self.launch_place();
+        let line = self.app_launcher.launch_in(entry, targets, place.as_ref())?;
         if let Some(unit) = &line.unit {
             const KEPT: usize = 500;
             if self.launched.len() >= KEPT {
@@ -2186,6 +2350,16 @@ impl Shell {
             }
             None => Task::none(),
         }
+    }
+
+    /// The visible workspace's title and the listed workspaces' (debug state).
+    pub fn workspace_titles(&self) -> Option<(String, Vec<String>)> {
+        let (_, catalog) = self.spaces.as_ref()?;
+        let title = catalog.space(catalog.visible).map(amity_spaces::Catalog::title)?;
+        Some((
+            title,
+            catalog.listed().map(amity_spaces::Catalog::title).collect(),
+        ))
     }
 
     /// The crash dialog while it is open (debug state).
@@ -2532,6 +2706,11 @@ impl Shell {
                 self.refresh_taskbar();
                 Task::none()
             }
+            menu::Choice::SwitchSpace(id) => self.switch_space(id),
+            menu::Choice::WorkspaceSettings => match self.open_settings(Some("desktops")) {
+                Ok(()) => Task::none(),
+                Err(error) => self.say_not_started("Settings", error),
+            },
             menu::Choice::CloseAll(key) => {
                 for window in self
                     .windows
@@ -3071,8 +3250,16 @@ impl Shell {
 
     /// Rebuilds the taskbar from the session's state.
     fn refresh_taskbar(&mut self) {
+        // Only the visible workspace's windows have buttons.
+        let visible = self.visible_space();
+        let windows: Vec<WindowInfo> = self
+            .windows
+            .iter()
+            .filter(|window| window.space == visible)
+            .cloned()
+            .collect();
         self.bar = session_taskbar(
-            &self.windows,
+            &windows,
             self.focused,
             &self.catalogue,
             self.now,
@@ -3085,6 +3272,12 @@ impl Shell {
             &self.windows,
             &self.catalogue,
         );
+        if let Some((_, catalog)) = &self.spaces {
+            if let Some(space) = catalog.space(catalog.visible) {
+                self.bar.workspace = amity_spaces::Catalog::title(space);
+                self.bar.sections.workspace = true;
+            }
+        }
         self.bar.calendar_open = self.calendar_surface.is_some();
         self.bar.wifi_open = self.wifi_surface.is_some();
         self.bar.control_open = self.control_surface.is_some();
@@ -3728,6 +3921,11 @@ impl Shell {
                     if protocol != amity_ipc::SHELL_PROTOCOL_VERSION {
                         eprintln!("amity-shell: the compositor speaks channel protocol {protocol}");
                     }
+                    // The compositor shows the workspace that was visible last.
+                    self.read_spaces();
+                    channel::send(&ShellMessage::VisibleSpace {
+                        id: self.visible_space(),
+                    });
                     Task::none()
                 }
                 CompositorMessage::Windows { windows, focused } => {
@@ -3852,6 +4050,17 @@ impl Shell {
                 };
                 let identify = self.identify_second();
                 let updates = self.updates_minute();
+                // Settings may have changed the workspaces.
+                if self.spaces_changed() {
+                    let visible = self.visible_space();
+                    self.read_spaces();
+                    if self.visible_space() != visible {
+                        channel::send(&ShellMessage::VisibleSpace {
+                            id: self.visible_space(),
+                        });
+                    }
+                    self.refresh_taskbar();
+                }
                 let focus = Task::batch([focus, status, networks, centre, expired, identify, updates]);
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
@@ -4560,6 +4769,7 @@ impl Shell {
                 self.refresh_taskbar();
                 self.slide(1, fraction)
             }
+            Message::WorkspaceMenu(bounds) => self.open_workspace_menu(bounds),
             Message::UpdateChecked(result) => {
                 self.updating = false;
                 let (mut settings, _) = <amity_config::Updates as amity_config::Settings>::load_for_writing();
@@ -5112,6 +5322,7 @@ mod tests {
             maximized: false,
             fullscreen: false,
             output: None,
+            space: 1,
         }
     }
 

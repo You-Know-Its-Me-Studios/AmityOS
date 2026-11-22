@@ -367,17 +367,28 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
 }
 
 fn workspace<'a>(bar: &'a Taskbar) -> Element<'a, Message> {
-    row![
-        icon(Icon::GridPlus, 18.0, theme::accent_soft()),
-        space().width(10),
-        column![
-            label("Workspace", typography::MICRO.size(11.0, 13.0)).color(theme::muted()),
-            label(bar.workspace.clone(), typography::LABEL.size(14.0, 17.0))
-                .color(theme::text())
-                .nudge(-1.5),
-        ],
-    ]
-    .align_y(Alignment::Center)
+    // A press shows the workspaces to switch to.
+    pressable(
+        row![
+            icon(Icon::GridPlus, 18.0, theme::accent_soft()),
+            space().width(10),
+            column![
+                label("Workspace", typography::MICRO.size(11.0, 13.0)).color(theme::muted()),
+                label(bar.workspace.clone(), typography::LABEL.size(14.0, 17.0))
+                    .color(theme::text())
+                    .nudge(-1.5),
+            ],
+        ]
+        .align_y(Alignment::Center),
+    )
+    .on_press_at(Message::WorkspaceMenu)
+    .style(|status| {
+        if status.pressed || status.hovered {
+            Appearance::filled(theme::hover_fill(), radius::CARD)
+        } else {
+            Appearance::clear(radius::CARD)
+        }
+    })
     .into()
 }
 

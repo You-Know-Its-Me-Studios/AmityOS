@@ -218,13 +218,21 @@ pub fn view(dialog: &CrashDialog, screen: Size) -> Element<'_, Message> {
                     // place beside it is shortened to the 20 characters before the place.
                     container(
                         label(
-                            if place.is_empty() { value.clone() } else { crate::logic::ellipsize(value, 20) },
+                            if place.is_empty() {
+                                value.clone()
+                            } else {
+                                crate::logic::ellipsize(value, 20)
+                            },
                             code
                         )
                         .color(theme::body())
                         .wrapping(Wrapping::None)
                     )
-                    .width(if place.is_empty() { Length::Fill } else { Length::Fixed(151.2) })
+                    .width(if place.is_empty() {
+                        Length::Fill
+                    } else {
+                        Length::Fixed(151.2)
+                    })
                     .clip(true),
                     label(place.clone(), code)
                         .color(theme::body())

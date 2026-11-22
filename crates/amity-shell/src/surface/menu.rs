@@ -68,6 +68,9 @@ pub enum Choice {
     NewWindow(String),
     TogglePin(String),
     CloseAll(String),
+    /// Shows another workspace (a Space).
+    SwitchSpace(u64),
+    WorkspaceSettings,
 }
 
 /// The keys a row shows, as the menu takes them while it is open.

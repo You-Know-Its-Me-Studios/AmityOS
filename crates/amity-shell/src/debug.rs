@@ -181,6 +181,7 @@ pub fn state(shell: &Shell) -> Value {
         "pinned": shell.taskbar_apps().0,
         "buttons": shell.taskbar_apps().1,
         "identified": shell.identified(),
+        "workspace": shell.workspace_titles(),
         "crash": shell.crash_dialog().map(|dialog| json!({
             "name": dialog.name,
             "body": dialog.body,
