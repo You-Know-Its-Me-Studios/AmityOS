@@ -18,6 +18,7 @@ mod notifications;
 mod recent;
 mod status;
 mod surface;
+mod updates;
 
 use std::borrow::Cow;
 

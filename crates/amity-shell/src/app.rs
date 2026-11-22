@@ -336,6 +336,9 @@ pub enum Message {
     SliderDone(usize, Option<String>),
     /// A secondary press on the desktop, where it was.
     DesktopMenu(Point),
+    /// Updates were looked for (the newest version found), or one was installed.
+    UpdateChecked(Option<Result<Option<String>, String>>),
+    UpdateInstalled(String, Option<Result<(), String>>),
     /// The crash report of a service, once systemd-coredump has it (or not).
     CrashReport(String, Option<crate::crash::Report>),
     CrashAsk,
@@ -469,6 +472,10 @@ pub struct Shell {
     service: Option<zbus::Connection>,
     /// The notifications that are kept for the notification centre, the newest first.
     history: Vec<Toast>,
+    /// Settings > Updates: the seconds since the shell last looked whether an update is
+    /// due, and whether one is being looked for or installed.
+    update_age: u32,
+    updating: bool,
     /// The dialog that says an application quit unexpectedly, and its surface.
     crash: Option<CrashDialog>,
     crash_surface: Option<window::Id>,
@@ -766,6 +773,14 @@ fn desktop_menu() -> Vec<menu::Row> {
     ]
 }
 
+/// Seconds since 1970.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0)
+}
+
 /// Plays the alert sound of Settings > Sound, when one is chosen and installed, through
 /// the sound server (`pw-play`, a separate program).
 fn alert() {
@@ -960,6 +975,8 @@ impl Shell {
             service: None,
             history: Vec::new(),
             closing: Vec::new(),
+            update_age: 0,
+            updating: false,
             crash: None,
             crash_surface: None,
             launched: std::collections::HashMap::new(),
@@ -2000,6 +2017,31 @@ impl Shell {
     }
 
     /// Reads what the control centre shows of the computer, off the interface's thread.
+    /// Once a minute: whether an update is due (scheduled for now, or automatic at
+    /// night) or updates are to be looked for; that is done off the interface's thread.
+    fn updates_minute(&mut self) -> Task<Message> {
+        self.update_age += 1;
+        if self.update_age < 60 || self.updating {
+            return Task::none();
+        }
+        self.update_age = 0;
+        let settings = <amity_config::Updates as amity_config::Settings>::load();
+        let now = unix_now();
+        if crate::updates::due(&settings, now, crate::updates::local_hour(now)) {
+            let version = settings.available.clone().unwrap_or_default();
+            self.updating = true;
+            return on_worker(
+                || Some(crate::updates::install()),
+                move |result: Option<Result<(), String>>| Message::UpdateInstalled(version.clone(), result),
+            );
+        }
+        if crate::updates::check_due(&settings, now) {
+            self.updating = true;
+            return on_worker(|| Some(crate::updates::check()), Message::UpdateChecked);
+        }
+        Task::none()
+    }
+
     /// Starts an application and remembers its service, so that the crash dialog can
     /// name it and say how long it ran.
     fn start_app(
@@ -3809,7 +3851,8 @@ impl Shell {
                     self.sync_toast_surface()
                 };
                 let identify = self.identify_second();
-                let focus = Task::batch([focus, status, networks, centre, expired, identify]);
+                let updates = self.updates_minute();
+                let focus = Task::batch([focus, status, networks, centre, expired, identify, updates]);
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
@@ -4516,6 +4559,51 @@ impl Shell {
                 self.status.volume = Some(fraction);
                 self.refresh_taskbar();
                 self.slide(1, fraction)
+            }
+            Message::UpdateChecked(result) => {
+                self.updating = false;
+                let (mut settings, _) = <amity_config::Updates as amity_config::Settings>::load_for_writing();
+                match result.unwrap_or_else(|| Err("the update service was not asked".to_owned())) {
+                    Ok(found) => {
+                        settings.checked = Some(unix_now());
+                        settings.available =
+                            found.filter(|version| settings.pending_restart.as_ref() != Some(version));
+                    }
+                    Err(problem) => eprintln!("amity-shell: updates could not be looked for: {problem}"),
+                }
+                if let Err(error) = amity_config::Settings::save(&settings) {
+                    eprintln!("amity-shell: the update settings were not stored: {error}");
+                }
+                Task::none()
+            }
+            Message::UpdateInstalled(version, result) => {
+                self.updating = false;
+                let (mut settings, _) = <amity_config::Updates as amity_config::Settings>::load_for_writing();
+                let result = result.unwrap_or_else(|| Err("the update service was not asked".to_owned()));
+                settings.record(&version, unix_now(), result.is_ok());
+                settings.scheduled = None;
+                if let Err(error) = amity_config::Settings::save(&settings) {
+                    eprintln!("amity-shell: the update settings were not stored: {error}");
+                }
+                match result {
+                    Ok(()) => {
+                        self.tell(
+                            ToastKind::Success,
+                            &format!("AmityOS {} installed", ellipsize(&version, 16)),
+                            "It starts with the next restart".to_owned(),
+                            &[("Dismiss", "dismiss")],
+                        );
+                    }
+                    Err(problem) => {
+                        self.tell(
+                            ToastKind::Failure,
+                            "The update was not installed",
+                            problem,
+                            &[("Dismiss", "dismiss")],
+                        );
+                    }
+                }
+                self.sync_toast_surface()
             }
             Message::CrashReport(unit, report) => {
                 let Some(dialog) = self

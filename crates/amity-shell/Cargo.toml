@@ -15,6 +15,8 @@ amity-ipc = { path = "../amity-ipc" }
 amity-net = { path = "../amity-net" }
 # The session's notification service on D-Bus (MIT).
 zbus = { version = "5", default-features = false, features = ["tokio"] }
+# The computer's local time (localtime_r), for updates installed at night.
+libc = "0.2"
 # The notification service's waits (tokio is iced's runtime already).
 tokio = { version = "1", features = ["time"] }
 amityd = { path = "../amityd" }
