@@ -278,7 +278,30 @@ where
             .height(LONG_MENU as f32 * (metric::MENU_ROW + 1.0))
             .into()
     } else {
-        list.into()
+        // Rows that fill a column that shrinks to what is in it get no width of their
+        // own: the menu was a sliver. Under the rows lies the same list with their words
+        // not drawn, as wide as its widest option: it gives the menu its size, and the
+        // rows fill that.
+        let mut sizer = column![].spacing(1);
+        for option in options {
+            sizer = sizer.push(
+                container(
+                    row![
+                        label(option.to_string(), typography::BODY.size(14.0, 20.0))
+                            .color(iced::Color::TRANSPARENT),
+                        space().width(16.0 + 14.0),
+                    ]
+                    .align_y(Alignment::Center),
+                )
+                .height(metric::MENU_ROW)
+                .padding(Padding {
+                    left: 10.0,
+                    right: 10.0,
+                    ..Padding::ZERO
+                }),
+            );
+        }
+        stack![sizer, list.width(Length::Fill)].into()
     };
     crate::popover::popover(anchor, menu_panel(list)).into()
 }
