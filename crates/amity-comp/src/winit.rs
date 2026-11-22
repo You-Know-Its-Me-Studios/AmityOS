@@ -245,6 +245,8 @@ pub fn run_winit() {
                     .map(|mode| Duration::from_secs_f64(1_000f64 / mode.refresh as f64))
                     .unwrap_or_default();
             state.pre_repaint(&output, frame_target);
+            // The workspace overview's windows drawn small.
+            let thumbnails = state.overview_thumbnails(&output);
 
             let backend = &mut state.backend_data.backend;
 
@@ -357,6 +359,7 @@ pub fn run_winit() {
                     damage_tracker,
                     age,
                     show_window_preview,
+                    &thumbnails,
                 )
                 .map_err(|err| match err {
                     OutputDamageTrackerError::Rendering(err) => err.into(),

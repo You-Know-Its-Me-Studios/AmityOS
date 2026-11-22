@@ -257,6 +257,14 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 }
             }
             ShellMessage::VisibleSpace { id } => self.show_space(id),
+            ShellMessage::Overview { mut thumbnails } => {
+                thumbnails.truncate(2 * amity_ipc::MAX_WINDOWS);
+                self.overview = thumbnails;
+                for output in self.space.outputs().cloned().collect::<Vec<_>>() {
+                    self.backend_data.reset_buffers(&output);
+                }
+            }
+            ShellMessage::Snap { id, layout, zone } => self.snap_window(id, layout, zone),
             ShellMessage::Close { id } => {
                 if let Some(window) = self.window_by_id(id) {
                     self.close_window(&window);

@@ -11,11 +11,14 @@ use smithay::{
         },
         Color32F, ImportAll, ImportMem, Renderer,
     },
-    desktop::space::{
-        constrain_space_element, ConstrainBehavior, ConstrainReference, Space, SpaceRenderElements,
+    desktop::{
+        layer_map_for_output,
+        space::{constrain_space_element, ConstrainBehavior, ConstrainReference, Space, SpaceRenderElements},
+        LayerSurface,
     },
     output::Output,
-    utils::{Point, Rectangle, Size},
+    utils::{Logical, Point, Rectangle, Scale, Size},
+    wayland::shell::wlr_layer::Layer,
 };
 
 #[cfg(feature = "debug")]
@@ -70,6 +73,90 @@ impl<R: Renderer + ImportAll + ImportMem, E: RenderElement<R> + std::fmt::Debug>
             Self::_GenericCatcher(arg0) => f.debug_tuple("_GenericCatcher").field(arg0).finish(),
         }
     }
+}
+
+/// A window the workspace overview draws small, and the rectangle (logical pixels of its
+/// output) its picture is fitted into.
+pub type Thumbnail = (WindowElement, Rectangle<i32, Logical>);
+
+/// The overview's thumbnails: each window's picture fitted into its rectangle, centred.
+pub fn thumbnail_elements<R, C>(renderer: &mut R, thumbnails: &[Thumbnail], scale: f64) -> Vec<C>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+    C: From<CropRenderElement<RelocateRenderElement<RescaleRenderElement<WindowRenderElement<R>>>>>,
+{
+    let behavior = ConstrainBehavior {
+        reference: ConstrainReference::Geometry,
+        behavior: ConstrainScaleBehavior::Fit,
+        align: ConstrainAlign::CENTER,
+    };
+    let mut elements = Vec::new();
+    for (window, rectangle) in thumbnails {
+        elements.extend(constrain_space_element(
+            renderer,
+            window,
+            rectangle.loc,
+            1.0,
+            scale,
+            *rectangle,
+            behavior,
+        ));
+    }
+    elements
+}
+
+/// The shell's surfaces on `layer`, from the top down, with where they are on the output.
+pub fn layer_surfaces(output: &Output, layer: Layer) -> Vec<(Rectangle<i32, Logical>, LayerSurface)> {
+    let map = layer_map_for_output(output);
+    map.layers_on(layer)
+        .rev()
+        .filter_map(|surface| Some((map.layer_geometry(surface)?, surface.clone())))
+        .collect()
+}
+
+/// What the workspace overview shows on an output: the shell's popups (the overlay layer)
+/// above the thumbnails, and the overview's own surface, the taskbar and the wallpaper
+/// below them; no window where it is.
+fn overview_elements<R>(
+    output: &Output,
+    custom_elements: impl IntoIterator<Item = CustomRenderElements<R>>,
+    renderer: &mut R,
+    thumbnails: &[Thumbnail],
+) -> Vec<OutputRenderElements<R, WindowRenderElement<R>>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let scale = output.current_scale().fractional_scale();
+    let mut elements: Vec<OutputRenderElements<R, WindowRenderElement<R>>> = custom_elements
+        .into_iter()
+        .map(OutputRenderElements::from)
+        .collect();
+    let surfaces = |renderer: &mut R, layer: Layer, elements: &mut Vec<_>| {
+        for (geometry, surface) in layer_surfaces(output, layer) {
+            elements.extend(
+                AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
+                    &surface,
+                    renderer,
+                    geometry.loc.to_physical_precise_round(scale),
+                    Scale::from(scale),
+                    1.0,
+                )
+                .into_iter()
+                .map(|element| OutputRenderElements::Custom(CustomRenderElements::Surface(element))),
+            );
+        }
+    };
+    surfaces(renderer, Layer::Overlay, &mut elements);
+    elements.extend(thumbnail_elements::<
+        R,
+        OutputRenderElements<R, WindowRenderElement<R>>,
+    >(renderer, thumbnails, scale));
+    for layer in [Layer::Top, Layer::Bottom, Layer::Background] {
+        surfaces(renderer, layer, &mut elements);
+    }
+    elements
 }
 
 pub fn space_preview_elements<'a, R, C>(
@@ -142,11 +229,18 @@ pub fn output_elements<R>(
     custom_elements: impl IntoIterator<Item = CustomRenderElements<R>>,
     renderer: &mut R,
     show_window_preview: bool,
+    thumbnails: &[Thumbnail],
 ) -> (Vec<OutputRenderElements<R, WindowRenderElement<R>>>, Color32F)
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
+    if !thumbnails.is_empty() {
+        return (
+            overview_elements(output, custom_elements, renderer, thumbnails),
+            CLEAR_COLOR,
+        );
+    }
     if let Some(window) = output
         .user_data()
         .get::<FullscreenSurface>()
@@ -202,13 +296,13 @@ mod gles {
             element::{surface::WaylandSurfaceRenderElement, AsRenderElements, Wrap},
             gles::{GlesError, GlesRenderer, GlesTarget},
         },
-        desktop::{layer_map_for_output, space::Space, LayerSurface},
+        desktop::{space::Space, LayerSurface},
         output::Output,
         utils::{Logical, Point, Rectangle, Scale, Size},
         wayland::shell::wlr_layer::Layer,
     };
 
-    use super::CustomRenderElements;
+    use super::{layer_surfaces, thumbnail_elements, CustomRenderElements, Thumbnail};
     use crate::{
         drawing::{CLEAR_COLOR, CLEAR_COLOR_FULLSCREEN},
         effects::{BackdropElement, Effects, GlassMap, ShadowElement, ShadowSpec},
@@ -225,16 +319,23 @@ mod gles {
         Custom=CustomRenderElements<GlesRenderer>,
         Shadow=ShadowElement,
         Backdrop=BackdropElement,
+        Thumbnail=smithay::backend::renderer::element::utils::CropRenderElement<
+            smithay::backend::renderer::element::utils::RelocateRenderElement<
+                smithay::backend::renderer::element::utils::RescaleRenderElement<WindowRenderElement<GlesRenderer>>,
+            >,
+        >,
     }
 
     /// Windows from the top down, each with its shadow below it, then the layers below
-    /// the windows. This is what glass blurs.
+    /// the windows. This is what glass blurs. In the workspace overview no window is drawn
+    /// where it is.
     fn below_the_panels(
         output: &Output,
         space: &Space<WindowElement>,
         renderer: &mut GlesRenderer,
         effects: &mut Effects,
         lower: &[(Point<i32, Logical>, LayerSurface)],
+        overview: bool,
     ) -> Vec<GlesOutputElements> {
         let scale = output.current_scale().fractional_scale();
         let origin = space
@@ -242,7 +343,11 @@ mod gles {
             .map(|geometry| geometry.loc)
             .unwrap_or_default();
         let mut elements = Vec::new();
-        let windows: Vec<WindowElement> = space.elements_for_output(output).cloned().collect();
+        let windows: Vec<WindowElement> = if overview {
+            Vec::new()
+        } else {
+            space.elements_for_output(output).cloned().collect()
+        };
         for window in windows.iter().rev() {
             let Some(location) = space.element_location(window) else {
                 continue;
@@ -297,8 +402,10 @@ mod gles {
         age: usize,
         effects: &mut Effects,
         glass: &GlassMap,
+        thumbnails: &[Thumbnail],
     ) -> Result<RenderOutputResult<'d>, OutputDamageTrackerError<GlesError>> {
         let scale = output.current_scale().fractional_scale();
+        let overview = !thumbnails.is_empty();
         let mut elements: Vec<GlesOutputElements> = custom_elements
             .into_iter()
             .map(GlesOutputElements::Custom)
@@ -308,6 +415,7 @@ mod gles {
             .user_data()
             .get::<FullscreenSurface>()
             .and_then(|fullscreen| fullscreen.covering())
+            .filter(|_| !overview)
         {
             elements.extend(
                 AsRenderElements::<GlesRenderer>::render_elements::<WindowRenderElement<GlesRenderer>>(
@@ -329,20 +437,17 @@ mod gles {
             );
         }
 
-        // The shell's surfaces: those above the windows from the top down, and those below.
-        let layer_map = layer_map_for_output(output);
-        let (mut upper, mut lower) = (Vec::new(), Vec::new());
-        for surface in layer_map.layers().rev() {
-            let Some(geometry) = layer_map.layer_geometry(surface) else {
-                continue;
-            };
-            if matches!(surface.layer(), Layer::Background | Layer::Bottom) {
-                lower.push((geometry.loc, surface.clone()));
-            } else {
-                upper.push((geometry, surface.clone()));
-            }
-        }
-        drop(layer_map);
+        // The shell's surfaces: those above the windows from the top down (the overlay
+        // layer above the top layer), and those below.
+        let upper: Vec<(Rectangle<i32, Logical>, LayerSurface)> = layer_surfaces(output, Layer::Overlay)
+            .into_iter()
+            .chain(layer_surfaces(output, Layer::Top))
+            .collect();
+        let lower: Vec<(Point<i32, Logical>, LayerSurface)> = layer_surfaces(output, Layer::Bottom)
+            .into_iter()
+            .chain(layer_surfaces(output, Layer::Background))
+            .map(|(geometry, surface)| (geometry.loc, surface))
+            .collect();
 
         // Glass rectangles in output coordinates, by surface.
         let regions_of = |geometry: Rectangle<i32, Logical>, surface: &LayerSurface| {
@@ -374,12 +479,21 @@ mod gles {
 
         // What the glass blurs is rendered and blurred first.
         let blurred = any_glass && {
-            let below = below_the_panels(output, space, renderer, effects, &lower);
+            let below = below_the_panels(output, space, renderer, effects, &lower, overview);
             effects.update_backdrop(renderer, output, &below, CLEAR_COLOR)
         };
 
         let mut live = Vec::new();
+        // In the overview, the windows drawn small stand between the shell's popups and the
+        // overview's own surface.
+        let mut thumbnails_drawn = !overview;
         for (geometry, surface) in &upper {
+            if !thumbnails_drawn && surface.layer() != Layer::Overlay {
+                elements.extend(thumbnail_elements::<GlesRenderer, GlesOutputElements>(
+                    renderer, thumbnails, scale,
+                ));
+                thumbnails_drawn = true;
+            }
             elements.extend(
                 AsRenderElements::<GlesRenderer>::render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
                     surface,
@@ -418,7 +532,14 @@ mod gles {
                 }
             }
         }
-        elements.extend(below_the_panels(output, space, renderer, effects, &lower));
+        if !thumbnails_drawn {
+            elements.extend(thumbnail_elements::<GlesRenderer, GlesOutputElements>(
+                renderer, thumbnails, scale,
+            ));
+        }
+        elements.extend(below_the_panels(
+            output, space, renderer, effects, &lower, overview,
+        ));
 
         // Elements of surfaces and windows that are gone are forgotten.
         let windows: Vec<String> = space
@@ -450,12 +571,19 @@ pub fn render_output<'a, 'd, R>(
     damage_tracker: &'d mut OutputDamageTracker,
     age: usize,
     show_window_preview: bool,
+    thumbnails: &[Thumbnail],
 ) -> Result<RenderOutputResult<'d>, OutputDamageTrackerError<R::Error>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
-    let (elements, clear_color) =
-        output_elements(output, space, custom_elements, renderer, show_window_preview);
+    let (elements, clear_color) = output_elements(
+        output,
+        space,
+        custom_elements,
+        renderer,
+        show_window_preview,
+        thumbnails,
+    );
     damage_tracker.render_output(renderer, framebuffer, age, &elements, clear_color)
 }

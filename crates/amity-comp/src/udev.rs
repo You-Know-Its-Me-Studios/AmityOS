@@ -1543,6 +1543,8 @@ impl AmityState<UdevData> {
         };
 
         self.pre_repaint(&output, frame_target);
+        // The workspace overview's windows drawn small.
+        let thumbnails = self.overview_thumbnails(&output);
 
         let device = if let Some(device) = self.backend_data.backends.get_mut(&node) {
             device
@@ -1610,6 +1612,7 @@ impl AmityState<UdevData> {
             &self.dnd_icon,
             &mut self.cursor_status,
             self.show_window_preview,
+            &thumbnails,
         );
         let reschedule = match result {
             Ok((has_rendered, states)) => {
@@ -1692,6 +1695,7 @@ fn render_surface<'a>(
     dnd_icon: &Option<DndIcon>,
     cursor_status: &mut CursorImageStatus,
     show_window_preview: bool,
+    thumbnails: &[crate::render::Thumbnail],
 ) -> Result<(bool, RenderElementStates), SwapBuffersError> {
     let output_geometry = space.output_geometry(output).unwrap();
     let scale = Scale::from(output.current_scale().fractional_scale());
@@ -1768,8 +1772,14 @@ fn render_surface<'a>(
         custom_elements.push(CustomRenderElements::Fps(element.clone()));
     }
 
-    let (elements, clear_color) =
-        output_elements(output, space, custom_elements, renderer, show_window_preview);
+    let (elements, clear_color) = output_elements(
+        output,
+        space,
+        custom_elements,
+        renderer,
+        show_window_preview,
+        thumbnails,
+    );
 
     let frame_mode = if surface.disable_direct_scanout {
         FrameFlags::empty()

@@ -131,6 +131,35 @@ impl<BackendData: Backend> AmityState<BackendData> {
                     self.shell_send(&CompositorMessage::RunShortcut { keys });
                 }
             }
+            KeyAction::Overview => {
+                self.switcher_cancel();
+                self.shell_send(&CompositorMessage::Overview);
+            }
+            KeyAction::StepWorkspace(step) => self.shell_send(&CompositorMessage::StepWorkspace { step }),
+            KeyAction::SnapLayouts => {
+                // Where the window is on its output: the shell shows the layouts beside it.
+                let (id, place) = self
+                    .active_window()
+                    .and_then(|window| {
+                        let place = self.window_place(&window)?;
+                        let origin = self
+                            .output_of(&window)
+                            .and_then(|output| self.space.output_geometry(&output))
+                            .map(|geometry| geometry.loc)
+                            .unwrap_or_default();
+                        Some((
+                            window.id()?,
+                            [
+                                place.loc.x - origin.x,
+                                place.loc.y - origin.y,
+                                place.size.w,
+                                place.size.h,
+                            ],
+                        ))
+                    })
+                    .unwrap_or((0, [0; 4]));
+                self.shell_send(&CompositorMessage::SnapLayouts { id, place });
+            }
             // With one layout this changes nothing.
             KeyAction::NextLayout => {
                 if let Some(keyboard) = self.seat.get_keyboard() {
@@ -1266,6 +1295,12 @@ pub enum KeyAction {
     Custom(u32),
     /// Switch to the keyboard's next layout.
     NextLayout,
+    /// Open or close the workspace overview (the shell shows it).
+    Overview,
+    /// Show the next (1) or previous (-1) workspace.
+    StepWorkspace(i32),
+    /// Show the snap layouts for the active window.
+    SnapLayouts,
     /// Consume the key and do nothing.
     None,
 }
@@ -1378,6 +1413,13 @@ mod tests {
         );
         assert_eq!(shortcut(ctrl, Keysym::Delete), None);
         assert_eq!(shortcut(logo, Keysym::Up), Some(KeyAction::ToggleMaximize));
+        // The workspace overview, the workspaces and the snap layouts (screenshot 10).
+        assert_eq!(shortcut(logo, Keysym::Tab), Some(KeyAction::Overview));
+        assert_eq!(shortcut(logo, Keysym::z), Some(KeyAction::SnapLayouts));
+        assert_eq!(
+            shortcut(mods(true, false, false, true), Keysym::Right),
+            Some(KeyAction::StepWorkspace(1))
+        );
         assert_eq!(shortcut(logo, Keysym::Down), Some(KeyAction::Restore));
         assert_eq!(shortcut(logo, Keysym::Left), Some(KeyAction::Snap(Tiling::Left)));
         assert_eq!(
@@ -1402,8 +1444,11 @@ mod tests {
         assert_eq!(shortcut(ctrl, Keysym::Tab), None);
         assert_eq!(shortcut(ctrl, Keysym::space), None);
         assert_eq!(shortcut(ctrl_shift, Keysym::Q), None);
-        // Chords reserved for workspaces on the shortcut sheet are not window shortcuts.
-        assert_eq!(shortcut(logo_ctrl, Keysym::Left), None);
+        // The sheet's chords for workspaces show them; they are not window shortcuts.
+        assert_eq!(
+            shortcut(logo_ctrl, Keysym::Left),
+            Some(KeyAction::StepWorkspace(-1))
+        );
         assert_eq!(shortcut(logo_shift, Keysym::Left), None);
         assert_eq!(shortcut(logo_ctrl, Keysym::space), None);
         // Super+Shift+Space is the keyboard's: it switches the layout.

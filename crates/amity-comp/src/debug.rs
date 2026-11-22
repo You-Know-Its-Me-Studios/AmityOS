@@ -53,7 +53,7 @@ const DEBUG_SOCKET_NAME: &str = "amity-comp-debug.sock";
 struct DebugWindow {
     #[serde(flatten)]
     info: WindowInfo,
-    tiling: &'static str,
+    tiling: String,
     /// Outer rectangle (title bar included) in global coordinates; absent while minimized.
     geometry: Option<[i32; 4]>,
     server_side_decoration: bool,
@@ -92,6 +92,8 @@ struct DebugState {
     x11_display: Option<u32>,
     /// The Space whose windows are shown.
     visible_space: u64,
+    /// The windows drawn small in the workspace overview, and where.
+    overview: Vec<amity_ipc::Thumbnail>,
 }
 
 /// The keyboard's settings as the compositor applied them: the xkb layouts in their
@@ -289,10 +291,11 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 let window = self.window_by_id(info.id)?;
                 Some(DebugWindow {
                     tiling: match window.tiling() {
-                        Tiling::Floating => "floating",
-                        Tiling::Maximized => "maximized",
-                        Tiling::Left => "left",
-                        Tiling::Right => "right",
+                        Tiling::Floating => "floating".to_owned(),
+                        Tiling::Maximized => "maximized".to_owned(),
+                        Tiling::Left => "left".to_owned(),
+                        Tiling::Right => "right".to_owned(),
+                        Tiling::Zone { layout, zone } => format!("zone {layout} {zone}"),
                     },
                     geometry: self.space.element_location(&window).map(|location| {
                         let size = window.geometry().size;
@@ -366,6 +369,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             outputs,
             switcher: self.wm.switcher().cloned(),
             visible_space: self.visible_space,
+            overview: self.overview.clone(),
             keyboard: self.keyboard_settings.applied().map(|keyboard| {
                 let (repeat_rate, repeat_delay) = keyboard.repeat();
                 DebugKeyboard {

@@ -472,6 +472,66 @@ impl<BackendData: Backend> AmityState<BackendData> {
         }
     }
 
+    /// Where a window is, title bar included: where it would be shown while it is minimized
+    /// or its Space is not shown.
+    pub(crate) fn window_place(&self, window: &WindowElement) -> Option<Rectangle<i32, Logical>> {
+        let record = window.record()?;
+        let size = window.geometry().size;
+        let location = self
+            .space
+            .element_location(window)
+            .or(record.minimized_at.get())
+            .or(record.hidden_at.get())?;
+        (size.w > 0 && size.h > 0).then(|| Rectangle::new(location, size))
+    }
+
+    /// The windows the workspace overview draws small on `output`, with their rectangles in
+    /// logical pixels of the output: none unless the overview's surface is on it.
+    pub fn overview_thumbnails(&self, output: &Output) -> Vec<crate::render::Thumbnail> {
+        if self.overview.is_empty() {
+            return Vec::new();
+        }
+        let origin = {
+            let map = smithay::desktop::layer_map_for_output(output);
+            let Some(surface) = map
+                .layers()
+                .find(|surface| surface.namespace() == "amity-overview")
+            else {
+                return Vec::new();
+            };
+            map.layer_geometry(surface)
+                .map(|geometry| geometry.loc)
+                .unwrap_or_default()
+        };
+        self.overview
+            .iter()
+            .filter(|thumbnail| thumbnail.width > 0 && thumbnail.height > 0)
+            .filter_map(|thumbnail| {
+                let window = self.window_by_id(thumbnail.id)?;
+                let rectangle = Rectangle::new(
+                    origin + Point::from((thumbnail.x, thumbnail.y)),
+                    Size::from((thumbnail.width, thumbnail.height)),
+                );
+                Some((window, rectangle))
+            })
+            .collect()
+    }
+
+    /// Puts window `id` into a zone of a snap layout and gives it the keyboard.
+    pub fn snap_window(&mut self, id: u64, layout: u8, zone: u8) {
+        let Some(window) = self.window_by_id(id) else {
+            return;
+        };
+        if amity_ipc::snap::zone(layout, zone).is_none() || window.is_hidden() {
+            return;
+        }
+        if window.is_minimized() {
+            self.focus_window(&window);
+        }
+        self.set_tiling(&window, Tiling::Zone { layout, zone });
+        self.focus_window(&window);
+    }
+
     /// The process of a window's client.
     fn window_pid(&self, window: &WindowElement) -> Option<u32> {
         #[cfg(feature = "xwayland")]
@@ -696,6 +756,16 @@ impl<BackendData: Backend> AmityState<BackendData> {
                         }
                         Tiling::Right => {
                             for tiled in [State::TiledRight, State::TiledTop, State::TiledBottom] {
+                                state.states.set(tiled);
+                            }
+                        }
+                        Tiling::Zone { .. } => {
+                            for tiled in [
+                                State::TiledLeft,
+                                State::TiledRight,
+                                State::TiledTop,
+                                State::TiledBottom,
+                            ] {
                                 state.states.set(tiled);
                             }
                         }
@@ -968,6 +1038,9 @@ impl<BackendData: Backend> AmityState<BackendData> {
                         self.output_of(window).map(|output| output.name())
                     },
                     space: record.space,
+                    place: self
+                        .window_place(window)
+                        .map(|place| [place.loc.x, place.loc.y, place.size.w, place.size.h]),
                 })
             })
             .collect();

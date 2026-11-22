@@ -216,6 +216,9 @@ pub struct AmityState<BackendData: Backend + 'static> {
     pub visible_space: u64,
     /// Session restore: the records written and those still to be taken up.
     pub restorer: crate::restore::Restorer,
+    /// The windows the workspace overview draws small, in logical pixels of the overview's
+    /// surface; empty while it is closed.
+    pub overview: Vec<amity_ipc::Thumbnail>,
     /// The shell process and its private channel.
     pub shell: ShellLink,
     /// True when this compositor is the user's session (DRM/KMS), false when
@@ -818,6 +821,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             displays: crate::displays::DisplayKeeper::default(),
             visible_space: amity_spaces::places::PERSONAL,
             restorer: crate::restore::Restorer::default(),
+            overview: Vec::new(),
             shell: ShellLink::default(),
             session_owner: false,
             work_areas: HashMap::new(),

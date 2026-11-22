@@ -17,6 +17,8 @@ pub enum Tiling {
     Left,
     /// Fills the right half of the work area.
     Right,
+    /// Fills a zone of a snap layout (`amity_ipc::snap::LAYOUTS`).
+    Zone { layout: u8, zone: u8 },
 }
 
 /// Smallest size given to a window that is dragged off its maximized or
@@ -100,6 +102,24 @@ pub fn tiled_rect(tiling: Tiling, area: Rectangle<i32, Logical>) -> Option<Recta
             Point::from((area.loc.x + half, area.loc.y)),
             Size::from((area.size.w - half, area.size.h)),
         )),
+        Tiling::Zone { layout, zone } => {
+            let (x, y, width, height) = amity_ipc::snap::zone(layout, zone)?;
+            // Edges are rounded the same way for every zone, so neighbours meet.
+            let edge =
+                |start: i32, length: i32, fraction: f32| start + (length as f32 * fraction).round() as i32;
+            let (left, right) = (
+                edge(area.loc.x, area.size.w, x),
+                edge(area.loc.x, area.size.w, x + width),
+            );
+            let (top, bottom) = (
+                edge(area.loc.y, area.size.h, y),
+                edge(area.loc.y, area.size.h, y + height),
+            );
+            Some(Rectangle::new(
+                Point::from((left, top)),
+                Size::from(((right - left).max(1), (bottom - top).max(1))),
+            ))
+        }
     }
 }
 
@@ -430,5 +450,30 @@ mod tests {
         assert_eq!(step_index(0, 1, false), 0);
         assert_eq!(step_index(0, 1, true), 0);
         assert_eq!(step_index(5, 0, false), 0);
+    }
+
+    #[test]
+    fn snap_zones_meet_and_fill_the_work_area() {
+        let area = Rectangle::new(Point::from((0, 0)), Size::from((1441, 824)));
+        let zone = |layout, zone| tiled_rect(Tiling::Zone { layout, zone }, area).unwrap();
+        // The halves are the halves of Super+Left and Super+Right.
+        assert_eq!(zone(0, 0).size.w + zone(0, 1).size.w, 1441);
+        // Thirds meet without a gap or an overlap.
+        assert_eq!(zone(2, 0).loc.x + zone(2, 0).size.w, zone(2, 1).loc.x);
+        assert_eq!(zone(2, 1).loc.x + zone(2, 1).size.w, zone(2, 2).loc.x);
+        assert_eq!(zone(2, 2).loc.x + zone(2, 2).size.w, 1441);
+        // Quarters: the bottom right one ends at the corner.
+        let corner = zone(4, 3);
+        assert_eq!(
+            (corner.loc.x + corner.size.w, corner.loc.y + corner.size.h),
+            (1441, 824)
+        );
+        // The strip below two thirds and a third.
+        assert_eq!(
+            zone(5, 2),
+            Rectangle::new(Point::from((0, 549)), Size::from((1441, 275)))
+        );
+        assert_eq!(tiled_rect(Tiling::Zone { layout: 6, zone: 0 }, area), None);
+        assert_eq!(tiled_rect(Tiling::Zone { layout: 0, zone: 2 }, area), None);
     }
 }

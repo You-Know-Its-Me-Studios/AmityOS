@@ -318,6 +318,7 @@ pub fn run_headless() {
         let frame_target = state.clock.now() + FRAME;
         state.pre_repaint(&output, frame_target);
 
+        let thumbnails = state.overview_thumbnails(&output);
         let space = &state.space;
         let glass = &state.glass;
         let data = &mut state.backend_data;
@@ -337,6 +338,7 @@ pub fn run_headless() {
                     age,
                     &mut data.effects,
                     glass,
+                    &thumbnails,
                 ) {
                     Ok(result) => {
                         let damaged = result.damage.is_some();

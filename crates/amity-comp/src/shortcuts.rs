@@ -60,6 +60,10 @@ fn key_action(bound: &Bound) -> Option<KeyAction> {
         Bound::Action(Action::Restore) => KeyAction::Restore,
         Bound::Action(Action::CloseWindow) => KeyAction::CloseWindow,
         Bound::Action(Action::SwitchLayout) => KeyAction::NextLayout,
+        Bound::Action(Action::Overview) => KeyAction::Overview,
+        Bound::Action(Action::NextWorkspace) => KeyAction::StepWorkspace(1),
+        Bound::Action(Action::PreviousWorkspace) => KeyAction::StepWorkspace(-1),
+        Bound::Action(Action::SnapLayouts) => KeyAction::SnapLayouts,
         // The user's own shortcuts are numbered where the bindings are put together.
         Bound::Action(_) | Bound::Custom(_) => return None,
     })
