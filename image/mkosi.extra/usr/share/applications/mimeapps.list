@@ -1,0 +1,4 @@
+[Default Applications]
+text/plain=org.amityos.Editor.desktop
+text/markdown=org.amityos.Editor.desktop
+text/x-markdown=org.amityos.Editor.desktop

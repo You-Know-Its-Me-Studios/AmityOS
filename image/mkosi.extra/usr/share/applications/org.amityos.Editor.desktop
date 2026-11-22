@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+Comment=Write notes and edit text files
+Exec=amity-editor %F
+Icon=org.amityos.Editor
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-markdown;
+Keywords=text;notes;markdown;write;
+StartupWMClass=org.amityos.Editor

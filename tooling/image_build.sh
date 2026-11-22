@@ -23,7 +23,7 @@ main() {
     # No image with a dependency whose licence the rules forbid (docs/licensing.md).
     bash "$tools/dev.sh" metadata
     python3 -B "$tools/licenses.py" "$ROOT/.cache/tmp/cargo-metadata.json" --check
-    bash "$tools/dev.sh" cargo build --release --locked -p amity-comp -p amity-shell -p amity-settings -p amity-spaces -p amity-auth -p amity-boot
+    bash "$tools/dev.sh" cargo build --release --locked -p amity-comp -p amity-shell -p amity-settings -p amity-editor -p amity-spaces -p amity-auth -p amity-boot
     bash "$tools/dev.sh" stage
 
     sync_config "$ROOT/image" "$WORK/src"
