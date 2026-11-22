@@ -55,6 +55,13 @@
     "percent_over_8": 39.67,
     "percent_over_32": 11.64
   },
+  "11": {
+    "reference": "11 - Amity Store.png",
+    "comparison": "11-amity-store.jpg",
+    "mean_difference": 6.029,
+    "percent_over_8": 6.7,
+    "percent_over_32": 4.49
+  },
   "12": {
     "reference": "12 - System Monitor.png",
     "comparison": "12-system-monitor.jpg",
