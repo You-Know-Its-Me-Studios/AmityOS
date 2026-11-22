@@ -34,6 +34,7 @@ $screens = @(
     @{ Id = '07'; Env = $place; Client = "$settings --page amity" },
     @{ Id = '28'; Env = $place; Client = "$settings --page appearance" },
     @{ Id = '31'; Env = $place; Client = "$settings --page network" },
+    @{ Id = '32'; Env = $place; Client = "$settings --page sound" },
     @{ Id = '33'; Env = $place; Client = "$settings --page keyboard" },
     @{ Id = '35'; Env = $place; Client = "$settings --page storage" },
     @{ Id = '36'; Env = $place; Client = "$settings --page developer" },
