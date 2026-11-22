@@ -169,6 +169,8 @@ icons! {
     PlayFilled => "own/play-filled",
     Record => "own/record",
     Region => "own/region",
+    // A screen's frame, for "Screen recording" in Settings > Privacy (screenshot 34).
+    ScreenFrame => "own/screen-frame",
     Restart => "own/restart",
     SignOut => "own/sign-out",
     Timer => "own/timer",
