@@ -288,6 +288,9 @@ pub struct Amity {
     /// improve Amity.
     pub history_days: u32,
     pub improve_amity: bool,
+    /// Programs whose commands Amity may run without asking ("Always for git", design
+    /// screenshot 03), when commands are otherwise asked about.
+    pub allowed_programs: Vec<String>,
 }
 
 impl Amity {
@@ -306,6 +309,7 @@ impl Default for Amity {
             clipboard_and_screen: false,
             history_days: 30,
             improve_amity: false,
+            allowed_programs: Vec::new(),
         }
     }
 }

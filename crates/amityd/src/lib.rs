@@ -94,6 +94,22 @@ impl Request {
 pub struct Reply {
     pub source: Source,
     pub text: String,
+    /// What Amity proposes to do in the request's folder, in order. AmityOS does each
+    /// only as the user's permissions say (Settings > Amity), and the user can take it
+    /// back. The stand-in proposes nothing.
+    pub proposals: Vec<Proposal>,
+}
+
+/// Something Amity proposes to do in a workspace (design screenshot 03).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Proposal {
+    /// Amity read these files of the folder (they went with the request).
+    Read { paths: Vec<PathBuf> },
+    /// Make the file at `path` (in the folder) hold `text`: a new file or a changed one.
+    Edit { path: PathBuf, text: String },
+    /// Run `command` in the workspace's terminal.
+    Command { command: String },
 }
 
 /// Why a request was not answered.
@@ -146,6 +162,11 @@ impl StandIn {
     /// How much of a request an answer repeats, in characters.
     const ECHO: usize = 200;
 
+    /// For checks only: an absolute path to a JSON list of [`Proposal`]s that the
+    /// stand-in attaches to its answers, so that what AmityOS does with proposals can be
+    /// checked before Amity Cloud exists. The answer's words stay the stand-in's.
+    pub const PROPOSALS_ENV: &'static str = "AMITY_CLOUD_STAND_IN_PROPOSALS";
+
     pub fn new(link: Link) -> StandIn {
         StandIn { link }
     }
@@ -154,6 +175,16 @@ impl StandIn {
     pub fn from_environment() -> StandIn {
         StandIn::new(link_asked_for(std::env::var(Self::ENV).ok().as_deref()))
     }
+}
+
+/// The proposals a check gave the stand-in ([`StandIn::PROPOSALS_ENV`]); none otherwise.
+fn checks_proposals() -> Vec<Proposal> {
+    std::env::var_os(StandIn::PROPOSALS_ENV)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 /// The state a value of [`StandIn::ENV`] asks for: named in it, or in the file it names.
@@ -209,6 +240,7 @@ impl Provider for StandIn {
                 "Amity Cloud is not available yet. This is its stand-in: it does not understand requests and \
                  does nothing with them. You asked: “{repeated}”"
             ),
+            proposals: checks_proposals(),
         })
     }
 }

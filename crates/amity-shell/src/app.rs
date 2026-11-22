@@ -7833,6 +7833,7 @@ mod tests {
             result: Ok(amityd::Reply {
                 source: amityd::Source::StandIn,
                 text: "the answer".to_owned(),
+                proposals: Vec::new(),
             }),
         };
         let _ = shell.update(Message::WaitingSent(Some(answered)));
@@ -7861,6 +7862,7 @@ mod tests {
                 result: Ok(amityd::Reply {
                     source: amityd::Source::StandIn,
                     text: format!("answer {number}"),
+                    proposals: Vec::new(),
                 }),
             };
             let _ = shell.update(Message::WaitingSent(Some(answered)));
@@ -7894,6 +7896,7 @@ mod tests {
             result: Ok(amityd::Reply {
                 source: amityd::Source::StandIn,
                 text: "late".to_owned(),
+                proposals: Vec::new(),
             }),
         };
         let _ = shell.update(Message::AmityAnswered(asked, Some(late)));
@@ -8280,6 +8283,7 @@ mod tests {
                 result: Ok(amityd::Reply {
                     source: amityd::Source::StandIn,
                     text: format!("answer {number}"),
+                    proposals: Vec::new(),
                 }),
             };
             let _ = shell.update(Message::WaitingSent(Some(answered)));
