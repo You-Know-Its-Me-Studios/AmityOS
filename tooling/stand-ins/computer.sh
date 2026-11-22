@@ -36,7 +36,21 @@ stand_in_computer() {
     echo blocked >"$folder/rfkill"
     echo 0.62 >"$folder/volume"
     install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" \
-        "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$stand_ins/coredumpctl" "$folder/bin/"
+        "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$stand_ins/coredumpctl" \
+        "$stand_ins/flatpak" "$folder/bin/"
+    # Flatpak: three sandboxed applications, what they may reach, and the answers the
+    # user gave the desktop portals.
+    cat >"$folder/flatpak.json" <<'EOF'
+{"apps": [
+  {"id": "org.standin.Paint", "name": "Paint", "permissions": {"sockets": ["wayland"], "filesystems": ["xdg-pictures", "~/projects"]}},
+  {"id": "org.standin.Call", "name": "Video Call", "permissions": {"sockets": ["wayland", "pulseaudio"], "filesystems": ["xdg-config/call:ro"]}},
+  {"id": "org.standin.Maps", "name": "Maps", "permissions": {"sockets": ["wayland"]}}],
+ "overrides": {"user": {}, "system": {}},
+ "store": [
+  {"table": "devices", "object": "camera", "app": "org.standin.Call", "permissions": "yes"},
+  {"table": "devices", "object": "camera", "app": "org.standin.Paint", "permissions": "no"},
+  {"table": "location", "object": "location", "app": "org.standin.Maps", "permissions": "EXACT,1763700000"}]}
+EOF
     # The sound server: two outputs (the second the default, whose volume is the file
     # above), a microphone, two applications playing sound, and how loud each device is.
     cat >"$folder/sound.json" <<'EOF'

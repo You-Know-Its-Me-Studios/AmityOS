@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""A stand-in for Flatpak's `flatpak` command, for tests and captures on a machine
+without Flatpak: the sandboxed applications, their permissions, the user's overrides and
+the portals' permission store are in `flatpak.json` beside the file that
+AMITY_STANDIN_VOLUME names (tooling/stand-ins/computer.sh writes it). It lists, shows,
+overrides and removes as `flatpak` does; what it was asked is written to `flatpak.log`."""
+import json
+import os
+import sys
+
+anchor = os.environ.get('AMITY_STANDIN_VOLUME', '')
+if not anchor:
+    sys.exit(1)
+folder = os.path.dirname(anchor)
+path = os.path.join(folder, 'flatpak.json')
+with open(os.path.join(folder, 'flatpak.log'), 'a', encoding='utf-8') as log:
+    log.write(' '.join(sys.argv[1:]) + '\n')
+state = json.load(open(path, encoding='utf-8'))
+
+
+def save():
+    json.dump(state, open(path + '.new', 'w', encoding='utf-8'))
+    os.replace(path + '.new', path)
+
+
+def app(identifier):
+    found = next((a for a in state['apps'] if a['id'] == identifier), None)
+    if found is None:
+        print(f'error: {identifier} not installed', file=sys.stderr)
+        sys.exit(1)
+    return found
+
+
+def context(lists):
+    lines = ['[Context]']
+    for key in ('shared', 'sockets', 'devices', 'filesystems'):
+        if lists.get(key):
+            lines.append(f"{key}={';'.join(lists[key])};")
+    return '\n'.join(lines) + '\n'
+
+
+arguments = sys.argv[1:]
+if arguments[:2] == ['list', '--app']:
+    for found in state['apps']:
+        print(f"{found['id']}\t{found['name']}")
+elif arguments[:2] == ['info', '--show-permissions']:
+    print(context(app(arguments[2]).get('permissions', {})))
+elif arguments[:1] == ['override'] and '--show' in arguments:
+    scope = 'user' if '--user' in arguments else 'system'
+    identifier = arguments[-1]
+    app(identifier)
+    print(context(state.get('overrides', {}).get(scope, {}).get(identifier, {})))
+elif arguments[:2] == ['override', '--user'] and len(arguments) == 4:
+    option, identifier = arguments[2], arguments[3]
+    app(identifier)
+    overrides = state.setdefault('overrides', {}).setdefault('user', {}).setdefault(identifier, {})
+    for prefix, key in (('--nofilesystem=', 'filesystems'), ('--nosocket=', 'sockets')):
+        if option.startswith(prefix):
+            overrides.setdefault(key, []).append('!' + option[len(prefix):])
+            save()
+            break
+    else:
+        sys.exit(1)
+elif arguments == ['permissions']:
+    print('Table\tObject\tApp\tPermissions\tData')
+    for entry in state.get('store', []):
+        print(f"{entry['table']}\t{entry['object']}\t{entry['app']}\t{entry['permissions']}\t0x00")
+elif arguments[:1] == ['permission-remove'] and len(arguments) == 4:
+    table, obj, identifier = arguments[1:]
+    before = len(state.get('store', []))
+    state['store'] = [e for e in state.get('store', []) if (e['table'], e['object'], e['app']) != (table, obj, identifier)]
+    if len(state['store']) == before:
+        sys.exit(1)
+    save()
+else:
+    sys.exit(1)
