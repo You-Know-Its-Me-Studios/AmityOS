@@ -53,6 +53,9 @@ main() {
         [ -e "$keys/$part" ] || { echo "no $part in $keys (tooling/release_keys.sh makes a set)"; exit 1; }
     done
     local out="$ROOT/image/out/release/$version"
+    # mkosi refuses a key whose file others could read; files on F: (DrvFS) look as if
+    # anyone could. The keys are copied to a private folder of the work file system.
+    local private="$WORK/release-keys"
 
     require_root_on_f
     mount_work
@@ -79,6 +82,11 @@ main() {
     install -m 644 "$keys/release-pubring.pgp" "$stage/usr/lib/systemd/import-pubring.pgp"
     chown -R root:root "$stage"
 
+    rm -rf "$private"
+    install -d -m 700 "$private"
+    install -m 600 "$keys/signing.key" "$private/signing.key"
+    install -m 644 "$keys/signing.crt" "$private/signing.crt"
+    trap 'rm -rf "$private"' EXIT
     rm -rf "$WORK/release-out"
     cd "$WORK/src/release"
     local -a profile=()
@@ -95,12 +103,12 @@ main() {
         --package-cache-dir "$WORK/cache/packages" \
         --extra-tree "$WORK/image-stage" \
         --extra-tree "$stage" \
-        --secure-boot-key "$keys/signing.key" \
-        --secure-boot-certificate "$keys/signing.crt" \
-        --verity-key "$keys/signing.key" \
-        --verity-certificate "$keys/signing.crt" \
-        --sign-expected-pcr-key "$keys/signing.key" \
-        --sign-expected-pcr-certificate "$keys/signing.crt" \
+        --secure-boot-key "$private/signing.key" \
+        --secure-boot-certificate "$private/signing.crt" \
+        --verity-key "$private/signing.key" \
+        --verity-certificate "$private/signing.crt" \
+        --sign-expected-pcr-key "$private/signing.key" \
+        --sign-expected-pcr-certificate "$private/signing.crt" \
         --force build
 
     mkdir -p "$out"

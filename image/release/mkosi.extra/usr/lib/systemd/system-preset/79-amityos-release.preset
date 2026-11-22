@@ -1,0 +1,5 @@
+# A release starts the first-run setup, then the session of the account it made
+# (amity-start); it has no account of its own. Read before 80-amityos.preset.
+enable amity-start.service
+disable amity-session.service
+disable amity-setup.service

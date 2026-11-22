@@ -1,0 +1,5 @@
+# The development image's session: its own account on the first virtual terminal. The
+# release image's session (amity-start, the first-run setup) is enabled by its own preset.
+enable amity-session.service
+disable amity-start.service
+disable amity-setup.service
