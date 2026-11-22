@@ -34,14 +34,26 @@ fn main() -> iced::Result {
         .and_then(|at| arguments.get(at + 1))
         .and_then(|name| Page::from_name(name))
         .unwrap_or(Page::Amity);
+    // The overview's "New" opens the editor of a new workspace.
+    let new_workspace = arguments.iter().any(|argument| argument == "--new-workspace");
 
-    let mut application = iced::application(move || Settings::new(page), Settings::update, Settings::view)
-        .title("Settings")
-        .subscription(Settings::subscription)
-        .theme(|_: &Settings| iced::Theme::Dark)
-        .style(|_, _| window::style())
-        .default_font(amity_ui::text::font(typography::BODY))
-        .window(window::settings(1200.0, 756.0));
+    let mut application = iced::application(
+        move || {
+            let (mut settings, task) = Settings::new(page);
+            if new_workspace && page == Page::Desktops {
+                let _ = settings.desktops.update(pages::desktops::Message::New);
+            }
+            (settings, task)
+        },
+        Settings::update,
+        Settings::view,
+    )
+    .title("Settings")
+    .subscription(Settings::subscription)
+    .theme(|_: &Settings| iced::Theme::Dark)
+    .style(|_, _| window::style())
+    .default_font(amity_ui::text::font(typography::BODY))
+    .window(window::settings(1200.0, 756.0));
     for font in amity_ui::FONTS {
         application = application.font(font);
     }
