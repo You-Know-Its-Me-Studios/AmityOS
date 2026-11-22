@@ -19,8 +19,8 @@ set -u
 
 main() {
     local bin=/work/target/release
-    [ -x "$bin/amity-comp" ] && [ -x "$bin/amity-shell" ] && [ -x "$bin/amity-settings" ] && [ -x "$bin/amity-space-run" ] ||
-        { echo "NOT RUN: build amity-comp, amity-shell, amity-settings and amity-space-run first"; return 3; }
+    [ -x "$bin/amity-comp" ] && [ -x "$bin/amity-shell" ] && [ -x "$bin/amity-settings" ] && [ -x "$bin/amity-space-run" ] && [ -x "$bin/amity-space-quota" ] ||
+        { echo "NOT RUN: build amity-comp, amity-shell, amity-settings, amity-space-run and amity-space-quota first"; return 3; }
     command -v foot >/dev/null || { echo "NOT RUN: the build root has no foot"; return 3; }
     local runtime; runtime=$(mktemp -d /tmp/amity-spacestest.XXXXXX); chmod 700 "$runtime"
     local home=$runtime/home marks=$runtime/marks tools=$runtime/tools status=0
@@ -93,7 +93,7 @@ for _ in range(tries):
         comp = compositor()
         def window(app):
             return next((w for w in comp.get('windows', []) if w.get('app_id') == app), None)
-        names = dict(page=load(path, {}).get('desktops') or {}, shell=load(os.path.join(runtime, 'shell.json'), {}),
+        names = dict(os=os, page=load(path, {}).get('desktops') or {}, shell=load(os.path.join(runtime, 'shell.json'), {}),
                      comp=comp, window=window, home=home,
                      catalog=load(os.path.join(home, '.local/share/amityos/spaces/spaces.json'), {}),
                      ran=(open(os.path.join(marks, 'notes')).read().splitlines() if os.path.exists(os.path.join(marks, 'notes')) else []))
@@ -145,11 +145,14 @@ PY
     click 590 394; type_text "site"
     click 1060 394; type_text "~/projects/site"
     click 850 458; type_text "Notes"
-    check "the name, the project folder and the applications are typed into it" \
-        shows 'page["editing"]["name"] == "site" and page["editing"]["folder"] == "~/projects/site" and page["editing"]["apps"] == "Notes"'
+    click 1150 458; request "/key?ctrl+a" >/dev/null; type_text "50"
+    check "the name, the project folder, the applications and a storage limit are typed into it" \
+        shows 'page["editing"]["name"] == "site" and page["editing"]["folder"] == "~/projects/site" and page["editing"]["apps"] == "Notes" and page["editing"]["quota"] == "50"'
     click 1190 506
     check "it is made: a workspace for the web with its folder and application, its folder shared into it" \
         shows 'page["editing"] is None and page["workspaces"][1] == {"id": 2, "title": "Web · site", "active": False, "folder": "~/projects/site", "apps": ["Notes"]} and catalog["shares"] == [{"target": 2, "from": 1, "source": home + "/projects/site", "alias": "site", "writable": True}]'
+    check "its storage limit is kept, its folders made, and the page says it is not enforced here (no btrfs)" \
+        shows 'catalog["spaces"][1]["quota"] == 50 * 1048576 and os.path.isdir(home + "/.local/share/amityos/spaces/2/home") and "is not on a btrfs volume" in (page["notice"] or "")'
 
     # --- a window of the new Space, in the control group systemd would give it
     local group=/sys/fs/cgroup/user.slice/user-0.slice/user@0.service/app.slice/app-AmitySpace2.slice/test.scope
@@ -201,6 +204,26 @@ PY
     check "switching back shows Personal's windows again" \
         shows 'comp["visible_space"] == 1 and window("org.test.Personal")["geometry"] is not None and shell["workspace"][0] == "Personal"'
     check "and does not start the workspace's application again" shows 'len(ran) == 1'
+
+    # --- its storage limit: not below what it takes
+    head -c 3145728 /dev/zero >"$home/.local/share/amityos/spaces/2/home/big"
+    sleep 2.5
+    click 1176 327
+    check "Edit shows its storage limit and what it takes" \
+        shows 'page["editing"] and page["editing"]["id"] == 2 and page["editing"]["quota"] == "50" and page["editing"]["used"] >= 3145728'
+    # The editor of a workspace stands under the table's two rows, one row lower.
+    click 1150 522; request "/key?ctrl+a" >/dev/null; type_text "1"; request "/key?Return" >/dev/null
+    check "a limit below what it takes is refused" \
+        shows 'page["editing"] is not None and "takes 3." in (page["notice"] or "") and catalog["spaces"][1]["quota"] == 50 * 1048576'
+    click 1150 522; request "/key?ctrl+a" >/dev/null; type_text "60"; request "/key?Return" >/dev/null
+    check "a larger one is kept" shows 'page["editing"] is None and catalog["spaces"][1]["quota"] == 60 * 1048576'
+    # The helper that sets the limit as root refuses what is not the asking user's workspace.
+    local said code
+    said=$("$bin/amity-space-quota" "$home/.local/share/amityos/spaces/2" 1048576 2>&1); code=$?
+    check "amity-space-quota runs through pkexec only" [ $code = 2 -a -n "$(grep -F 'through pkexec only' <<<"$said")" ]
+    said=$(PKEXEC_UID=0 "$bin/amity-space-quota" "$home/.local/share/amityos/spaces/2" 1048576 2>&1); code=$?
+    check "and refuses a folder that is not one of the asking user's workspaces" [ $code = 2 -a -n "$(grep -F "is not one of this user's workspaces" <<<"$said")" ]
+    echo "NOT RUN: a storage limit enforced by btrfs (the build root has no btrfs volume)"
 
     # --- removing it
     sleep 2.5

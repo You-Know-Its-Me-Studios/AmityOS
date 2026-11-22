@@ -590,3 +590,23 @@ Settings > Desktops & workspaces).
 | Clipboard per Space, network policy per Space | Not built |
 | Project tasks (`amity-tasks`) | Not built |
 
+
+---
+
+## Storage limits as built (Phase 5)
+
+Settings > Desktops & workspaces: the workspace editor has "Storage limit (MiB, 0 for none)"
+with what the workspace takes now (not for Personal, the user's own home). Whole MiB as in
+2.5; a limit below what the workspace takes is refused with what it takes; a field that is
+not changed keeps the stored limit byte for byte. On saving, Settings makes the workspace's
+folders (a btrfs subvolume where the volume is btrfs) and runs
+`pkexec amity-space-quota FOLDER BYTES`, which, as root, checks that the folder is one of
+the asking user's workspaces (`PKEXEC_UID`'s `~/.local/share/amityos/spaces/<id>`, id above
+1, owned by the user, a subvolume), turns btrfs quotas on and sets the qgroup limit
+(`none` for 0). The polkit action `org.amityos.spaces.set-quota` lets the user at the
+computer do it without a password. Where the folder is not a subvolume, or btrfs refuses,
+the limit is kept in the catalogue and the page says it is not enforced and why.
+Checked by `tooling/spaces_test.sh` (the editor, the stored limit, the refusal below usage,
+the helper's refusals). Not run: an enforced limit (the build root has no btrfs volume).
+The privileged service `amity-spacesd` of decision 0011 is this helper; there is no
+long-running daemon.
