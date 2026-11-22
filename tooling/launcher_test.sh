@@ -38,7 +38,9 @@ main() {
     }
     record fake-terminal "pwd >'$marks/terminal'"
     record fake-reporter "echo started >'$marks/reporter'"
-    record xdg-open "echo \"\$1\" >'$marks/opened'"
+    # It opens everything but what is named as something nothing opens (the real one
+    # ends with 4 when no application opens a file).
+    record xdg-open "case \"\$1\" in *cannot-open*) exit 4 ;; esac; echo \"\$1\" >'$marks/opened'"
     record systemctl "echo \"\$*\" >'$marks/systemctl'"
     record loginctl "echo \"\$*\" >'$marks/loginctl'"
     record amity-settings "echo \"\$*\" >'$marks/settings'"
@@ -62,7 +64,7 @@ EOF
     export AMITY_WALLPAPER=/mnt/f/AmityOS/assets/wallpapers/amity-default.png
     # The stand-in for Amity Cloud acts as the file says: the test takes it offline and
     # brings it back. What waits for Amity meanwhile is kept in the test's own place.
-    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_SESSION_ID \
+    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_SESSION_ID \
         HOME="$home" USER=tester PATH="$tools:$PATH" XDG_DATA_DIRS="$runtime/share" \
         XDG_RUNTIME_DIR="$runtime" AMITY_CONFIG_DIR="$runtime/config" \
         AMITY_CLOUD_STAND_IN="file:$runtime/link" AMITY_STATE_DIR="$runtime/state" \
@@ -158,6 +160,8 @@ PY
     # The items stand in a column from the top left, 104 apart: the second one's middle.
     click 72,176
     check "a press selects an item" shows '[item["selected"] for item in desktop] == [False, True, False, False]'
+    sleep 1
+    check "one press opens nothing" [ -z "$(mark opened)" ]
     click 700,400
     check "a press beside the items takes the selection away" shows 'not any(item["selected"] for item in desktop)'
     # A second press soon after the first opens it. On a busy machine two presses can be
@@ -173,6 +177,21 @@ PY
     rm -f "$home/Desktop/todo.txt"
     check "a file that is taken away is gone from the desktop" \
         shows '[item["name"] for item in desktop] == ["Home", "notes.txt", "Pictures"]'
+    # What nothing opens: the fourth item, 104 below the third.
+    echo 'x' >"$home/Desktop/zcannot-open"
+    shows '[item["name"] for item in desktop][-1] == "zcannot-open"' >/dev/null
+    for _ in 1 2 3 4 5; do
+        click 72,384; click 72,384
+        WAIT=3 shows 'toasts != []' >/dev/null && break
+    done
+    check "what nothing opens is said in a notification" \
+        shows 'toasts == ["zcannot-open could not be opened"]'
+    check "and nothing was opened" [ -z "$(mark opened)" ]
+    # The notification's one button, "Dismiss", stands under its text.
+    click 1176,103
+    check "its button takes the notification away" shows 'toasts == []'
+    rm -f "$home/Desktop/zcannot-open"
+    shows '[item["name"] for item in desktop] == ["Home", "notes.txt", "Pictures"]' >/dev/null
     click 700,400
 
     # --- the launcher asks Amity

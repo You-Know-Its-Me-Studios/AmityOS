@@ -108,6 +108,8 @@ main() {
         "${extra[@]}" \
         "$bin/amity-comp" --headless >"$log" 2>&1 &
     local compositor=$!
+    # A capture that is interrupted leaves neither the compositor nor its home behind.
+    trap 'kill "$compositor" 2>/dev/null; rm -rf "$runtime"; exit 130' INT TERM
 
     # The compositor answers between frames. A frame can take seconds here (software
     # rendering at full size, shaders compiled on first use), so every question is asked
@@ -161,16 +163,18 @@ main() {
         if [ -n "$steps" ]; then
             sleep 1
             local verb rest
-            while read -r verb rest; do
+            # A last line without a line end is a step too. After a step that failed
+            # nothing more is done: what follows would go to whatever is there.
+            while read -r verb rest || [ -n "$verb" ]; do
                 case $verb in
                     ''|'#'*) ;;
                     key) request "/key?$rest" >/dev/null; sleep 0.4 ;;
                     type) request "/type?$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$rest")" >/dev/null; sleep 0.4 ;;
                     click) request "/click?$rest" >/dev/null; sleep 0.4 ;;
-                    layer) until_state "\"$rest\"" || { echo "FAIL: no surface $rest"; status=1; }; sleep 0.5 ;;
+                    layer) until_state "\"$rest\"" || { echo "FAIL: no surface $rest"; status=1; break; }; sleep 0.5 ;;
                     wait) sleep "$rest" ;;
                     amity) echo "$rest" >"$runtime/link" ;;
-                    *) echo "FAIL: unknown step: $verb $rest"; status=1 ;;
+                    *) echo "FAIL: unknown step: $verb $rest"; status=1; break ;;
                 esac
             done <"$steps"
         fi

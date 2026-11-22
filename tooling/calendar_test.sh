@@ -48,7 +48,7 @@ EOF
 
     export LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
     export AMITY_WALLPAPER=/mnt/f/AmityOS/assets/wallpapers/amity-default.png
-    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_SESSION_ID \
+    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_SESSION_ID \
         HOME="$home" USER=tester XDG_DATA_DIRS="$runtime/share" \
         XDG_RUNTIME_DIR="$runtime" AMITY_CONFIG_DIR="$runtime/config" AMITY_STATE_DIR="$runtime/state" \
         AMITY_CALENDARS_DIR="$calendars" AMITY_SHELL_STATE_FILE="$runtime/shell.json" \
@@ -178,12 +178,16 @@ PY
         shows 'calendar["focusing"] and calendar["focus"] in ("25:00", "24:59", "24:58")'
     sleep 2.5
     check "it counts down" shows 'calendar["focus"] < "24:58"'
-    # Nothing in this session is a terminal: asking for one makes a notification.
+    # Nothing in this session is a terminal: asking for one cannot work. That answers the
+    # user's own keys, so it is said at once, also while the timer runs. (What is kept
+    # back are notifications nobody asked for, such as Amity's answers: the shell's unit
+    # tests check that.)
     key ctrl+alt+t
-    check "a notification is kept back while it runs" shows 'kept_back == 1 and toasts == []'
+    check "what answers the user's own keys is said at once, also while it runs" \
+        shows 'kept_back == 0 and toasts == ["A terminal could not be started"]'
     click 1358 750
-    check "Stop ends it and shows what was kept back" \
-        shows 'not calendar["focusing"] and calendar["focus"] == "25:00" and kept_back == 0 and toasts == ["A terminal could not be started"]'
+    check "Stop ends it" \
+        shows 'not calendar["focusing"] and calendar["focus"] == "25:00" and kept_back == 0'
 
     # --- closing, and the calendars as they are at the next opening. The notification
     # is a surface that appeared while the calendar was open: the key is still the

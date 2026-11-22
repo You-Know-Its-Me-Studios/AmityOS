@@ -24,7 +24,7 @@ main() {
 
     export LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
     export AMITY_WALLPAPER=/mnt/f/AmityOS/assets/wallpapers/amity-default.png
-    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME HOME="$home" \
+    env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME="$home" \
         XDG_RUNTIME_DIR="$runtime" AMITY_CONFIG_DIR="$config" \
         AMITY_COMP_HEADLESS_SIZE=1440x900 AMITY_COMP_HEADLESS_SCALE=1 \
         AMITY_COMP_DEBUG_SOCKET="$runtime/debug.sock" \
