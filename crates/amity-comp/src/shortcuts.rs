@@ -14,7 +14,7 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use amity_config::{
-    shortcuts::{Action, Bound, Chord, Shortcuts},
+    shortcuts::{Action, Bound, Shortcuts},
     Keyboard, Settings as _,
 };
 use smithay::input::keyboard::{Keysym, ModifiersState};
@@ -265,6 +265,8 @@ impl KeyboardSettings {
 
 #[cfg(test)]
 mod tests {
+    use amity_config::shortcuts::Chord;
+
     use super::*;
 
     fn modifiers(logo: bool, ctrl: bool, alt: bool, shift: bool) -> ModifiersState {

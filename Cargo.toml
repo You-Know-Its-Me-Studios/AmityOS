@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/*", "apps/*"]
+# Third-party source carried with a change; not part of the workspace's own crates.
+exclude = ["third_party"]
 resolver = "2"
 
 [workspace.package]
@@ -16,3 +18,8 @@ serde_json = "1"
 
 [profile.release]
 debug = "line-tables-only"
+
+# layershellev with one change: keys go to the surface that has the keyboard
+# (third_party/layershellev/AMITY.md).
+[patch.crates-io]
+layershellev = { path = "third_party/layershellev" }
