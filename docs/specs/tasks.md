@@ -448,3 +448,30 @@ Unless stated otherwise:
 8. **Merged environment overflow.** A Space environment and a definition env can together exceed the kernel's 32-entry limit, which fails only at launch. Should define validate the merged size against the current Space environment?
 9. **Output retention.** Output and history are RAM-only and lost on restart. Does the port want optional persisted logs, given the original's deliberate "no secret stdout is silently persisted" stance?
 10. **Settings outside the Desktop.** Settings started by a non-manager caller cannot use the task service at all. Confirm that this is intended.
+
+---
+
+## 17. The Linux port as built (Phase 5)
+
+`crates/amity-tasks` (library and the `amity-task` program). Checked by
+`tooling/tasks_test.sh` (20 checks) and the crate's unit tests.
+
+| Original | As built |
+|---|---|
+| AppId of an installed package | The program's name on the search path (an installed package's), or a whole path; "not installed" when it is not there |
+| One argument string parsed by the program | A list of arguments, passed as they are (no shell, no expansion) |
+| Timeout in ticks (1–36000) | Seconds, 1 to 3600 (`RuntimeMaxSec`) |
+| Binary record with SHA-256 | JSON with a SHA-256 of the definition; a file that fails its check, its fields or its name is listed as damaged and never run, rewritten or removed |
+| Job | `systemd-run --user --wait --pipe --collect` as `amity-task-s<space>-<job>.service` in the Space's slice (`app-AmitySpace<id>.slice`), with its folder, the Space's variables (its home, settings, data, caches, state, `TMPDIR`, `AMITY_SPACE`), the Space's environment document, the definition's variables, `AMITY_PROJECT_TASK`, and for every Space but Personal the confinement wrapper `amity-space-run` |
+| `AMITY_TASK` | Set only on jobs Amity asked for (the System Monitor counts those as Amity's) |
+| Output | Standard output and error together, followed live, the first 32 KiB kept (cut at a character's edge, marked truncated) in `$XDG_RUNTIME_DIR/amity-tasks`, which the session's end removes |
+| Limits | 32 definitions a Space; 4 jobs at once, 2 in a Space (counted from the running `amity-task-*` units before starting); 16 jobs kept |
+| Cancel | `systemctl --user stop`, reported as stopped (not as the signal's status); a job that ran out of time is reported so |
+| Space of the caller | The control group of the terminal that runs `amity-task` (Personal outside any Space); another Space's jobs are not found |
+| Terminal commands | `amity-task` with no words lists; `define NAME PROGRAM [ARGUMENT…] [--folder DIR] [--seconds N]`, `run NAME`, `build`, `test`, `exec PROGRAM [ARGUMENT…]`, `log ID`, `cancel ID`, `remove NAME` |
+
+Not built: the D-Bus service of §13 (the program runs the job itself and keeps its record
+in the session's runtime folder), the environment editor's compare-and-set from Settings
+(the environment document itself is the Spaces crate's), persisted logs. The build root
+has no service manager: the test uses stand-ins for `systemd-run` and `systemctl`, so
+running under the real systemd is not checked here.
