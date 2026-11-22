@@ -217,7 +217,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 serde_json::to_string(&self.debug_state()).unwrap_or_else(|_| "{}".into()),
             ),
             ("GET", target)
-                if ["/key?", "/type?", "/pointer?", "/click?"]
+                if ["/key?", "/type?", "/pointer?", "/click?", "/press?", "/release?"]
                     .iter()
                     .any(|request| target.starts_with(request)) =>
             {
@@ -257,6 +257,10 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                     return bad("no key for some of the characters");
                 }
             }
+            "/press" | "/release" => match argument.as_str() {
+                "left" | "right" => self.test_button(argument == "right", request == "/press"),
+                _ => return bad("a button is left or right"),
+            },
             "/pointer" | "/click" => {
                 let Some((x, y, word)) = place(&argument) else {
                     return bad("a place is X,Y");

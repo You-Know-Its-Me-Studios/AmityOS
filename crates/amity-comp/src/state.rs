@@ -210,6 +210,8 @@ pub struct AmityState<BackendData: Backend + 'static> {
 
     /// Window management policy state.
     pub wm: Wm,
+    /// Settings > Displays: what was applied, and the report written for Settings.
+    pub displays: crate::displays::DisplayKeeper,
     /// The shell process and its private channel.
     pub shell: ShellLink,
     /// True when this compositor is the user's session (DRM/KMS), false when
@@ -712,6 +714,21 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
                 .map_or(true, |client_state| client_state.security_context.is_none())
         });
 
+        // Settings > Displays is looked at once a second.
+        handle
+            .insert_source(
+                smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(
+                    500,
+                )),
+                |_, _, state| {
+                    state.displays_tick();
+                    smithay::reexports::calloop::timer::TimeoutAction::ToDuration(
+                        std::time::Duration::from_secs(1),
+                    )
+                },
+            )
+            .expect("Failed to start the displays' timer");
+
         // init input
         let seat_name = backend_data.seat_name();
         let mut seat = seat_state.new_wl_seat(&dh, seat_name.clone());
@@ -792,6 +809,7 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
             capture_request: None,
             glass: HashMap::new(),
             wm: Wm::default(),
+            displays: crate::displays::DisplayKeeper::default(),
             shell: ShellLink::default(),
             session_owner: false,
             work_areas: HashMap::new(),
@@ -1288,4 +1306,13 @@ pub trait Backend {
     fn reset_buffers(&mut self, output: &Output);
     fn early_import(&mut self, surface: &WlSurface);
     fn update_led_state(&mut self, led_state: LedState);
+    /// Puts `output` in `mode`; whether it could.
+    fn use_mode(&mut self, _output: &Output, _mode: smithay::output::Mode) -> bool {
+        false
+    }
+    /// Warms the displays' colours by the red, green and blue factors, or makes them
+    /// neutral again (`None`); whether the displays' colours could be changed.
+    fn set_warmth(&mut self, _factors: Option<(f64, f64, f64)>) -> bool {
+        false
+    }
 }

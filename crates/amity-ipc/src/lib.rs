@@ -14,7 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// Version of the shell channel protocol described in this crate. Version 4 added the
 /// messages for the shortcut sheet, Settings, a terminal and the user's own shortcuts.
-pub const SHELL_PROTOCOL_VERSION: u32 = 4;
+pub const SHELL_PROTOCOL_VERSION: u32 = 5;
 
 /// Most glass rectangles one shell surface may declare.
 pub const MAX_GLASS_REGIONS: usize = 16;
@@ -104,6 +104,11 @@ pub enum CompositorMessage {
     OpenSettings,
     /// The shortcut of the control centre was pressed: show it, or close it.
     ControlCenter,
+    /// Settings > Displays asked to show each display's number on it: the displays by
+    /// their connector's name, with their numbers.
+    IdentifyDisplays {
+        displays: Vec<(String, u32)>,
+    },
     /// The shortcut for a terminal was pressed: start one.
     OpenTerminal,
     /// One of the user's own shortcuts was pressed: run its command. `keys` are the keys

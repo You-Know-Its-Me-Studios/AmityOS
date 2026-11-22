@@ -10,6 +10,8 @@
 //! - `GET /pointer?640,360` moves the pointer (logical pixels of the whole desktop).
 //! - `GET /click?640,360` moves the pointer there and presses the left button;
 //!   `/click?640,360,right` the right one.
+//! - `GET /press?left` holds a button down where the pointer is, `GET /release?left` lets
+//!   it go (a drag is a press, moves and a release).
 //!
 //! Input goes the way real input goes: through the shortcuts, to the surface that has
 //! the keyboard or is under the pointer.
@@ -216,6 +218,18 @@ impl<BackendData: Backend + 'static> AmityState<BackendData> {
     pub(crate) fn test_pointer(&mut self, x: f64, y: f64) {
         let time = self.test_time();
         self.pointer_move_to((x, y).into(), time);
+    }
+
+    /// Holds the left or the right button down (`pressed`), or lets it go.
+    pub(crate) fn test_button(&mut self, right: bool, pressed: bool) {
+        let button = if right { RIGHT_BUTTON } else { LEFT_BUTTON };
+        let state = if pressed {
+            wl_pointer::ButtonState::Pressed
+        } else {
+            wl_pointer::ButtonState::Released
+        };
+        let time = self.test_time();
+        self.pointer_button(button, state, time);
     }
 
     pub(crate) fn test_click(&mut self, x: f64, y: f64, right: bool) {

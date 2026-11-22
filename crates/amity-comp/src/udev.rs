@@ -72,7 +72,7 @@ use smithay::{
             EventLoop, RegistrationToken,
         },
         drm::{
-            control::{connector, crtc, Device, ModeTypeFlags},
+            control::{connector, crtc, Device, Mode as DrmMode, ModeTypeFlags},
             Device as _,
         },
         input::{DeviceCapability, Libinput},
@@ -123,6 +123,10 @@ struct UdevOutputId {
     device_id: DrmNode,
     crtc: crtc::Handle,
 }
+
+/// The modes a connector offers, as the kernel names them: what a mode chosen in
+/// Settings > Displays is set with.
+struct ConnectorModes(Vec<DrmMode>);
 
 pub struct UdevData {
     pub session: LibSeatSession,
@@ -211,6 +215,79 @@ impl Backend for UdevData {
         for keyboard in self.keyboards.iter_mut() {
             keyboard.led_update(led_state.into());
         }
+    }
+
+    fn use_mode(&mut self, output: &Output, mode: WlMode) -> bool {
+        let (Some(id), Some(modes)) = (
+            output.user_data().get::<UdevOutputId>(),
+            output.user_data().get::<ConnectorModes>(),
+        ) else {
+            return false;
+        };
+        let Some(drm_mode) = modes
+            .0
+            .iter()
+            .copied()
+            .find(|candidate| WlMode::from(*candidate) == mode)
+        else {
+            return false;
+        };
+        let Some(device) = self.backends.get_mut(&id.device_id) else {
+            return false;
+        };
+        let render_node = device.render_node.unwrap_or(self.primary_gpu);
+        let Ok(mut renderer) = self.gpus.single_renderer(&render_node) else {
+            return false;
+        };
+        let Some(surface) = device.surfaces.get_mut(&id.crtc) else {
+            return false;
+        };
+        match surface
+            .drm_output
+            .use_mode::<_, OutputRenderElements<UdevRenderer<'_>, WindowRenderElement<UdevRenderer<'_>>>>(
+                drm_mode,
+                &mut renderer,
+                &DrmOutputRenderElements::default(),
+            ) {
+            Ok(()) => true,
+            Err(err) => {
+                warn!("The display mode could not be set: {}", err);
+                false
+            }
+        }
+    }
+
+    fn set_warmth(&mut self, factors: Option<(f64, f64, f64)>) -> bool {
+        let (red, green, blue) = factors.unwrap_or((1.0, 1.0, 1.0));
+        let mut all = true;
+        let mut any = false;
+        for device in self.backends.values() {
+            let drm = device.drm_output_manager.device();
+            for crtc in device.surfaces.keys() {
+                let Ok(info) = drm.get_crtc(*crtc) else {
+                    all = false;
+                    continue;
+                };
+                let length = info.gamma_length() as usize;
+                if length < 2 {
+                    all = false;
+                    continue;
+                }
+                let ramp = |factor: f64| -> Vec<u16> {
+                    (0..length)
+                        .map(|at| ((at as f64 / (length - 1) as f64) * factor * 65535.0).round() as u16)
+                        .collect()
+                };
+                match drm.set_gamma(*crtc, &ramp(red), &ramp(green), &ramp(blue)) {
+                    Ok(()) => any = true,
+                    Err(err) => {
+                        warn!("The display's colours could not be changed: {}", err);
+                        all = false;
+                    }
+                }
+            }
+        }
+        any && all
     }
 }
 
@@ -974,15 +1051,26 @@ impl AmityState<UdevData> {
 
             let drm_mode = connector.modes()[mode_id];
             let wl_mode = WlMode::from(drm_mode);
+            // Settings > Displays: every mode it offers, and what it is called.
+            let serial = display_info.as_ref().and_then(|info| info.serial());
+            let id = crate::displays::display_id(&output_name, &make, &model, serial.as_deref());
+            let mut modes: Vec<amity_config::displays::Mode> = Vec::new();
+            for mode in connector.modes() {
+                let mode = crate::displays::mode_of(WlMode::from(*mode));
+                if !modes.contains(&mode) {
+                    modes.push(mode);
+                }
+            }
 
             let (phys_w, phys_h) = connector.size().unwrap_or((0, 0));
+            let output_name_for_facts = output_name.clone();
             let output = Output::new(
                 output_name,
                 PhysicalProperties {
                     size: (phys_w as i32, phys_h as i32).into(),
                     subpixel: connector.subpixel().into(),
-                    make,
-                    model,
+                    make: make.clone(),
+                    model: model.clone(),
                 },
             );
             let global = output.create_global::<AmityState<UdevData>>(&self.display_handle);
@@ -993,8 +1081,22 @@ impl AmityState<UdevData> {
                 .fold(0, |acc, o| acc + self.space.output_geometry(o).unwrap().size.w);
             let position = (x, 0).into();
 
+            for mode in connector.modes() {
+                output.add_mode(WlMode::from(*mode));
+            }
             output.set_preferred(wl_mode);
             output.change_current_state(Some(wl_mode), None, None, Some(position));
+            output.user_data().insert_if_missing(|| crate::displays::Facts {
+                id: id.clone(),
+                make: make.clone(),
+                model: model.clone(),
+                built_in: crate::displays::built_in(&output_name_for_facts),
+                modes: modes.clone(),
+                preferred: Some(crate::displays::mode_of(wl_mode)),
+            });
+            output
+                .user_data()
+                .insert_if_missing(|| ConnectorModes(connector.modes().to_vec()));
             self.space.map_output(&output, position);
 
             output.user_data().insert_if_missing(|| UdevOutputId {

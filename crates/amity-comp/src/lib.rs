@@ -16,6 +16,7 @@ pub mod cursor;
 pub mod debug;
 #[cfg(feature = "udev")]
 pub mod display_info;
+pub mod displays;
 pub mod drawing;
 #[cfg(any(feature = "headless", feature = "winit"))]
 pub mod effects;

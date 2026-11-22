@@ -50,6 +50,10 @@ pub const SCALE_ENV: &str = "AMITY_COMP_HEADLESS_SCALE";
 /// Positions for the windows that open, in order: `X,Y;X,Y`. A capture needs a window
 /// where its reference has it.
 pub const PLACE_ENV: &str = "AMITY_COMP_HEADLESS_PLACE";
+/// Displays beside the one that is drawn, for the checks of Settings > Displays:
+/// `NAME:WxH@HZ,WxH@HZ[:built-in];...`, the first mode the preferred one. They are not
+/// drawn.
+pub const DISPLAYS_ENV: &str = "AMITY_COMP_HEADLESS_DISPLAYS";
 
 /// A frame counts as settled when nothing was redrawn for this long.
 const SETTLE: Duration = Duration::from_millis(400);
@@ -64,6 +68,8 @@ pub struct HeadlessData {
     damage_tracker: OutputDamageTracker,
     effects: Effects,
     full_redraw: u8,
+    /// What night light asked for (nothing is drawn warmer: the frames are measured).
+    pub warmth: Option<(f64, f64, f64)>,
 }
 
 impl Backend for HeadlessData {
@@ -78,6 +84,56 @@ impl Backend for HeadlessData {
     }
     fn early_import(&mut self, _surface: &wl_surface::WlSurface) {}
     fn update_led_state(&mut self, _led_state: LedState) {}
+    fn use_mode(&mut self, output: &Output, mode: Mode) -> bool {
+        // The drawn display keeps its size; the others take any mode they offer.
+        if output.name() == OUTPUT_NAME {
+            mode.size == self.size
+        } else {
+            output.modes().contains(&mode)
+        }
+    }
+    fn set_warmth(&mut self, factors: Option<(f64, f64, f64)>) -> bool {
+        self.warmth = factors;
+        true
+    }
+}
+
+/// A display that is not drawn: its name, modes (the first preferred) and whether it is
+/// the computer's own.
+#[derive(Debug, PartialEq)]
+pub struct ExtraDisplay {
+    pub name: String,
+    pub modes: Vec<Mode>,
+    pub built_in: bool,
+}
+
+/// Parses `NAME:WxH@HZ,WxH@HZ[:built-in];...`; malformed parts are skipped.
+pub fn parse_displays(text: &str) -> Vec<ExtraDisplay> {
+    text.split(';')
+        .filter_map(|part| {
+            let mut fields = part.trim().split(':');
+            let name = fields.next()?.trim().to_owned();
+            let modes: Vec<Mode> = fields
+                .next()?
+                .split(',')
+                .filter_map(|mode| {
+                    let (size, hertz) = mode.trim().split_once('@')?;
+                    let (w, h) = parse_size(size)?;
+                    let hertz: f64 = hertz.trim().parse().ok()?;
+                    Some(Mode {
+                        size: (w, h).into(),
+                        refresh: (hertz * 1000.0).round() as i32,
+                    })
+                })
+                .collect();
+            let built_in = fields.next().is_some_and(|kind| kind.trim() == "built-in");
+            (!name.is_empty() && !modes.is_empty()).then_some(ExtraDisplay {
+                name,
+                modes,
+                built_in,
+            })
+        })
+        .collect()
 }
 
 /// Parses `WIDTHxHEIGHT` in physical pixels.
@@ -188,11 +244,57 @@ pub fn run_headless() {
         damage_tracker: OutputDamageTracker::from_output(&output),
         effects,
         full_redraw: 2,
+        warmth: None,
     };
     let mut state = AmityState::init(display, event_loop.handle(), data, true);
     let shm_formats = crate::formats::shm_formats(state.backend_data.renderer.shm_formats());
     state.shm_state.update_formats(shm_formats);
     state.space.map_output(&output, (0, 0));
+    // Displays beside it, which are not drawn, at its right.
+    let mut right = (f64::from(width) / scale).round() as i32;
+    let mut extra_outputs = Vec::new();
+    for extra in std::env::var(DISPLAYS_ENV)
+        .ok()
+        .map(|text| parse_displays(&text))
+        .unwrap_or_default()
+    {
+        let output = Output::new(
+            extra.name.clone(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Unknown".into(),
+                model: "Unknown".into(),
+            },
+        );
+        let global = output.create_global::<AmityState<HeadlessData>>(&display_handle);
+        for mode in &extra.modes {
+            output.add_mode(*mode);
+        }
+        let preferred = extra.modes[0];
+        output.set_preferred(preferred);
+        output.change_current_state(
+            Some(preferred),
+            Some(Transform::Normal),
+            Some(OutputScale::Integer(1)),
+            Some((right, 0).into()),
+        );
+        output.user_data().insert_if_missing(|| crate::displays::Facts {
+            id: extra.name.clone(),
+            make: String::new(),
+            model: String::new(),
+            built_in: extra.built_in,
+            modes: extra
+                .modes
+                .iter()
+                .map(|mode| crate::displays::mode_of(*mode))
+                .collect(),
+            preferred: Some(crate::displays::mode_of(preferred)),
+        });
+        state.space.map_output(&output, (right, 0));
+        right += preferred.size.w;
+        extra_outputs.push((output, global));
+    }
     if let Ok(places) = std::env::var(PLACE_ENV) {
         state.wm.placements = parse_places(&places).into_iter().map(Into::into).collect();
     }

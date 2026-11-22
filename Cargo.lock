@@ -63,6 +63,7 @@ dependencies = [
  "amity-config",
  "amity-ipc",
  "bitflags 2.13.2",
+ "libc",
  "libdisplay-info",
  "profiling",
  "serde",
@@ -133,6 +134,7 @@ dependencies = [
  "amity-ui",
  "amityd",
  "iced",
+ "libc",
  "rustix 1.1.6",
  "serde_json",
 ]

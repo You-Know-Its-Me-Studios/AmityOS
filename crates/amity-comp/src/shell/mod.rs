@@ -264,18 +264,26 @@ impl<BackendData: Backend> WlrLayerShellHandler for AmityState<BackendData> {
         _layer: Layer,
         namespace: String,
     ) {
-        let output = wl_output
+        let named = wl_output
             .as_ref()
             .and_then(Output::from_resource)
-            .filter(|output| self.space.outputs().any(|other| other == output))
-            .or_else(|| self.space.outputs().next().cloned());
+            .filter(|output| self.space.outputs().any(|other| other == output));
+        // A surface that names no display goes to the primary one (Settings > Displays):
+        // the taskbar and the shell's dialogs.
+        let output = named.clone().or_else(|| self.primary_output());
         let Some(output) = output else {
             // No monitor to put it on. The client can ask again when one appears.
             surface.send_close();
             return;
         };
+        let layer = LayerSurface::new(surface.clone(), namespace);
+        if named.is_some() {
+            layer
+                .user_data()
+                .insert_if_missing(|| crate::displays::NamedOutput);
+        }
         let mut map = layer_map_for_output(&output);
-        if let Err(err) = map.map_layer(&LayerSurface::new(surface.clone(), namespace)) {
+        if let Err(err) = map.map_layer(&layer) {
             tracing::warn!(?err, "could not map a layer surface");
             surface.send_close();
         }
