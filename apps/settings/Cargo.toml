@@ -15,5 +15,6 @@ amity-net = { path = "../../crates/amity-net" }
 amity-ui = { path = "../../crates/amity-ui", features = ["iced"] }
 amityd = { path = "../../crates/amityd" }
 iced = { version = "0.14", default-features = false }
+libc = "0.2"
 rustix = { version = "1", features = ["fs"] }
 serde_json = { workspace = true }

@@ -61,6 +61,7 @@ pub enum Message {
     Developer(pages::developer::Message),
     Network(pages::network::Message),
     Sound(pages::sound::Message),
+    Displays(pages::displays::Message),
     Keyboard(pages::keyboard::Message),
 }
 
@@ -74,6 +75,7 @@ struct Settings {
     developer: pages::developer::Model,
     network: pages::network::Model,
     sound: pages::sound::Model,
+    displays: pages::displays::Model,
     keyboard: pages::keyboard::Model,
 }
 
@@ -115,6 +117,7 @@ impl Settings {
             developer: pages::developer::Model::load(),
             network: pages::network::Model::load(),
             sound: pages::sound::Model::load(),
+            displays: pages::displays::Model::load(),
             keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
@@ -133,6 +136,7 @@ impl Settings {
             "keyboard": self.keyboard.state(),
             "network": (self.page == Page::Network).then(|| self.network.state()),
             "sound": (self.page == Page::Sound).then(|| self.sound.state()),
+            "displays": (self.page == Page::Displays).then(|| self.displays.state()),
         });
         // In one step, so that a reader never sees half of it.
         let path = std::path::PathBuf::from(path);
@@ -155,6 +159,10 @@ impl Settings {
             // What the network page shows is read again every three seconds.
             iced::time::every(std::time::Duration::from_secs(3))
                 .map(|_| Message::Network(pages::network::Message::Tick))
+        } else if self.page == Page::Displays {
+            // What the compositor says of the displays is read every second.
+            iced::time::every(std::time::Duration::from_secs(1))
+                .map(|_| Message::Displays(pages::displays::Message::Tick))
         } else if self.page == Page::Sound {
             // The sound server is read every three seconds; the meters move ten times a
             // second.
@@ -176,6 +184,7 @@ impl Settings {
             Page::Developer => self.developer.shown().map(Message::Developer),
             Page::Network => self.network.shown().map(Message::Network),
             Page::Sound => self.sound.shown().map(Message::Sound),
+            Page::Displays => self.displays.shown().map(Message::Displays),
             _ => Task::none(),
         }
     }
@@ -214,6 +223,7 @@ impl Settings {
             Message::Developer(message) => return self.developer.update(message).map(Message::Developer),
             Message::Network(message) => return self.network.update(message).map(Message::Network),
             Message::Sound(message) => return self.sound.update(message).map(Message::Sound),
+            Message::Displays(message) => return self.displays.update(message).map(Message::Displays),
             Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
@@ -275,6 +285,7 @@ impl Settings {
             Page::Developer => pages::developer::view(&self.developer).map(Message::Developer),
             Page::Network => pages::network::view(&self.network).map(Message::Network),
             Page::Sound => pages::sound::view(&self.sound).map(Message::Sound),
+            Page::Displays => pages::displays::view(&self.displays).map(Message::Displays),
             Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
             other => pages::placeholder(other),
         };

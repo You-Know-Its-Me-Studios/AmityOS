@@ -4,6 +4,7 @@ pub mod about;
 pub mod amity;
 pub mod appearance;
 pub mod developer;
+pub mod displays;
 pub mod keyboard;
 pub mod network;
 pub mod sound;
