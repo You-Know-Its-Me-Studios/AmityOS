@@ -1,0 +1,82 @@
+#!/bin/bash
+# The stand-in computer's projects for the Terminal (design screenshot 17): a small Rust
+# service with a warning and a type error in its code, and a Git history of two branches
+# (fixed dates, so the same hashes every time); a second project; and a ~/.bashrc that
+# brings in the image's prompt. Then starts the Terminal in the first project. For
+# captures and checks:
+#
+#   terminal-projects [TERMINAL]     (default /work/target/release/amity-terminal)
+set -eu
+terminal=${1:-/work/target/release/amity-terminal}
+export GIT_AUTHOR_NAME="Stand-in" GIT_AUTHOR_EMAIL="stand-in@example.invalid"
+export GIT_COMMITTER_NAME="Stand-in" GIT_COMMITTER_EMAIL="stand-in@example.invalid"
+commit() {  # commit DATE MESSAGE
+    GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git commit -q --allow-empty -m "$2"
+}
+
+cat >"$HOME/.bashrc" <<'EOF'
+# The stand-in computer's ~/.bashrc: the image's prompt.
+. /mnt/f/AmityOS/image/mkosi.extra/usr/share/amityos/bash/prompt.sh
+# The build root has no less; its other pager counts colour codes as characters and
+# breaks Git's coloured lines early.
+export GIT_PAGER=cat
+EOF
+
+project=$HOME/projects/garden-api
+mkdir -p "$project/src"
+cd "$project"
+cat >Cargo.toml <<'EOF'
+[package]
+name = "garden-api"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+EOF
+cat >src/main.rs <<'EOF'
+use std::path::Path;
+
+struct Zone {
+    name: String,
+}
+
+fn open(path: &Path) -> std::io::Result<Zone> {
+    let name = std::fs::read_to_string(path)?;
+    Ok(Zone { name })
+}
+
+fn load(path: &Path) -> Zone {
+    let attempts = 3;
+    open(path)
+}
+
+fn main() {
+    let zone = load(Path::new("zones/balcony"));
+    println!("{}", zone.name);
+}
+EOF
+echo /target >.gitignore
+git init -q -b main
+git add -A
+commit "2026-11-02T10:00:00" "initial service"
+commit "2026-11-05T10:00:00" "zone storage"
+git checkout -q -b feat/watering-api
+commit "2026-11-12T10:00:00" "add zones route"
+commit "2026-11-16T10:00:00" "validate input"
+git checkout -q main
+commit "2026-11-09T10:00:00" "fix login redirect"
+commit "2026-11-14T10:00:00" "bump deps"
+git checkout -q feat/watering-api
+
+other=$HOME/projects/seed-shop
+mkdir -p "$other"
+cd "$other"
+echo '# Seed shop' >README.md
+git init -q -b main
+git add -A
+commit "2026-11-10T10:00:00" "first page"
+
+cd "$project"
+# The stand-in's builds go to its own folder, not the system's.
+export CARGO_TARGET_DIR=$HOME/.cache/garden-api-target
+exec "$terminal" --working-directory "$project"

@@ -1,0 +1,24 @@
+# The Terminal (17) in the stand-in's project: a release build fails (Amity offers to
+# explain), a second pane beside it shows the history, a second tab is in the other
+# project, and the divider stands where the reference has it.
+type cargo build --release
+key Return
+wait 12
+key ctrl+shift+t
+type cd ../seed-shop
+key Return
+wait 1
+key ctrl+Page_Up
+key ctrl+shift+d
+wait 2
+type git log --graph --oneline --all
+key Return
+wait 2
+pointer 720,400
+press
+pointer 780,400
+pointer 830,400
+release
+wait 1
+pointer 1000,600
+wait 1

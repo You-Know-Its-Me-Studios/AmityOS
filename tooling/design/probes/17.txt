@@ -1,0 +1,15 @@
+# The Terminal (17) in the stand-in computer's projects. What the shells show is the
+# stand-in's: the first line of the second pane is measured for where it begins and how
+# high it stands; Amity's card stands above the prompt, which is lower or higher with the
+# output, so it is not measured here.
+17 corner 60,28 tl
+17 v 1100 20 820 1
+17 h 92 60 1390 1
+17 text 84,48,100,62
+17 words 104,45,180,62
+17 text 1275,43,1295,60
+17 text 1312,43,1330,60
+17 text 1345,43,1365,60
+17 words 845,90,1150,108
+17 words 70,782,100,797
+17 wordsr 1200,782,1370,797
