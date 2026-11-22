@@ -7,6 +7,7 @@
 
 mod app;
 mod calendar;
+mod capture;
 mod channel;
 mod crash;
 mod debug;

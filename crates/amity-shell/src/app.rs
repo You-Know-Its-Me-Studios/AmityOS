@@ -342,6 +342,30 @@ pub enum Message {
     /// chosen, the snap layouts asked for at a point, Super with an arrow, a press on
     /// nothing.
     OverviewSpace(u64),
+    /// The capture tool (screenshot 26): a mode, the pointer moved, pressed and released,
+    /// the timer, the folders and one of them, Amity, Copy, Capture, recording (a region
+    /// or the screen), closing; the tool's surface is gone and the frame can be asked for;
+    /// a second of the timer or of a recording; the card's buttons.
+    CaptureMode(crate::capture::Mode),
+    CapturePointer(iced::Point),
+    CapturePress,
+    CaptureRelease,
+    CaptureTimer,
+    CaptureFolders,
+    CaptureFolder(String),
+    CaptureAskAmity,
+    CaptureCopy,
+    CaptureTake,
+    CaptureRecord(bool),
+    CloseCapture,
+    CaptureSend,
+    CaptureSecond,
+    CaptureAnswered(Option<Asked>),
+    CaptureCopied(Result<String, String>),
+    CardOpen,
+    CardShare,
+    CloseCard(u64),
+    StopRecording,
     OverviewNew,
     OverviewChose(u64),
     OverviewSnap(u64, iced::Point),
@@ -518,6 +542,23 @@ pub struct Shell {
     /// as the compositor was told.
     menu: Option<menu::Menu>,
     menu_surface: Option<window::Id>,
+    /// The capture tool (screenshot 26): its surface and state, what a press is moving, the
+    /// pointer, the region it keeps between uses, what is being captured, the card of the
+    /// last capture (alone on its own surface when the tool is closed), the pill shown
+    /// while the timer runs or a recording is made, and the recording.
+    capture_surface: Option<window::Id>,
+    capture_tool: Option<crate::surface::capture::Tool>,
+    capture_drag: Option<crate::capture::Drag>,
+    capture_pointer: Point,
+    capture_region: Option<iced::Rectangle>,
+    capture_job: Option<CaptureJob>,
+    capture_card: Option<(crate::surface::capture::Card, PathBuf, u64)>,
+    capture_serial: u64,
+    card_surface: Option<window::Id>,
+    pill_surface: Option<window::Id>,
+    pill: Option<(String, bool)>,
+    countdown: u8,
+    recording: Option<(PathBuf, std::time::Instant)>,
     /// The workspace overview (screenshot 10) and its surface; the snap layouts and theirs.
     overview_surface: Option<window::Id>,
     overview: Option<crate::overview::Open>,
@@ -666,6 +707,72 @@ fn minute_ticks() -> impl Stream<Item = Message> {
         }
         std::future::pending::<()>().await;
     })
+}
+
+/// What a capture is taken for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapturePurpose {
+    Save,
+    Copy,
+    Ask,
+}
+
+/// A capture being taken: what of the screen, for what, and the folder it is saved in.
+#[derive(Clone, Debug)]
+pub struct CaptureJob {
+    area: iced::Rectangle,
+    purpose: CapturePurpose,
+    folder: String,
+}
+
+/// `message` after `milliseconds`.
+fn later(milliseconds: u64, message: Message) -> Task<Message> {
+    Task::perform(
+        async move {
+            let (sender, receiver) = iced::futures::channel::oneshot::channel();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(milliseconds));
+                let _ = sender.send(());
+            });
+            let _ = receiver.await;
+        },
+        move |()| message.clone(),
+    )
+}
+
+/// Puts `bytes` of `kind` on the clipboard with `wl-copy` (a separate program), which keeps
+/// offering them after it is started; `done` is said when it worked.
+fn copy_to_clipboard(kind: &'static str, bytes: Vec<u8>, done: &'static str) -> Task<Message> {
+    on_worker(
+        move || {
+            Some((|| -> Result<String, String> {
+                use std::io::Write;
+                let mut child = std::process::Command::new("wl-copy")
+                    .args(["--type", kind])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(|error| match error.kind() {
+                        std::io::ErrorKind::NotFound => "wl-clipboard is not installed".to_owned(),
+                        _ => error.to_string(),
+                    })?;
+                child
+                    .stdin
+                    .take()
+                    .ok_or_else(|| "wl-copy has no input".to_owned())?
+                    .write_all(&bytes)
+                    .map_err(|error| error.to_string())?;
+                let status = child.wait().map_err(|error| error.to_string())?;
+                if status.success() {
+                    Ok(done.to_owned())
+                } else {
+                    Err("wl-copy could not reach the clipboard".to_owned())
+                }
+            })())
+        },
+        |result| Message::CaptureCopied(result.unwrap_or_else(|| Err("That did not finish.".to_owned()))),
+    )
 }
 
 fn surface_keys(event: iced::Event, status: event::Status, id: window::Id) -> Option<Message> {
@@ -1023,6 +1130,19 @@ impl Shell {
             identify_left: 0,
             menu: None,
             menu_surface: None,
+            capture_surface: None,
+            capture_tool: None,
+            capture_drag: None,
+            capture_pointer: Point::ORIGIN,
+            capture_region: None,
+            capture_job: None,
+            capture_card: None,
+            capture_serial: 0,
+            card_surface: None,
+            pill_surface: None,
+            pill: None,
+            countdown: 0,
+            recording: None,
             overview_surface: None,
             overview: None,
             snap_surface: None,
@@ -2113,6 +2233,393 @@ impl Shell {
                 eprintln!("amity-shell: {} did not start again: {error}", entry.name);
             }
         }
+    }
+
+    /// Opens the capture tool (screenshot 26) on the screen the pointer is on, with the region
+    /// it had last, over the desktop veiled around the region.
+    fn open_capture(&mut self) -> Task<Message> {
+        if self.capture_surface.is_some() {
+            return Task::none();
+        }
+        let close = Task::batch([
+            self.close_menu(),
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+            self.close_control(),
+            self.close_snap(),
+            self.close_overview(),
+        ]);
+        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+        let settings = amity_config::Screenshots::load();
+        self.capture_tool = Some(crate::surface::capture::Tool {
+            mode: crate::capture::Mode::Region,
+            region: self
+                .capture_region
+                .unwrap_or_else(|| crate::capture::first_region(screen)),
+            window: None,
+            timer: settings.timer,
+            folder: settings.folder,
+            folders_open: false,
+        });
+        self.capture_drag = None;
+        // The card is shown on the tool's surface while it is open.
+        let card = match self.card_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        };
+        let id = window::Id::unique();
+        self.capture_surface = Some(id);
+        let taskbar = self.place_taskbar(false);
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-capture".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, card, taskbar, open])
+    }
+
+    fn close_capture(&mut self) -> Task<Message> {
+        self.capture_tool = None;
+        self.capture_drag = None;
+        let tool = match self.capture_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        };
+        // The card of the last capture stays a moment on its own.
+        let card = if self.capture_card.is_some() {
+            self.show_card()
+        } else {
+            Task::none()
+        };
+        Task::batch([tool, card, self.place_taskbar(false)])
+    }
+
+    /// In the window mode: the visible workspace's window under the pointer.
+    fn capture_hover(&mut self) {
+        let point = self.capture_pointer;
+        let visible = self.visible_space();
+        let found = self
+            .windows
+            .iter()
+            .filter(|window| window.space == visible && !window.minimized)
+            .find_map(|window| {
+                let [x, y, width, height] = window.place?;
+                let place = iced::Rectangle::new(
+                    Point::new(x as f32, y as f32),
+                    iced::Size::new(width as f32, height as f32),
+                );
+                place.contains(point).then_some((window.id, place))
+            });
+        if let Some(tool) = &mut self.capture_tool {
+            if tool.mode == crate::capture::Mode::Window {
+                tool.window = found;
+            }
+        }
+    }
+
+    /// What the tool would capture now: the region, the window under the pointer or the
+    /// whole screen.
+    fn capture_area(&self) -> Option<iced::Rectangle> {
+        let tool = self.capture_tool.as_ref()?;
+        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+        match tool.mode {
+            crate::capture::Mode::Region => {
+                Some(tool.region).filter(|region| crate::capture::usable(*region))
+            }
+            crate::capture::Mode::Window => tool.window.map(|(_, place)| place),
+            crate::capture::Mode::FullScreen => Some(iced::Rectangle::new(Point::ORIGIN, screen)),
+        }
+    }
+
+    /// Takes a capture: the tool closes, the timer (if any) runs, then the compositor is
+    /// asked for the frame.
+    fn start_capture(&mut self, purpose: CapturePurpose) -> Task<Message> {
+        let Some(area) = self.capture_area() else {
+            return Task::none();
+        };
+        let settings = amity_config::Screenshots::load();
+        let timer = self.capture_tool.as_ref().map_or(0, |tool| tool.timer);
+        self.capture_job = Some(CaptureJob {
+            area,
+            purpose,
+            folder: settings.folder,
+        });
+        let close = self.close_capture_quietly();
+        if timer > 0 && purpose == CapturePurpose::Save {
+            self.countdown = timer;
+            let pill = self.show_pill(format!("Capturing in {timer} s"), false);
+            return Task::batch([close, pill, later(1000, Message::CaptureSecond)]);
+        }
+        // The tool's surface is gone from the screen before the frame is drawn.
+        Task::batch([close, later(250, Message::CaptureSend)])
+    }
+
+    /// Closes the tool without showing the card alone.
+    fn close_capture_quietly(&mut self) -> Task<Message> {
+        self.capture_tool = None;
+        self.capture_drag = None;
+        let tool = match self.capture_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        };
+        // The taskbar is back before the frame is taken.
+        Task::batch([tool, self.place_taskbar(false)])
+    }
+
+    /// A second of the timer, or of a recording.
+    fn capture_second(&mut self) -> Task<Message> {
+        if let Some((_, started)) = &self.recording {
+            let seconds = started.elapsed().as_secs();
+            if self.pill.as_ref().is_some_and(|(_, recording)| *recording) {
+                self.pill = Some((format!("Recording {}:{:02}", seconds / 60, seconds % 60), true));
+            }
+            return later(1000, Message::CaptureSecond);
+        }
+        if self.countdown > 1 {
+            self.countdown -= 1;
+            self.pill = Some((format!("Capturing in {} s", self.countdown), false));
+            return later(1000, Message::CaptureSecond);
+        }
+        self.countdown = 0;
+        let pill = self.close_pill();
+        Task::batch([pill, later(250, Message::CaptureSend)])
+    }
+
+    /// The compositor wrote the frame: it is cut to the area and saved, copied or sent to
+    /// Amity.
+    fn captured(&mut self, frame: PathBuf, width: u32, height: u32, error: Option<String>) -> Task<Message> {
+        let Some(job) = self.capture_job.take() else {
+            return Task::none();
+        };
+        if let Some(error) = error {
+            return self.say_not_made("The screenshot", error);
+        }
+        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+        let bytes = match std::fs::read(&frame) {
+            Ok(bytes) => bytes,
+            Err(error) => return self.say_not_made("The screenshot", error.to_string()),
+        };
+        let _ = std::fs::remove_file(&frame);
+        let Some((frame_width, _, pixels)) = crate::capture::read_ppm(&bytes) else {
+            return self.say_not_made("The screenshot", "the frame could not be read".to_owned());
+        };
+        let part = crate::capture::in_pixels(job.area, screen, (width, height), false);
+        let picture = crate::capture::cut(pixels, frame_width, part);
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let now = chrono::Local::now();
+        use chrono::Timelike;
+        match job.purpose {
+            CapturePurpose::Save => {
+                let folder = amity_config::Screenshots {
+                    folder: job.folder,
+                    timer: 0,
+                }
+                .folder_in(&home);
+                if let Err(error) = std::fs::create_dir_all(&folder) {
+                    return self.say_not_made("The screenshot", format!("{}: {error}", folder.display()));
+                }
+                let path = crate::capture::file_name(&folder, "shot", now.hour(), now.minute(), "png");
+                if let Err(error) = picture.save(&path) {
+                    return self.say_not_made("The screenshot", format!("{}: {error}", path.display()));
+                }
+                let card = crate::surface::capture::Card {
+                    title: "Screenshot saved",
+                    path: crate::capture::shown_path(&path, &home),
+                    picture: Some(image::Handle::from_path(&path)),
+                    recording: false,
+                };
+                self.capture_serial += 1;
+                self.capture_card = Some((card, path, self.capture_serial));
+                self.show_card()
+            }
+            CapturePurpose::Copy => {
+                let mut png = Vec::new();
+                if let Err(error) =
+                    picture.write_to(&mut std::io::Cursor::new(&mut png), ::image::ImageFormat::Png)
+                {
+                    return self.say_not_made("The screenshot", error.to_string());
+                }
+                copy_to_clipboard("image/png", png, "The screenshot is on the clipboard")
+            }
+            CapturePurpose::Ask => {
+                let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
+                    return Task::none();
+                };
+                let path =
+                    runtime
+                        .join("amityos")
+                        .join(format!("asked-{:02}{:02}.png", now.hour(), now.minute()));
+                if let Err(error) = picture.save(&path) {
+                    return self.say_not_made("The screenshot", error.to_string());
+                }
+                let request = amityd::Request {
+                    text: "What is in this screenshot?".to_owned(),
+                    workspace: None,
+                    folder: None,
+                    attachment: Some(path),
+                };
+                on_worker(
+                    move || {
+                        let result = amityd::provider().ask(&request);
+                        Some(Asked { request, result })
+                    },
+                    Message::CaptureAnswered,
+                )
+            }
+        }
+    }
+
+    /// Starts a recording of the screen or of the region; the pill shows how long it runs
+    /// and stops it.
+    fn start_recording(&mut self, region: bool) -> Task<Message> {
+        let area = if region { self.capture_area() } else { None };
+        if region && area.is_none() {
+            return Task::none();
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let folder = amity_config::Screenshots::load().folder_in(&home);
+        if let Err(error) = std::fs::create_dir_all(&folder) {
+            return self.say_not_made("The recording", format!("{}: {error}", folder.display()));
+        }
+        let now = chrono::Local::now();
+        use chrono::Timelike;
+        let path = crate::capture::file_name(&folder, "recording", now.hour(), now.minute(), "mp4");
+        let close = self.close_capture_quietly();
+        channel::send(&ShellMessage::Record {
+            path: path.display().to_string(),
+            region: area.map(|area| {
+                [
+                    area.x.round() as i32,
+                    area.y.round() as i32,
+                    area.width.round() as i32,
+                    area.height.round() as i32,
+                ]
+            }),
+        });
+        self.recording = Some((path, std::time::Instant::now()));
+        let pill = self.show_pill("Recording 0:00".to_owned(), true);
+        Task::batch([close, pill, later(1000, Message::CaptureSecond)])
+    }
+
+    /// A recording ended.
+    fn recorded(&mut self, path: PathBuf, error: Option<String>) -> Task<Message> {
+        self.recording = None;
+        let pill = self.close_pill();
+        if let Some(error) = error {
+            return Task::batch([pill, self.say_not_made("The recording", error)]);
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let card = crate::surface::capture::Card {
+            title: "Recording saved",
+            path: crate::capture::shown_path(&path, &home),
+            picture: None,
+            recording: true,
+        };
+        self.capture_serial += 1;
+        self.capture_card = Some((card, path, self.capture_serial));
+        Task::batch([pill, self.show_card()])
+    }
+
+    /// The card of the last capture on its own surface at the top right, for a few seconds.
+    fn show_card(&mut self) -> Task<Message> {
+        let Some((_, _, serial)) = &self.capture_card else {
+            return Task::none();
+        };
+        let serial = *serial;
+        let hide = later(8000, Message::CloseCard(serial));
+        if self.card_surface.is_some() || self.capture_surface.is_some() {
+            return hide;
+        }
+        let id = window::Id::unique();
+        self.card_surface = Some(id);
+        let size = crate::surface::capture::CARD;
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((size.width as u32, size.height as u32)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Right,
+                exclusive_zone: None,
+                margin: Some((24, 24, 0, 0)),
+                keyboard_interactivity: KeyboardInteractivity::None,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-capture-card".to_owned()),
+            },
+            id,
+        });
+        Task::batch([open, hide])
+    }
+
+    fn close_card(&mut self) -> Task<Message> {
+        match self.card_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// The pill at the top of the screen.
+    fn show_pill(&mut self, words: String, recording: bool) -> Task<Message> {
+        self.pill = Some((words, recording));
+        if self.pill_surface.is_some() {
+            return Task::none();
+        }
+        let id = window::Id::unique();
+        self.pill_surface = Some(id);
+        Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((260, 44)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top,
+                exclusive_zone: None,
+                margin: Some((16, 0, 0, 0)),
+                keyboard_interactivity: KeyboardInteractivity::None,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-capture-pill".to_owned()),
+            },
+            id,
+        })
+    }
+
+    fn close_pill(&mut self) -> Task<Message> {
+        self.pill = None;
+        match self.pill_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// The capture tool's state for tests (debug state).
+    pub fn capture_state(&self) -> serde_json::Value {
+        let rectangle = |bounds: &iced::Rectangle| [bounds.x, bounds.y, bounds.width, bounds.height];
+        serde_json::json!({
+            "tool": self.capture_tool.as_ref().map(|tool| serde_json::json!({
+                "mode": format!("{:?}", tool.mode),
+                "region": rectangle(&tool.region),
+                "window": tool.window.map(|(id, place)| (id, rectangle(&place))),
+                "timer": tool.timer,
+                "folder": tool.folder,
+                "folders_open": tool.folders_open,
+            })),
+            "card": self.capture_card.as_ref().map(|(card, path, _)| serde_json::json!({
+                "title": card.title, "shown": card.path, "path": path, "alone": self.card_surface.is_some(),
+            })),
+            "pill": self.pill.as_ref().map(|(words, _)| words.clone()),
+            "recording": self.recording.as_ref().map(|(path, _)| path.clone()),
+        })
     }
 
     /// Opens the workspace overview (screenshot 10) on the screen the pointer is on: a
@@ -3350,6 +3857,30 @@ impl Shell {
                 }
                 None => space().into(),
             }
+        } else if Some(id) == self.capture_surface {
+            match &self.capture_tool {
+                Some(tool) => {
+                    let card = self.capture_card.as_ref().map(|(card, _, _)| card);
+                    let shown = match (tool.mode, tool.window) {
+                        (crate::capture::Mode::Window, Some((_, place))) => place,
+                        _ => tool.region,
+                    };
+                    let words = format!("{} × {}", shown.width.round(), shown.height.round());
+                    responsive(move |size| crate::surface::capture::view(tool, card, words.clone(), size))
+                        .into()
+                }
+                None => space().into(),
+            }
+        } else if Some(id) == self.card_surface {
+            match &self.capture_card {
+                Some((card, _, _)) => crate::surface::capture::card_alone(card),
+                None => space().into(),
+            }
+        } else if Some(id) == self.pill_surface {
+            match &self.pill {
+                Some((words, recording)) => crate::surface::capture::pill(words.clone(), *recording),
+                None => space().into(),
+            }
         } else if Some(id) == self.overview_surface {
             match &self.overview {
                 Some(open) => {
@@ -3732,8 +4263,12 @@ impl Shell {
     /// Shows or hides the taskbar as the settings and the focused window ask, and puts
     /// it at its edge. `force` sends the placement even when nothing changed here.
     fn place_taskbar(&mut self, force: bool) -> Task<Message> {
-        let wanted = should_hide_taskbar(self.appearance.taskbar_auto_hide, &self.windows, self.focused)
-            && !self.taskbar_revealed;
+        // While the capture tool is open its tool bar takes the taskbar's place (screenshot
+        // 26): the bar steps aside, keeping its room so that windows keep their size.
+        let capturing = self.capture_surface.is_some();
+        let wanted = (should_hide_taskbar(self.appearance.taskbar_auto_hide, &self.windows, self.focused)
+            && !self.taskbar_revealed)
+            || capturing;
         if wanted == self.taskbar_hidden && !force {
             return Task::none();
         }
@@ -3741,7 +4276,13 @@ impl Shell {
         let position = self.appearance.taskbar_position;
         let (anchor, margin, zone) = taskbar_placement(position, wanted);
         // Brought back over a maximized window, the bar must not push the window aside.
-        let zone = if self.taskbar_revealed { 0 } else { zone };
+        let zone = if capturing {
+            taskbar_placement(position, false).2
+        } else if self.taskbar_revealed {
+            0
+        } else {
+            zone
+        };
         let id = self.taskbar;
         let mut tasks = vec![
             Task::done(Message::AnchorChange { id, anchor }),
@@ -3749,7 +4290,7 @@ impl Shell {
             Task::done(Message::ExclusiveZoneChange { id, zone_size: zone }),
         ];
         // While the bar is hidden, a strip at its edge waits for the pointer.
-        let needs_strip = wanted || self.taskbar_revealed;
+        let needs_strip = (wanted && !capturing) || self.taskbar_revealed;
         match (needs_strip, self.reveal_strip) {
             (true, None) => {
                 let strip = window::Id::unique();
@@ -4296,6 +4837,7 @@ impl Shell {
     /// of the shell takes the keyboard.
     fn keyboard_surface(&self) -> Option<window::Id> {
         self.snap_surface
+            .or(self.capture_surface)
             .or(self.crash_surface)
             .or(self.menu_surface)
             .or(self.power_surface)
@@ -4353,6 +4895,22 @@ impl Shell {
                     }
                 }
                 CompositorMessage::StepWorkspace { step } => self.step_workspace(step),
+                CompositorMessage::Screenshot => {
+                    if self.recording.is_some() {
+                        self.update(Message::StopRecording)
+                    } else if self.capture_surface.is_some() {
+                        self.close_capture()
+                    } else {
+                        self.open_capture()
+                    }
+                }
+                CompositorMessage::Captured {
+                    path,
+                    width,
+                    height,
+                    error,
+                } => self.captured(PathBuf::from(path), width, height, error),
+                CompositorMessage::Recorded { path, error } => self.recorded(PathBuf::from(path), error),
                 CompositorMessage::SnapLayouts { id, place } => self.snap_layouts_asked(id, place),
                 CompositorMessage::Dismiss => {
                     let launcher = self.close_launcher();
@@ -4563,6 +5121,18 @@ impl Shell {
                     self.crash_surface = None;
                     self.crash = None;
                 }
+                let mut taskbar = Task::none();
+                if Some(id) == self.capture_surface {
+                    self.capture_surface = None;
+                    self.capture_tool = None;
+                    taskbar = self.place_taskbar(false);
+                }
+                if Some(id) == self.card_surface {
+                    self.card_surface = None;
+                }
+                if Some(id) == self.pill_surface {
+                    self.pill_surface = None;
+                }
                 if Some(id) == self.overview_surface {
                     self.overview_surface = None;
                     if self.overview.take().is_some() {
@@ -4579,7 +5149,7 @@ impl Shell {
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
                 }
-                Task::none()
+                taskbar
             }
             Message::AppPressed(index) => {
                 match self.bar.apps.get(index).map(|button| button.press.clone()) {
@@ -5226,6 +5796,187 @@ impl Shell {
             Message::OverviewStep(step) if self.overview.is_some() => self.step_workspace(step),
             Message::OverviewStep(_) => Task::none(),
             Message::CloseOverview => self.close_overview(),
+            Message::CaptureMode(mode) => {
+                if let Some(tool) = &mut self.capture_tool {
+                    tool.mode = mode;
+                    tool.folders_open = false;
+                    tool.window = None;
+                }
+                if mode == crate::capture::Mode::Window {
+                    self.capture_hover();
+                }
+                Task::none()
+            }
+            Message::CapturePointer(point) => {
+                self.capture_pointer = point;
+                let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+                if let (Some(tool), Some(drag)) = (&mut self.capture_tool, self.capture_drag) {
+                    tool.region = crate::capture::dragged(tool.region, drag, point, screen);
+                }
+                self.capture_hover();
+                Task::none()
+            }
+            Message::CapturePress => {
+                let point = self.capture_pointer;
+                let Some(tool) = &mut self.capture_tool else {
+                    return Task::none();
+                };
+                if tool.folders_open {
+                    tool.folders_open = false;
+                    return Task::none();
+                }
+                match tool.mode {
+                    crate::capture::Mode::Region => {
+                        self.capture_drag = Some(crate::capture::press(tool.region, point));
+                        Task::none()
+                    }
+                    // A press on a window takes it.
+                    crate::capture::Mode::Window if tool.window.is_some() => {
+                        self.update(Message::CaptureTake)
+                    }
+                    _ => Task::none(),
+                }
+            }
+            Message::CaptureRelease => {
+                self.capture_drag = None;
+                if let Some(tool) = &mut self.capture_tool {
+                    if !crate::capture::usable(tool.region) {
+                        let screen = self.screen.unwrap_or(iced::Size::new(1440.0, 900.0));
+                        tool.region = self
+                            .capture_region
+                            .unwrap_or_else(|| crate::capture::first_region(screen));
+                    }
+                    self.capture_region = Some(tool.region);
+                }
+                Task::none()
+            }
+            Message::CaptureTimer => {
+                if let Some(tool) = &mut self.capture_tool {
+                    tool.timer = amity_config::Screenshots::next_timer(tool.timer);
+                    let stored = amity_config::Screenshots {
+                        timer: tool.timer,
+                        ..amity_config::Screenshots::load()
+                    };
+                    if let Err(error) = stored.save() {
+                        eprintln!("amity-shell: the capture timer was not kept: {error}");
+                    }
+                }
+                Task::none()
+            }
+            Message::CaptureFolders => {
+                if let Some(tool) = &mut self.capture_tool {
+                    tool.folders_open = !tool.folders_open;
+                }
+                Task::none()
+            }
+            Message::CaptureFolder(folder) => {
+                if let Some(tool) = &mut self.capture_tool {
+                    tool.folder = folder.clone();
+                    tool.folders_open = false;
+                    let stored = amity_config::Screenshots {
+                        folder,
+                        ..amity_config::Screenshots::load()
+                    };
+                    if let Err(error) = stored.save() {
+                        eprintln!("amity-shell: the capture folder was not kept: {error}");
+                    }
+                }
+                Task::none()
+            }
+            Message::CaptureTake => self.start_capture(CapturePurpose::Save),
+            Message::CaptureCopy => self.start_capture(CapturePurpose::Copy),
+            Message::CaptureAskAmity => self.start_capture(CapturePurpose::Ask),
+            Message::CaptureRecord(region) => self.start_recording(region),
+            Message::CloseCapture => self.close_capture(),
+            Message::CaptureSecond => self.capture_second(),
+            Message::CaptureSend => {
+                let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
+                    self.capture_job = None;
+                    return self
+                        .say_not_made("The screenshot", "the session has no runtime folder".to_owned());
+                };
+                let folder = runtime.join("amityos");
+                let _ = std::fs::create_dir_all(&folder);
+                channel::send(&ShellMessage::Capture {
+                    path: folder.join("capture.ppm").display().to_string(),
+                });
+                Task::none()
+            }
+            Message::CaptureAnswered(asked) => {
+                match asked {
+                    Some(Asked {
+                        result: Ok(reply), ..
+                    }) => {
+                        self.tell(
+                            ToastKind::Information,
+                            "Amity",
+                            reply.text,
+                            &[("Dismiss", "dismiss")],
+                        );
+                    }
+                    Some(Asked {
+                        result: Err(error), ..
+                    }) => {
+                        self.tell(
+                            ToastKind::Failure,
+                            "Amity could not be asked",
+                            error.to_string(),
+                            &[("Dismiss", "dismiss")],
+                        );
+                    }
+                    None => {}
+                }
+                self.sync_toast_surface()
+            }
+            Message::CaptureCopied(result) => {
+                match result {
+                    Ok(what) => self.tell(ToastKind::Success, &what, String::new(), &[]),
+                    Err(error) => self.tell(
+                        ToastKind::Failure,
+                        "Nothing was copied",
+                        error,
+                        &[("Dismiss", "dismiss")],
+                    ),
+                };
+                self.sync_toast_surface()
+            }
+            Message::CardOpen => {
+                let Some((_, path, _)) = &self.capture_card else {
+                    return Task::none();
+                };
+                let path = path.clone();
+                let close = self.close_card();
+                Task::batch([close, self.open_path(&path)])
+            }
+            Message::CardShare => {
+                let Some((_, path, _)) = &self.capture_card else {
+                    return Task::none();
+                };
+                // A file is shared by being on the clipboard, to be pasted where it goes.
+                let uri = format!("file://{}\n", path.display());
+                let copy =
+                    copy_to_clipboard("text/uri-list", uri.into_bytes(), "The file is on the clipboard");
+                Task::batch([self.close_card(), copy])
+            }
+            Message::CloseCard(serial) => {
+                if self
+                    .capture_card
+                    .as_ref()
+                    .is_some_and(|(_, _, shown)| *shown == serial)
+                    && self.capture_surface.is_none()
+                {
+                    self.close_card()
+                } else {
+                    Task::none()
+                }
+            }
+            Message::StopRecording => {
+                if self.recording.is_some() {
+                    channel::send(&ShellMessage::StopRecording);
+                    self.pill = Some(("Saving the recording…".to_owned(), false));
+                }
+                Task::none()
+            }
             Message::SnapHover(hovered) => {
                 if let Some(picker) = &mut self.snap {
                     picker.hovered = hovered;
@@ -5587,6 +6338,20 @@ impl Shell {
                     _ => Task::none(),
                 }
             }
+            Message::Key(id, key) if Some(id) == self.capture_surface => match key {
+                Key::Named(Named::Escape) => {
+                    if self.capture_tool.as_ref().is_some_and(|tool| tool.folders_open) {
+                        if let Some(tool) = &mut self.capture_tool {
+                            tool.folders_open = false;
+                        }
+                        Task::none()
+                    } else {
+                        self.close_capture()
+                    }
+                }
+                Key::Named(Named::Enter) => self.update(Message::CaptureTake),
+                _ => Task::none(),
+            },
             Message::Key(id, key) if Some(id) == self.snap_surface => match key {
                 Key::Named(Named::Escape) => self.close_snap(),
                 _ => Task::none(),

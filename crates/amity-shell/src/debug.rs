@@ -183,6 +183,7 @@ pub fn state(shell: &Shell) -> Value {
         "identified": shell.identified(),
         "workspace": shell.workspace_titles(),
         "overview": shell.overview_state(),
+        "capture": shell.capture_state(),
         "snap": shell.snap_state(),
         "crash": shell.crash_dialog().map(|dialog| json!({
             "name": dialog.name,
