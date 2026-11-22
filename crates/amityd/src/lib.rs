@@ -24,7 +24,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 /// Who answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     /// Amity Cloud itself. Nothing returns this yet.
     Cloud,
@@ -33,7 +34,8 @@ pub enum Source {
 }
 
 /// Whether Amity can be reached.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Link {
     Connected,
     /// The computer has no way to the service (design screenshot 15).
@@ -43,7 +45,7 @@ pub enum Link {
 }
 
 /// The account that is signed in to Amity Cloud.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub user: String,
     pub plan: String,
@@ -51,7 +53,7 @@ pub struct Account {
 
 /// What the interface shows about the link: Settings > Amity, Settings > About, the
 /// taskbar.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub source: Source,
     pub link: Link,
@@ -90,13 +92,14 @@ impl Request {
 }
 
 /// An answer to a request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
     pub source: Source,
     pub text: String,
     /// What Amity proposes to do in the request's folder, in order. AmityOS does each
     /// only as the user's permissions say (Settings > Amity), and the user can take it
     /// back. The stand-in proposes nothing.
+    #[serde(default)]
     pub proposals: Vec<Proposal>,
 }
 
@@ -113,7 +116,8 @@ pub enum Proposal {
 }
 
 /// Why a request was not answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Error {
     /// There is nothing in the request.
     EmptyRequest,
@@ -246,10 +250,23 @@ impl Provider for StandIn {
 }
 
 /// The provider this build of AmityOS has: the stand-in, as there is no Amity Cloud.
-/// What is sent to it is written to the activity log.
+/// Requests go through the daemon (`amityd`, [`wire`]) when it runs, so that one process
+/// talks to Amity Cloud for the whole session; without it, straight to the provider.
+/// What is sent is written to the activity log either way.
 pub fn provider() -> Box<dyn Provider> {
+    match wire::socket_path().filter(|path| path.exists()) {
+        Some(path) if std::env::var_os(wire::DIRECT_ENV).is_none() => Box::new(wire::ThroughDaemon { path }),
+        _ => direct_provider(),
+    }
+}
+
+/// The provider itself, without the daemon: what the daemon uses.
+pub fn direct_provider() -> Box<dyn Provider> {
     Box::new(Logged(StandIn::from_environment()))
 }
+
+pub mod explain;
+pub mod wire;
 
 /// A provider whose requests are written to the activity log ([`ActivityLog`]).
 pub struct Logged<P: Provider>(pub P);

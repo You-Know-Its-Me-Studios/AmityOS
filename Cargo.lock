@@ -325,6 +325,7 @@ version = "0.1.0"
 dependencies = [
  "amity-apps",
  "amity-spaces",
+ "amityd",
  "serde",
  "serde_json",
  "sha2",
@@ -356,6 +357,16 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "amityd-service"
+version = "0.1.0"
+dependencies = [
+ "amityd",
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]
