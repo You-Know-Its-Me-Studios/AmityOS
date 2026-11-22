@@ -65,7 +65,11 @@ remove it from that set; the gate then fails until the crates that need it are r
 
 ### Patched third-party code in this repository
 
-None. (Phase 3 carried a patched copy of softbuffer for the software renderer; it was removed when
+| Code | Licence | Where | The change |
+|---|---|---|---|
+| layershellev 0.19.1 | MIT (`third_party/layershellev/LICENSE`) | `third_party/layershellev`, used in place of the published crate through `[patch.crates-io]` | A key goes to the surface that has the keyboard, not to the surface that was created or pressed last: what was typed into a dialog of the shell was lost as soon as a notification appeared beside it. Described in `third_party/layershellev/AMITY.md`; the changed places are marked in the source. |
+
+(Phase 3 carried a patched copy of softbuffer for the software renderer; it was removed when
 the shell moved to wgpu in Phase 4.)
 
 ### System libraries loaded at run time (dynamic linking)

@@ -209,10 +209,30 @@ PY
     click 1385 856
     check "so does a second press on the clock" shows 'calendar is None'
     closed
+    # The notification's button takes it away: no notification is on the screen now.
+    click 1176 103
+    check "the notification's button takes it away" shows 'toasts == []'
     click 1385 856
     opened
     key super+space
     check "the launcher takes the calendar's place" shows 'calendar is None and launcher is not None'
+
+    # --- keys go to the dialog that has the keyboard, whatever appears beside it
+    # A notification that appears while the launcher is open is a new surface of the
+    # shell. The toolkit used to hand everything typed to the surface that was made
+    # last: the launcher's field got no more of it.
+    shows 'comp["keyboard_focus"] == "layer:amity-launcher"' >/dev/null
+    sleep 0.6
+    request "/type?ab" >/dev/null
+    check "typing goes to the launcher's field" shows 'launcher["query"] == "ab"'
+    key ctrl+alt+t
+    check "a notification appears while the launcher is open" \
+        shows 'toasts == ["A terminal could not be started"] and launcher is not None'
+    sleep 0.5
+    request "/type?cd" >/dev/null
+    check "and what is typed after it still goes to the launcher's field" shows 'launcher["query"] == "abcd"'
+    key Escape
+    check "Escape still closes the launcher" shows 'launcher is None'
 
     kill "$compositor" 2>/dev/null
     wait "$compositor" 2>/dev/null

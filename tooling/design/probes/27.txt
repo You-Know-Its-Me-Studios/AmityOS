@@ -8,7 +8,9 @@
 27 corner 932,49 tl
 27 corner 1312,93 br
 27 text 944,60,968,84
-27 text 970,58,1100,84
+# The field has the keyboard in the running build: its caret stands before the first
+# letter at times. The words are measured from their second letter on.
+27 text 984,58,1100,84
 27 corner 1332,49 tl
 27 text 1340,58,1368,84
 # The cards

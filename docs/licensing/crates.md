@@ -150,7 +150,7 @@ For a crate offered under several licences, "Used under" is the one AmityOS take
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 | MIT | named in the brief | amity-shell |  |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 | MIT | named in the brief | amity-gallery, amity-settings, amity-shell |  |
 | kurbo | 0.11.3 | Apache-2.0 OR MIT | Apache-2.0 | named in the brief | amity-gallery, amity-settings, amity-shell |  |
-| layershellev | 0.19.1 | MIT | MIT | named in the brief | amity-shell |  |
+| layershellev | 0.19.1 | MIT | MIT | named in the brief | amity-shell | vendored in this repository with a patch |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp |  |
 | libc | 0.2.191 | MIT OR Apache-2.0 | MIT | named in the brief | amity-comp, amity-gallery, amity-settings, amity-shell |  |
 | libdisplay-info | 0.3.0 | MIT | MIT | named in the brief | amity-comp |  |
