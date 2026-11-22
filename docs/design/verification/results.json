@@ -51,9 +51,9 @@
   "14": {
     "reference": "14 - Shut Down & Restart.png",
     "comparison": "14-shut-down-restart.jpg",
-    "mean_difference": 6.818,
-    "percent_over_8": 17.87,
-    "percent_over_32": 2.33
+    "mean_difference": 5.321,
+    "percent_over_8": 8.36,
+    "percent_over_32": 2.18
   },
   "15": {
     "reference": "15 - Amity Offline.png",
