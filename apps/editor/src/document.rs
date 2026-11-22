@@ -394,6 +394,20 @@ pub fn tilde(folder: &Path) -> String {
     }
 }
 
+/// A file name from what a document starts with: its first heading or line, in small
+/// letters joined by hyphens ("# Planting notes" gives "planting-notes.md").
+pub fn name_from_text(text: &str) -> Option<String> {
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let words: Vec<String> = first
+        .trim_start_matches('#')
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(6)
+        .map(str::to_lowercase)
+        .collect();
+    (!words.is_empty()).then(|| format!("{}.md", words.join("-")))
+}
+
 /// Where an untitled document is saved: the first free "Untitled.md" in ~/Documents (the
 /// Open and Save dialog, screenshot 21, is not built yet).
 pub fn untitled_path(name: &str) -> Option<PathBuf> {
@@ -419,6 +433,19 @@ mod tests {
         assert_eq!(words("# Plan — spring\n\n- [ ] Water the basil (daily)\n"), 6);
         assert_eq!(words(""), 0);
         assert_eq!(words("  -  #  [x] "), 0);
+    }
+
+    #[test]
+    fn untitled_documents_are_named_after_their_heading() {
+        assert_eq!(
+            name_from_text("\n# Planting notes\n\nbody").as_deref(),
+            Some("planting-notes.md")
+        );
+        assert_eq!(
+            name_from_text("Shopping: eggs, flour").as_deref(),
+            Some("shopping-eggs-flour.md")
+        );
+        assert_eq!(name_from_text("  \n ## \n"), None);
     }
 
     #[test]

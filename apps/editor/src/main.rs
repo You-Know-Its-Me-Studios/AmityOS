@@ -170,9 +170,19 @@ enum Choice {
     Cancel,
 }
 
+/// What the file chooser was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Choosing {
+    Open,
+    /// The place of the document at this index.
+    SaveAs(usize),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shortcut {
     Save,
+    SaveAs,
+    Open,
     Close,
     Undo,
     Redo,
@@ -205,6 +215,8 @@ enum Message {
     Dismiss,
     CloseRequested,
     Close(Choice),
+    /// The file chooser's answer: the files to open, or where to save a document.
+    Chosen(Choosing, Result<Option<Vec<PathBuf>>, String>),
     Told,
 }
 
@@ -509,6 +521,57 @@ impl Editor {
                 iced::widget::operation::focus(SOURCE_ID)
             }
             Message::Close(choice) => self.close(choice),
+            Message::Chosen(_, Err(problem)) => {
+                self.notice = Some((problem, std::time::Instant::now()));
+                Task::none()
+            }
+            Message::Chosen(_, Ok(None)) => iced::widget::operation::focus(SOURCE_ID),
+            Message::Chosen(Choosing::Open, Ok(Some(paths))) => {
+                for path in paths {
+                    if let Some(index) = self
+                        .documents
+                        .iter()
+                        .position(|document| document.path.as_deref() == Some(path.as_path()))
+                    {
+                        self.active = index;
+                        continue;
+                    }
+                    match Document::open(&path) {
+                        Ok(document) => {
+                            self.documents.push(document);
+                            self.active = self.documents.len() - 1;
+                        }
+                        Err(problem) => self.notice = Some((problem, std::time::Instant::now())),
+                    }
+                }
+                self.amity = Amity::Tools;
+                Task::batch([
+                    self.sync_unsaved(self.active),
+                    iced::widget::operation::focus(SOURCE_ID),
+                ])
+            }
+            Message::Chosen(Choosing::SaveAs(index), Ok(Some(paths))) => {
+                let Some(path) = paths.into_iter().next().filter(|_| index < self.documents.len()) else {
+                    return Task::none();
+                };
+                let mut tasks = Vec::new();
+                let document = &mut self.documents[index];
+                if document.told {
+                    // The shell knew it by its old name.
+                    document.told = false;
+                    if let Some(connection) = self.service.clone() {
+                        tasks.push(Task::perform(service::saved(connection, document.name()), |_| {
+                            Message::Told
+                        }));
+                    }
+                }
+                document.forget_changes();
+                document.set_path(path);
+                let (_, task) = self.save(index);
+                tasks.push(task);
+                tasks.push(iced::widget::operation::focus(SOURCE_ID));
+                Task::batch(tasks)
+            }
             Message::Told => Task::none(),
         }
     }
@@ -556,9 +619,33 @@ impl Editor {
             };
         }
         match shortcut {
+            // An untitled document is given its place first.
+            Shortcut::Save if self.document().path.is_none() && self.service.is_some() => {
+                self.save_as(self.active)
+            }
             Shortcut::Save => {
                 let (_, task) = self.save(self.active);
                 task
+            }
+            Shortcut::SaveAs => self.save_as(self.active),
+            Shortcut::Open => {
+                let Some(connection) = self.service.clone() else {
+                    self.notice = Some((
+                        "Files are opened through the session bus, which is not there.".to_owned(),
+                        std::time::Instant::now(),
+                    ));
+                    return Task::none();
+                };
+                let folder = self
+                    .document()
+                    .path
+                    .as_deref()
+                    .and_then(|path| path.parent())
+                    .map(|folder| folder.to_owned());
+                Task::perform(
+                    service::choose(connection, service::Choose::Open { folder }),
+                    |result| Message::Chosen(Choosing::Open, result),
+                )
             }
             Shortcut::Close => {
                 if self.document().modified {
@@ -602,6 +689,32 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// Asks the file chooser where to save a document.
+    fn save_as(&mut self, index: usize) -> Task<Message> {
+        let Some(connection) = self.service.clone() else {
+            let (_, task) = self.save(index);
+            return task;
+        };
+        let document = &self.documents[index];
+        let name = match &document.path {
+            Some(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            None => document::name_from_text(&document.text())
+                .unwrap_or_else(|| format!("{}.md", document.name())),
+        };
+        let folder = document
+            .path
+            .as_deref()
+            .and_then(|path| path.parent())
+            .map(|folder| folder.to_owned());
+        Task::perform(
+            service::choose(connection, service::Choose::SaveAs { name, folder }),
+            move |result| Message::Chosen(Choosing::SaveAs(index), result),
+        )
     }
 
     /// Saves a document; an untitled one gets a file in ~/Documents. Whether it was saved.
@@ -1536,19 +1649,26 @@ fn shortcut(event: iced::Event, _status: iced::event::Status, _window: iced::win
     let iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
         return None;
     };
-    let shortcut = match key.as_ref() {
-        Key::Named(Named::Escape) => Shortcut::Escape,
+    // With Shift held a letter comes as a capital.
+    let letter = match key.as_ref() {
+        Key::Character(letter) => letter.to_lowercase(),
+        _ => String::new(),
+    };
+    let shortcut = match (key.as_ref(), letter.as_str()) {
+        (Key::Named(Named::Escape), _) => Shortcut::Escape,
         _ if !modifiers.command() => return None,
-        Key::Character("s") => Shortcut::Save,
-        Key::Character("w") => Shortcut::Close,
-        Key::Character("z") if modifiers.shift() => Shortcut::Redo,
-        Key::Character("z") => Shortcut::Undo,
-        Key::Character("y") => Shortcut::Redo,
-        Key::Character("n") => Shortcut::New,
-        Key::Named(Named::Tab) if modifiers.shift() => Shortcut::PreviousTab,
-        Key::Named(Named::Tab) => Shortcut::NextTab,
-        Key::Named(Named::PageDown) => Shortcut::NextTab,
-        Key::Named(Named::PageUp) => Shortcut::PreviousTab,
+        (_, "s") if modifiers.shift() => Shortcut::SaveAs,
+        (_, "s") => Shortcut::Save,
+        (_, "o") => Shortcut::Open,
+        (_, "w") => Shortcut::Close,
+        (_, "z") if modifiers.shift() => Shortcut::Redo,
+        (_, "z") => Shortcut::Undo,
+        (_, "y") => Shortcut::Redo,
+        (_, "n") => Shortcut::New,
+        (Key::Named(Named::Tab), _) if modifiers.shift() => Shortcut::PreviousTab,
+        (Key::Named(Named::Tab), _) => Shortcut::NextTab,
+        (Key::Named(Named::PageDown), _) => Shortcut::NextTab,
+        (Key::Named(Named::PageUp), _) => Shortcut::PreviousTab,
         _ => return None,
     };
     Some(Message::Key(shortcut))
