@@ -283,6 +283,16 @@ pub struct Amity {
     pub control_windows: bool,
     pub remember_context: bool,
     pub clipboard_and_screen: bool,
+    /// Settings > Privacy & permissions (design screenshot 34): how many days Amity Cloud
+    /// keeps conversations (0: until they are deleted), and whether it may use them to
+    /// improve Amity.
+    pub history_days: u32,
+    pub improve_amity: bool,
+}
+
+impl Amity {
+    /// The lengths of history offered, in days; 0 keeps it until it is deleted.
+    pub const HISTORY_DAYS: [u32; 5] = [7, 30, 90, 365, 0];
 }
 
 impl Default for Amity {
@@ -294,6 +304,8 @@ impl Default for Amity {
             control_windows: true,
             remember_context: true,
             clipboard_and_screen: false,
+            history_days: 30,
+            improve_amity: false,
         }
     }
 }
