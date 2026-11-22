@@ -96,6 +96,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "amity-browser"
+version = "0.1.0"
+dependencies = [
+ "amity-ui",
+ "amityd",
+ "iced",
+ "image",
+ "serde_json",
+]
+
+[[package]]
 name = "amity-chat"
 version = "0.1.0"
 dependencies = [
