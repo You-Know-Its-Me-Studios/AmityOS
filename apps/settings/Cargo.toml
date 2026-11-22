@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+amity-apps = { path = "../../crates/amity-apps" }
 amity-config = { path = "../../crates/amity-config" }
 amity-fs = { path = "../../crates/amity-fs" }
 amity-net = { path = "../../crates/amity-net" }

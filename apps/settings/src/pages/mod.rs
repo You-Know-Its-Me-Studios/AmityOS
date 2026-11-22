@@ -6,6 +6,7 @@ pub mod appearance;
 pub mod developer;
 pub mod keyboard;
 pub mod network;
+pub mod sound;
 pub mod storage;
 
 use amity_ui::{

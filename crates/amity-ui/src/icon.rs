@@ -162,6 +162,8 @@ icons! {
     GridPlus => "own/grid-plus",
     GridRound => "own/grid-round",
     Keyboard => "own/keyboard",
+    // A microphone without its stand: the input of Settings > Sound (screenshot 32).
+    MicHead => "own/mic",
     Prompt => "own/prompt",
     // A filled triangle: "play" in Settings > Sound (screenshot 32).
     PlayFilled => "own/play-filled",

@@ -6,6 +6,7 @@
 mod connection;
 mod developer;
 mod pages;
+mod sound;
 mod system;
 
 use amity_ui::{
@@ -59,6 +60,7 @@ pub enum Message {
     Storage(pages::storage::Message),
     Developer(pages::developer::Message),
     Network(pages::network::Message),
+    Sound(pages::sound::Message),
     Keyboard(pages::keyboard::Message),
 }
 
@@ -71,6 +73,7 @@ struct Settings {
     storage: pages::storage::Model,
     developer: pages::developer::Model,
     network: pages::network::Model,
+    sound: pages::sound::Model,
     keyboard: pages::keyboard::Model,
 }
 
@@ -111,6 +114,7 @@ impl Settings {
             storage: pages::storage::Model::load(),
             developer: pages::developer::Model::load(),
             network: pages::network::Model::load(),
+            sound: pages::sound::Model::load(),
             keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
@@ -128,6 +132,7 @@ impl Settings {
             "page": self.page.name(),
             "keyboard": self.keyboard.state(),
             "network": (self.page == Page::Network).then(|| self.network.state()),
+            "sound": (self.page == Page::Sound).then(|| self.sound.state()),
         });
         // In one step, so that a reader never sees half of it.
         let path = std::path::PathBuf::from(path);
@@ -150,6 +155,15 @@ impl Settings {
             // What the network page shows is read again every three seconds.
             iced::time::every(std::time::Duration::from_secs(3))
                 .map(|_| Message::Network(pages::network::Message::Tick))
+        } else if self.page == Page::Sound {
+            // The sound server is read every three seconds; the meters move ten times a
+            // second.
+            iced::Subscription::batch([
+                iced::time::every(std::time::Duration::from_secs(3))
+                    .map(|_| Message::Sound(pages::sound::Message::Tick)),
+                iced::time::every(std::time::Duration::from_millis(100))
+                    .map(|_| Message::Sound(pages::sound::Message::Level)),
+            ])
         } else {
             iced::Subscription::none()
         }
@@ -161,6 +175,7 @@ impl Settings {
             Page::Storage => self.storage.shown().map(Message::Storage),
             Page::Developer => self.developer.shown().map(Message::Developer),
             Page::Network => self.network.shown().map(Message::Network),
+            Page::Sound => self.sound.shown().map(Message::Sound),
             _ => Task::none(),
         }
     }
@@ -184,6 +199,10 @@ impl Settings {
                 } else {
                     Task::none()
                 };
+                // The sound page's meters stop when it is left.
+                if self.page == Page::Sound && page != Page::Sound {
+                    self.sound.hidden();
+                }
                 self.page = page;
                 return Task::batch([left, self.entered(page)]);
             }
@@ -194,6 +213,7 @@ impl Settings {
             Message::Storage(message) => return self.storage.update(message).map(Message::Storage),
             Message::Developer(message) => return self.developer.update(message).map(Message::Developer),
             Message::Network(message) => return self.network.update(message).map(Message::Network),
+            Message::Sound(message) => return self.sound.update(message).map(Message::Sound),
             Message::Keyboard(message) => return self.keyboard.update(message).map(Message::Keyboard),
         }
         Task::none()
@@ -254,6 +274,7 @@ impl Settings {
             Page::Storage => pages::storage::view(&self.storage).map(Message::Storage),
             Page::Developer => pages::developer::view(&self.developer).map(Message::Developer),
             Page::Network => pages::network::view(&self.network).map(Message::Network),
+            Page::Sound => pages::sound::view(&self.sound).map(Message::Sound),
             Page::Keyboard => pages::keyboard::view(&self.keyboard).map(Message::Keyboard),
             other => pages::placeholder(other),
         };

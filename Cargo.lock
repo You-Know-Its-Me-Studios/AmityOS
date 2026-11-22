@@ -126,6 +126,7 @@ version = "0.1.0"
 name = "amity-settings"
 version = "0.1.0"
 dependencies = [
+ "amity-apps",
  "amity-config",
  "amity-fs",
  "amity-net",
