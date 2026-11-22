@@ -360,6 +360,20 @@ strengthened for contrast, see section 9).
 - **Status bar:** height 28, fill `raised`, 1 px `separator` above, `caption` text in
   `muted` (17, 19).
 - **Sidebar:** width 260 in Settings, fill `sunken`, 1 px `separator` at the right (07).
+- **Settings > Network & Wi-Fi (31):** the title row 36 with "Wi-Fi" (14 px in `body`)
+  and a switch 12 after it at the right. 20 below: the connected network's card, 86
+  high, radius 16; an icon tile 48 (accent at 22%, radius 12) with the Wi-Fi symbol 24
+  in `violet_soft`; the name 17 px in weight 600, a 7 px `success` dot and "Connected"
+  12 px in `success_text`; under them the address, security and band in the 13 px code
+  face in `muted`; "Signal" and "Link speed" 12 px in `muted` over 15 px values in
+  weight 600, starting 94 and 81.5 before "Details" (outlined, 36 high). 20 below: the
+  accent card of Amity Cloud, fainter than elsewhere (the accent at 7%, border
+  `violet_mid` at 30%), 65 high, the emblem 26, the title 14 px in weight 500, a
+  6 px dot and the state 13 px in the state's colour, "Test" (outlined, 32 high). 20
+  below: two columns 419 wide, 20 apart, each an `overline` heading and 10 below it a
+  card: kept networks in rows 41 high (16 at the left, names 14 px, "Auto-join" 12 px
+  in `muted`), and the connections in rows 54 high (15.5 at the sides, titles 14 px,
+  lines 12 px in `muted`, outlined buttons 32 high, a dropdown 30 high, switches).
 
 Applications draw their own frame, so each can have the layout its screenshot shows
 (tabs in the title row for Terminal, a toolbar for Files). Windows of other

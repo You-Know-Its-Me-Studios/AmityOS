@@ -69,6 +69,13 @@
     "percent_over_8": 2.53,
     "percent_over_32": 1.62
   },
+  "31": {
+    "reference": "31 - Settings - Network & Wi-Fi.png",
+    "comparison": "31-settings-network-wi-fi.jpg",
+    "mean_difference": 2.615,
+    "percent_over_8": 2.62,
+    "percent_over_32": 1.87
+  },
   "33": {
     "reference": "33 - Settings - Keyboard & Shortcuts.png",
     "comparison": "33-settings-keyboard-shortcuts.jpg",
