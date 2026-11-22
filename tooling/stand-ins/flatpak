@@ -61,11 +61,11 @@ elif arguments[:2] == ['override', '--user'] and len(arguments) == 4:
             break
     else:
         sys.exit(1)
-elif arguments[:2] == ['remotes', '--user']:
+elif arguments[:1] == ['remotes']:
     remote = state.get('remote')
     if remote:
-        print(f"{remote['name']}\t{remote['title']}\t{remote['url']}")
-elif arguments[:2] == ['remote-info', '--user']:
+        print(f"{remote['name']}\t{remote['title']}\t{remote['url']}\t{remote.get('installation', 'system')}")
+elif arguments[:1] == ['remote-info'] and arguments[1] in ('--user', '--system'):
     remote = state.get('remote') or {}
     rest = [a for a in arguments[2:] if not a.startswith('--')]
     if len(rest) != 2 or rest[0] != remote.get('name'):
@@ -86,7 +86,7 @@ elif arguments[:2] == ['remote-info', '--user']:
         print(f"   Version: {offered['version']}")
         print(f"  Download: {offered['download']}")
         print(f" Installed: {offered['installed']}")
-elif arguments[:1] == ['install'] and '--user' in arguments:
+elif arguments[:1] == ['install'] and ('--user' in arguments or '--system' in arguments):
     remote = state.get('remote') or {}
     identifier = arguments[-1]
     offered = next((a for a in remote.get('apps', []) if a['id'] == identifier), None)

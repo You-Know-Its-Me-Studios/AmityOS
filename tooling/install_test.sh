@@ -131,8 +131,8 @@ PY
     check "a press on its switch turns the microphone off" \
         shows 'dialog["asks"][2][2] is False and dialog["asks"][0][2] is True'
     key Return
-    check "Enter installs it for the user, then takes back the sound with an override" \
-        shows 'any(line == "install --user --noninteractive -y flathub org.standin.Mosaic" for line in asked) and asked[-1] == "override --user --nosocket=pulseaudio org.standin.Mosaic"'
+    check "Enter installs it from the system's remote, then takes back the sound with the user's override" \
+        shows 'any(line == "install --system --noninteractive -y flathub org.standin.Mosaic" for line in asked) and asked[-1] == "override --user --nosocket=pulseaudio org.standin.Mosaic"'
     check "the dialog closes and says it is installed" \
         shows 'dialog is None and "Mosaic is installed" in toasts and any(a["id"] == "org.standin.Mosaic" for a in flatpak["apps"])'
 

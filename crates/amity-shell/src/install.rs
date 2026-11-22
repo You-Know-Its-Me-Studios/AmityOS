@@ -49,6 +49,9 @@ pub struct Offer {
     pub id: String,
     /// The remote it comes from, or the `.flatpakref` file.
     pub remote: Option<String>,
+    /// Whether the remote is the system's (the image's Flathub is): the application is then
+    /// installed for all users, which polkit lets an administrator do.
+    pub system: bool,
     pub file: Option<PathBuf>,
     pub name: String,
     pub summary: String,
@@ -324,11 +327,11 @@ pub fn flatpak_arch() -> &'static str {
     }
 }
 
-/// Flatpak's command line that installs the offer for the user.
+/// Flatpak's command line that installs the offer: in the installation its remote is in.
 pub fn install_command(offer: &Offer) -> Vec<String> {
     let mut command = vec![
         "install".to_owned(),
-        "--user".to_owned(),
+        if offer.system { "--system" } else { "--user" }.to_owned(),
         "--noninteractive".to_owned(),
         "-y".to_owned(),
     ];
@@ -405,25 +408,53 @@ fn words(arguments: &[&str]) -> Vec<String> {
     arguments.iter().map(|word| (*word).to_owned()).collect()
 }
 
-/// The user's remotes: name, title and address.
-fn remotes() -> Vec<(String, String, String)> {
-    flatpak(&words(&["remotes", "--user", "--columns=name,title,url"]))
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| {
-                    let mut columns = line.split(char::from(9));
-                    let name = columns.next()?.trim().to_owned();
-                    let title = columns.next().unwrap_or("").trim().to_owned();
-                    let url = columns.next().unwrap_or("").trim().to_owned();
-                    (!name.is_empty()).then_some((name, title, url))
-                })
-                .collect()
+/// A remote: its name, title, address and whether it is the system's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remote {
+    pub name: String,
+    pub title: String,
+    pub url: String,
+    pub system: bool,
+}
+
+/// The remotes of `flatpak remotes --columns=name,title,url,options`.
+pub fn parse_remotes(text: &str) -> Vec<Remote> {
+    text.lines()
+        .filter_map(|line| {
+            let mut columns = line.split(char::from(9));
+            let name = columns.next()?.trim().to_owned();
+            let title = columns.next().unwrap_or("").trim().to_owned();
+            let url = columns.next().unwrap_or("").trim().to_owned();
+            let options = columns.next().unwrap_or("");
+            let system = !options.split(',').any(|option| option.trim() == "user");
+            (!name.is_empty()).then_some(Remote {
+                name,
+                title,
+                url,
+                system,
+            })
         })
+        .collect()
+}
+
+/// The user's and the system's remotes.
+fn remotes() -> Vec<Remote> {
+    flatpak(&words(&["remotes", "--columns=name,title,url,options"]))
+        .map(|text| parse_remotes(&text))
         .unwrap_or_default()
 }
 
+/// The option that names a remote's installation.
+fn installation(remote: &Remote) -> &'static str {
+    if remote.system {
+        "--system"
+    } else {
+        "--user"
+    }
+}
+
 /// What the dialog shows of `what`: a `.flatpakref` file, `remote/id` or an application's
-/// id (looked for in the user's remotes).
+/// id (looked for in the remotes).
 pub fn read(what: &str, home: &Path) -> Result<Offer, String> {
     let remotes = remotes();
     let mut offer = Offer::default();
@@ -434,12 +465,12 @@ pub fn read(what: &str, home: &Path) -> Result<Offer, String> {
         offer.id = id;
         offer.name = title.unwrap_or_else(|| offer.id.clone());
         offer.file = Some(path.to_path_buf());
-        // Its remote is known when one of the user's remotes has its address.
+        // Its remote is known when one of the remotes has its address.
         offer.remote = url.and_then(|url| {
             remotes
                 .iter()
-                .find(|(_, _, address)| address.trim_end_matches('/') == url.trim_end_matches('/'))
-                .map(|(name, _, _)| name.clone())
+                .find(|remote| remote.url.trim_end_matches('/') == url.trim_end_matches('/'))
+                .map(|remote| remote.name.clone())
         });
     } else {
         let (remote, id) = match what.split_once('/') {
@@ -454,15 +485,26 @@ pub fn read(what: &str, home: &Path) -> Result<Offer, String> {
         offer.remote = remote.or_else(|| {
             remotes
                 .iter()
-                .map(|(name, _, _)| name.clone())
-                .find(|name| flatpak(&words(&["remote-info", "--user", name, &offer.id])).is_ok())
+                .find(|remote| {
+                    flatpak(&words(&[
+                        "remote-info",
+                        installation(remote),
+                        &remote.name,
+                        &offer.id,
+                    ]))
+                    .is_ok()
+                })
+                .map(|remote| remote.name.clone())
         });
         if offer.remote.is_none() {
             return Err(format!("No remote offers {}", offer.id));
         }
     }
     if let Some(remote) = offer.remote.clone() {
-        let info = flatpak(&words(&["remote-info", "--user", &remote, &offer.id]))?;
+        let known = remotes.iter().find(|known| known.name == remote).cloned();
+        let place = known.as_ref().map_or("--user", installation);
+        offer.system = known.as_ref().is_some_and(|known| known.system) && offer.file.is_none();
+        let info = flatpak(&words(&["remote-info", place, &remote, &offer.id]))?;
         let (heading, fields) = parse_remote_info(&info);
         if let Some((name, summary)) = heading {
             offer.name = name;
@@ -473,20 +515,19 @@ pub fn read(what: &str, home: &Path) -> Result<Offer, String> {
         offer.size = field("Download");
         let metadata = flatpak(&words(&[
             "remote-info",
-            "--user",
+            place,
             "--show-metadata",
             &remote,
             &offer.id,
         ]))?;
         offer.asks = asks_of(&metadata);
-        offer.source = remotes
-            .iter()
-            .find(|(name, _, _)| *name == remote)
-            .map(|(name, title, _)| {
-                if title.is_empty() {
-                    name.clone()
+        offer.source = known
+            .as_ref()
+            .map(|known| {
+                if known.title.is_empty() {
+                    known.name.clone()
                 } else {
-                    title.clone()
+                    known.title.clone()
                 }
             })
             .unwrap_or_else(|| remote.clone());
@@ -622,6 +663,22 @@ mod tests {
                 "org.standin.Mosaic"
             ]
         );
+    }
+
+    #[test]
+    fn remotes_say_their_installation() {
+        let text = "flathub\tFlathub\thttps://dl.flathub.org/repo/\tsystem\nlocal\tMine\tfile:///srv/repo\tuser,no-gpg-verify\n";
+        let remotes = parse_remotes(text);
+        assert_eq!(remotes.len(), 2);
+        assert!(remotes[0].system && remotes[0].title == "Flathub");
+        assert!(!remotes[1].system && remotes[1].url == "file:///srv/repo");
+        let offer = Offer {
+            id: "org.standin.Mosaic".into(),
+            remote: Some("flathub".into()),
+            system: true,
+            ..Offer::default()
+        };
+        assert_eq!(install_command(&offer)[1], "--system");
     }
 
     #[test]
