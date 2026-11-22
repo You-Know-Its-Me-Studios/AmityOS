@@ -70,9 +70,25 @@ pub struct CommandLine {
     pub unit: Option<String>,
 }
 
+/// Where an application runs when that is not the session's default (`app.slice`,
+/// the forwarded variables, the user's home): the slice of a Space, the variables
+/// and folder of that Space, and a program that confines the application before it
+/// starts (`amity-space-run`, decision 0011).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    /// The slice the service runs in, such as `app-AmitySpace2.slice`.
+    pub slice: String,
+    /// Variables set after the forwarded ones; a later value wins.
+    pub environment: Vec<(String, String)>,
+    /// The working directory when the entry names none.
+    pub home: Option<PathBuf>,
+    /// Put in front of the application's command line.
+    pub wrapper: Vec<String>,
+}
+
 /// Makes an application ID safe to use inside a unit name. `-` separates the
 /// parts of the name, so it is replaced as well.
-fn unit_component(id: &str) -> String {
+pub fn unit_component(id: &str) -> String {
     let cleaned: String = id
         .chars()
         .map(|c| {
@@ -90,6 +106,16 @@ fn unit_component(id: &str) -> String {
         cleaned
     }
 }
+
+/// What an application's service runs when it has ended: it tells the shell, over the
+/// session bus, how it ended (systemd's `$SERVICE_RESULT`, `$EXIT_CODE` and
+/// `$EXIT_STATUS`; `%n` is the service's name). The `-` lets the service end well when
+/// the message cannot be sent.
+pub const SHELL_HOOK: &str = concat!(
+    "-dbus-send --session --type=method_call --dest=org.amityos.Shell ",
+    "/org/amityos/Shell org.amityos.Shell.AppEnded string:%n string:${SERVICE_RESULT} ",
+    "string:${EXIT_CODE} string:${EXIT_STATUS}"
+);
 
 /// `app-AmityOS-<id>-<unique>.service`
 pub fn unit_name(id: &str, unique: u64) -> String {
@@ -135,9 +161,26 @@ impl Launcher {
         targets: &[String],
         unique: u64,
     ) -> Result<CommandLine, LaunchError> {
+        self.command_line_in(entry, targets, unique, None)
+    }
+
+    /// Builds the command that starts `entry` in `place`, or as [`Self::command_line`]
+    /// does when there is none.
+    pub fn command_line_in(
+        &self,
+        entry: &DesktopEntry,
+        targets: &[String],
+        unique: u64,
+        place: Option<&Place>,
+    ) -> Result<CommandLine, LaunchError> {
         let mut application = expand_exec(entry, targets).map_err(LaunchError::Exec)?;
         if entry.terminal {
             let mut wrapped = self.terminal.clone();
+            wrapped.append(&mut application);
+            application = wrapped;
+        }
+        if let Some(place) = place {
+            let mut wrapped = place.wrapper.clone();
             wrapped.append(&mut application);
             application = wrapped;
         }
@@ -146,6 +189,7 @@ impl Launcher {
             .path
             .clone()
             .filter(|path| path.is_dir())
+            .or_else(|| place.and_then(|place| place.home.clone()))
             .or_else(|| self.home.clone());
 
         if !self.use_systemd {
@@ -164,16 +208,26 @@ impl Launcher {
             "--collect".into(),
             "--quiet".into(),
             format!("--unit={unit}"),
-            "--slice=app.slice".into(),
+            format!(
+                "--slice={}",
+                place.map_or("app.slice", |place| place.slice.as_str())
+            ),
             format!("--description={}", entry.name),
             // The application counts as running while any of its processes
             // does, so launchers that start the real program and exit work.
             "--property=ExitType=cgroup".into(),
+            // When it ends, the shell is told how (`SHELL_HOOK`): it says so when the
+            // application quit unexpectedly. A shell that is not there changes nothing.
+            format!("--property=ExecStopPost={SHELL_HOOK}"),
         ];
         if let Some(directory) = &working_directory {
             arguments.push(format!("--working-directory={}", directory.display()));
         }
-        for (name, value) in &self.environment {
+        for (name, value) in self
+            .environment
+            .iter()
+            .chain(place.iter().flat_map(|place| &place.environment))
+        {
             arguments.push(format!("--setenv={name}={value}"));
         }
         arguments.push("--".into());
@@ -189,7 +243,18 @@ impl Launcher {
     /// Starts `entry`. Returns once the program (or its service) was started;
     /// it does not wait for the application.
     pub fn launch(&self, entry: &DesktopEntry, targets: &[String]) -> Result<CommandLine, LaunchError> {
-        let line = self.command_line(entry, targets, unique_number())?;
+        self.launch_in(entry, targets, None)
+    }
+
+    /// Starts `entry` in `place` (a Space), or as [`Self::launch`] does when there is
+    /// none.
+    pub fn launch_in(
+        &self,
+        entry: &DesktopEntry,
+        targets: &[String],
+        place: Option<&Place>,
+    ) -> Result<CommandLine, LaunchError> {
+        let line = self.command_line_in(entry, targets, unique_number(), place)?;
         let mut command = Command::new(&line.program);
         command
             .args(&line.arguments)
@@ -201,7 +266,11 @@ impl Launcher {
             .process_group(0);
         // The shell's private sockets never reach applications.
         command.env_remove("WAYLAND_SOCKET").env_remove("AMITY_SHELL_FD");
-        for (name, value) in &self.environment {
+        for (name, value) in self
+            .environment
+            .iter()
+            .chain(place.iter().flat_map(|place| &place.environment))
+        {
             command.env(name, value);
         }
         if let Some(directory) = line.working_directory.as_ref().filter(|dir| dir.is_dir()) {
@@ -326,6 +395,7 @@ mod tests {
                 "--slice=app.slice",
                 "--description=Blender",
                 "--property=ExitType=cgroup",
+                "--property=ExecStopPost=-dbus-send --session --type=method_call --dest=org.amityos.Shell /org/amityos/Shell org.amityos.Shell.AppEnded string:%n string:${SERVICE_RESULT} string:${EXIT_CODE} string:${EXIT_STATUS}",
                 &format!("--working-directory={}", project.display()),
                 "--setenv=WAYLAND_DISPLAY=wayland-1",
                 "--setenv=DISPLAY=:0",
@@ -333,6 +403,59 @@ mod tests {
                 "blender",
                 "scene one.blend",
             ]
+        );
+    }
+
+    #[test]
+    fn an_application_in_a_place_runs_in_its_slice_with_its_wrapper() {
+        let place = Place {
+            slice: "app-AmitySpace2.slice".into(),
+            environment: vec![("HOME".into(), "/spaces/2/home".into())],
+            home: Some(PathBuf::from("/spaces/2/home")),
+            wrapper: vec!["amity-space-run".into(), "--".into()],
+        };
+        let editor = entry(
+            "org.gnome.TextEditor",
+            "Text Editor",
+            "gnome-text-editor %F",
+            false,
+        );
+        let line = launcher(true)
+            .command_line_in(&editor, &["notes.txt".to_string()], 3, Some(&place))
+            .unwrap();
+        assert_eq!(
+            line.arguments,
+            [
+                "--user",
+                "--collect",
+                "--quiet",
+                "--unit=app-AmityOS-org.gnome.TextEditor-3.service",
+                "--slice=app-AmitySpace2.slice",
+                "--description=Text Editor",
+                "--property=ExitType=cgroup",
+                "--property=ExecStopPost=-dbus-send --session --type=method_call --dest=org.amityos.Shell /org/amityos/Shell org.amityos.Shell.AppEnded string:%n string:${SERVICE_RESULT} string:${EXIT_CODE} string:${EXIT_STATUS}",
+                "--working-directory=/spaces/2/home",
+                "--setenv=WAYLAND_DISPLAY=wayland-1",
+                "--setenv=DISPLAY=:0",
+                "--setenv=HOME=/spaces/2/home",
+                "--",
+                "amity-space-run",
+                "--",
+                "gnome-text-editor",
+                "notes.txt",
+            ]
+        );
+        // Without a service manager the wrapper is the program.
+        let line = launcher(false)
+            .command_line_in(&editor, &[], 3, Some(&place))
+            .unwrap();
+        assert_eq!(line.program, "amity-space-run");
+        assert_eq!(line.arguments, ["--", "gnome-text-editor"]);
+        assert_eq!(line.working_directory, Some(PathBuf::from("/spaces/2/home")));
+        // No place: as before.
+        assert_eq!(
+            launcher(true).command_line_in(&editor, &[], 3, None).unwrap(),
+            launcher(true).command_line(&editor, &[], 3).unwrap()
         );
     }
 

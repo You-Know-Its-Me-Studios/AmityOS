@@ -11,7 +11,7 @@ pub mod launch;
 
 pub use desktop_entry::{application_dirs, load_catalogue, search, DesktopEntry, Environment};
 pub use icons::find_icon;
-pub use launch::{LaunchError, Launcher};
+pub use launch::{LaunchError, Launcher, Place};
 
 /// The applications installed for the current user, sorted by name.
 pub fn installed_applications() -> Vec<DesktopEntry> {
