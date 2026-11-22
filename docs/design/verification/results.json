@@ -69,6 +69,13 @@
     "percent_over_8": 1.59,
     "percent_over_32": 1.28
   },
+  "16": {
+    "reference": "16 - Amity Chat.png",
+    "comparison": "16-amity-chat.jpg",
+    "mean_difference": 9.988,
+    "percent_over_8": 14.83,
+    "percent_over_32": 9.81
+  },
   "17": {
     "reference": "17 - Terminal.png",
     "comparison": "17-terminal.jpg",
