@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""A stand-in for systemd's `updatectl`, for tests and captures on a machine without
+systemd-sysupdate: the running version, the newest published one and what was
+installed are in `updates.json` beside the file that AMITY_STANDIN_VOLUME names
+(tooling/stand-ins/computer.sh writes it). `check` says the newest version as updatectl
+does ("host  0.1.0 → 0.2.0"); `update` installs it into the other slot (the running
+version stays until a restart). What it was asked is written to `updatectl.log`."""
+import json
+import os
+import sys
+import time
+
+anchor = os.environ.get('AMITY_STANDIN_VOLUME', '')
+if not anchor:
+    sys.exit(1)
+folder = os.path.dirname(anchor)
+path = os.path.join(folder, 'updates.json')
+with open(os.path.join(folder, 'updatectl.log'), 'a', encoding='utf-8') as log:
+    log.write(' '.join(sys.argv[1:]) + '\n')
+state = json.load(open(path, encoding='utf-8'))
+newest = state.get('available')
+installed = state.get('installed')
+command = sys.argv[1:2]
+if command == ['check']:
+    if state.get('fail'):
+        print('Failed to check for updates: Network is unreachable', file=sys.stderr)
+        sys.exit(1)
+    if newest and newest != installed:
+        print('TARGET  UPDATE')
+        print(f"host    {state['current']} → {newest}")
+    else:
+        print('No updates available.')
+elif command == ['update']:
+    if not newest or newest == installed:
+        print('No updates available.', file=sys.stderr)
+        sys.exit(1)
+    time.sleep(float(state.get('takes', 0.5)))
+    state['installed'] = newest
+    json.dump(state, open(path, 'w', encoding='utf-8'))
+    print(f'Updated host to {newest}.')
+else:
+    sys.exit(1)

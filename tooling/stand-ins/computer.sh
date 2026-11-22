@@ -37,7 +37,18 @@ stand_in_computer() {
     echo 0.62 >"$folder/volume"
     install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" \
         "$stand_ins/pw-dump" "$stand_ins/pw-record" "$stand_ins/pw-play" "$stand_ins/coredumpctl" \
-        "$stand_ins/flatpak" "$folder/bin/"
+        "$stand_ins/flatpak" "$stand_ins/updatectl" "$folder/bin/"
+    # Updates: the running version, a newer one published with its notes (in the
+    # computer's own words), and the update definitions that name where it is.
+    mkdir -p "$folder/sysupdate.d" "$folder/updates"
+    printf 'NAME="AmityOS"\nID=amityos\nIMAGE_VERSION=0.1.0\n' >"$folder/os-release"
+    printf '[Transfer]\nVerify=yes\n\n[Source]\nType=url-file\nPath=file://%s/updates/\n\n[Target]\nPath=auto\n' \
+        "$folder" >"$folder/sysupdate.d/12-usr.transfer"
+    echo '{"current": "0.1.0", "available": "0.2.0", "installed": null}' >"$folder/updates.json"
+    cat >"$folder/updates/amityos_0.2.0.notes.json" <<'EOF'
+{"notes": ["Wi-Fi joins hidden networks", "Faster start after an update", "Settings remembers the last page"],
+ "size": 380000000, "url": "https://example.invalid/notes/0.2.0"}
+EOF
     # Flatpak: three sandboxed applications, what they may reach, and the answers the
     # user gave the desktop portals.
     cat >"$folder/flatpak.json" <<'EOF'
@@ -82,6 +93,7 @@ on_stand_in_computer() {
     local folder=$1; shift
     PATH="$folder/bin:$PATH" AMITY_STANDIN_NMCLI="$folder/nmcli.json" AMITY_STANDIN_VOLUME="$folder/volume" \
         AMITY_STANDIN_RFKILL="$folder/rfkill" AMITY_STANDIN_COREDUMP="$folder/coredump" \
+        AMITY_SYSUPDATE_DIR="$folder/sysupdate.d" AMITY_OS_RELEASE="$folder/os-release" \
         AMITY_STANDIN_BACKLIGHT="$folder/devices/backlight/intel_backlight/brightness" \
         exec python3 "$stand_ins/devices.py" "$folder/devices" -- "$@"
 }

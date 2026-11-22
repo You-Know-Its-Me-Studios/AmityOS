@@ -1,0 +1,73 @@
+# Settings > Updates (37). The versions, the size, the notes of the update, when the system
+# last checked and the history of updates are this system's: they are measured where they
+# begin or end.
+37 text 418,118,600,158
+37 wordsr 900,130,1280,152
+37 text 950,130,1074,152
+37 words 1074,130,1148,152
+37 text 1148,130,1280,152
+# The update that is waiting: an accent card
+37 corner 421,176 tl
+37 corner 1279,406 br
+37 v 1265 160 420 0.5
+37 p 1000,190
+# Its symbol tile
+37 corner 444,199 tl
+37 v 468 190 255 0.5
+37 h 223 440 500 0.5
+37 text 452,207,484,240
+# Title, version tag, size
+37 text 508,200,662,224
+37 corner 667,199 tl
+37 v 700 190 230 0.5
+37 h 202 660 785 0.5
+37 words 670,202,775,220
+37 words 780,202,960,222
+# The notes, one bullet each, 25 apart
+37 text 512,236,522,248
+37 words 526,233,1000,252
+37 text 512,261,522,273
+37 words 526,258,1000,277
+37 text 512,286,522,298
+37 words 526,283,1000,302
+37 text 512,311,522,323
+37 words 526,308,1000,327
+# Buttons and link
+37 corner 512,343 tl
+37 v 600 330 400 0.5
+37 text 520,352,668,374
+37 corner 682,343 tl
+37 h 350 670 870 0.5
+37 v 670 340 390 0.5
+37 text 690,352,850,374
+37 text 868,352,995,378
+37 v 900 370 384 0.5
+# Settings card: rows 64 apart
+37 corner 421,428 tl
+37 corner 1279,557 br
+37 v 1265 420 565 0.5
+37 text 436,444,700,462
+37 text 436,464,800,482
+37 h 461 1205 1265 1
+37 v 1236 450 480 0.5
+37 text 436,508,700,526
+37 text 436,528,800,546
+37 corner 1173,508 tl
+37 v 1200 500 560 0.5
+37 text 1180,516,1230,536
+37 text 1232,518,1250,532
+# UPDATE HISTORY: rows 42 apart
+37 text 418,580,600,596
+37 corner 421,605 tl
+37 corner 1279,733 br
+37 v 1265 600 740 0.5
+37 text 436,618,462,636
+37 text 466,615,532,637
+37 words 532,615,610,637
+37 wordsr 1100,617,1264,637
+37 text 436,661,462,679
+37 words 466,658,760,680
+37 wordsr 1100,660,1264,680
+37 text 436,703,462,721
+37 words 466,700,760,722
+37 wordsr 1100,702,1264,722
