@@ -127,6 +127,10 @@ pub fn state(shell: &Shell) -> Value {
             "offline": shell.taskbar().offline,
             "calendar_open": shell.taskbar().calendar_open,
         },
+        "desktop": shell.desktop_items().iter().map(|(name, selected)| json!({
+            "name": name,
+            "selected": selected,
+        })).collect::<Vec<_>>(),
         "kept_back": shell.kept_back(),
         "toasts": shell.toast_titles(),
     })

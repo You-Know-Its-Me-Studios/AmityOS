@@ -7,7 +7,7 @@ use amity_config::{Appearance, Settings as _, TaskbarPosition, Wallpaper};
 use amity_ipc::{
     CompositorMessage, GlassBlur, GlassRegion, GlassShadow, ShellMessage, SwitcherState, WindowInfo,
 };
-use amity_ui::theme;
+use amity_ui::{icon::Art, theme};
 use chrono::{DateTime, Local};
 use iced::{
     event,
@@ -24,9 +24,9 @@ use iced_layershell::{
 use crate::{
     channel,
     logic::{
-        application_name, clone_folder_name, ellipsize, has_default_route, initials, move_selection,
-        page_start, power_command, real_name, repository_address, task_action, task_order, terminal,
-        time_ago, tools, without_credentials,
+        application_name, clone_folder_name, desktop_entries, desktop_folder, ellipsize, has_default_route,
+        initials, move_selection, page_start, power_command, real_name, repository_address, task_action,
+        task_order, terminal, time_ago, tools, without_credentials,
     },
     model::{
         AmityLink, AppButton, CalendarState, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
@@ -84,6 +84,41 @@ fn home_directory() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|home| home.is_absolute() && home.parent().is_some())
+}
+
+/// How many entries of the Desktop folder are read at most.
+const DESKTOP_ITEMS: usize = 200;
+/// A second press on a desktop item within this time opens it.
+const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// When a folder was last changed: an entry added, removed or renamed.
+fn changed_at(folder: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(folder).ok()?.modified().ok()
+}
+
+/// Opens a file or folder with the application the system has for its kind
+/// (`xdg-open`). Returns what went wrong, if it did within a few seconds: that nothing
+/// opens the kind is known at once, and an application that is still there after that
+/// has opened it.
+fn open_with_the_system(path: &std::path::Path) -> Option<String> {
+    let mut opener = match std::process::Command::new("xdg-open").arg(path).spawn() {
+        Ok(opener) => opener,
+        Err(error) => return Some(format!("xdg-open: {error}")),
+    };
+    for _ in 0..50 {
+        match opener.try_wait() {
+            Ok(Some(status)) if status.success() => return None,
+            Ok(Some(_)) => return Some("nothing here opens it".to_owned()),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(error) => return Some(error.to_string()),
+        }
+    }
+    // Still running: it is the application itself. It is waited for, so that it does
+    // not stay behind when it ends.
+    std::thread::spawn(move || {
+        let _ = opener.wait();
+    });
+    None
 }
 
 /// Runs `work` on a thread of its own and delivers what it returns; a worker that dies
@@ -284,6 +319,10 @@ pub enum Message {
     Key(window::Id, Key),
     /// A desktop item was pressed, by its position.
     DesktopItemPressed(usize),
+    /// The desktop was pressed beside its items.
+    DesktopPressed,
+    /// Opening a desktop item ended: its name, and what went wrong, if anything.
+    ItemOpened(String, Option<String>),
     /// An action button of a notification: its id and the action's key.
     ToastAction(u32, String),
 }
@@ -382,7 +421,17 @@ pub struct Shell {
     trash_checked: Option<std::time::Instant>,
     /// The taskbar as shown: rebuilt whenever something it shows changes.
     bar: Taskbar,
+    /// What stands on the desktop: the home folder, and what is in the user's Desktop
+    /// folder as it was last read. The folder, and when it was last changed as far as
+    /// that reading knows: it is read again when that is no longer so.
     desktop: Vec<DesktopItem>,
+    /// The user's home directory, as the session names it.
+    home: Option<PathBuf>,
+    desktop_folder: Option<PathBuf>,
+    desktop_stamp: Option<std::time::SystemTime>,
+    /// The desktop item that was pressed last, and when: a second press soon after
+    /// opens it.
+    desktop_pressed: Option<(usize, std::time::Instant)>,
     toasts: Vec<Toast>,
     /// Where what the shell shows is written for tests (development only).
     state_file: Option<PathBuf>,
@@ -626,9 +675,14 @@ impl Shell {
             reveal_strip: None,
             trash_checked: None,
             desktop: Vec::new(),
+            home: home_directory(),
+            desktop_folder: None,
+            desktop_stamp: None,
+            desktop_pressed: None,
             toasts: Vec::new(),
             state_file: crate::debug::state_file(),
         };
+        shell.read_desktop();
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
             settings: NewLayerShellSettings {
@@ -1272,7 +1326,16 @@ impl Shell {
             // needs to say where a dialog on it stands.
             sensor(responsive(move |size| {
                 let rows = background::rows_for(size.height - reserved);
-                background::view(&self.backdrop, &self.desktop, rows, dim, icon_scale, top_inset)
+                // Items that would stand beyond the screen's right edge are not drawn.
+                let shown = (rows * background::columns_for(size.width)).min(self.desktop.len());
+                background::view(
+                    &self.backdrop,
+                    &self.desktop[..shown],
+                    rows,
+                    dim,
+                    icon_scale,
+                    top_inset,
+                )
             }))
             .on_show(Message::ScreenSized)
             .on_resize(Message::ScreenSized)
@@ -1344,6 +1407,14 @@ impl Shell {
         self.kept_back.len()
     }
 
+    /// What stands on the desktop: each item's name, and whether it is selected.
+    pub fn desktop_items(&self) -> Vec<(&str, bool)> {
+        self.desktop
+            .iter()
+            .map(|item| (item.name.as_str(), item.selected))
+            .collect()
+    }
+
     /// The titles of the notifications that are shown, the newest first.
     pub fn toast_titles(&self) -> Vec<&str> {
         self.toasts.iter().map(|toast| toast.title.as_str()).collect()
@@ -1357,6 +1428,81 @@ impl Shell {
             crate::debug::write(path, self);
         }
         task
+    }
+
+    /// Reads what stands on the desktop: the home folder, then what is in the user's
+    /// Desktop folder. What was selected stays selected if it is still there.
+    fn read_desktop(&mut self) {
+        let Some(home) = self.home.clone() else {
+            self.desktop.clear();
+            self.desktop_folder = None;
+            self.desktop_stamp = None;
+            return;
+        };
+        let selected = self
+            .desktop
+            .iter()
+            .find(|item| item.selected)
+            .and_then(|item| item.path.clone());
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|config| config.is_absolute())
+            .unwrap_or_else(|| home.join(".config"));
+        let named = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+        let folder = desktop_folder(&home, &named);
+        let mut items = vec![DesktopItem {
+            name: "Home".to_owned(),
+            picture: Picture::Art(Art::Home),
+            selected: false,
+            path: Some(home),
+        }];
+        if let Some(folder) = &folder {
+            items.extend(desktop_entries(folder, DESKTOP_ITEMS).into_iter().map(
+                |(name, path, is_folder)| DesktopItem {
+                    name,
+                    picture: Picture::Art(if is_folder { Art::Folder } else { Art::Document }),
+                    selected: false,
+                    path: Some(path),
+                },
+            ));
+        }
+        for item in &mut items {
+            item.selected = selected.is_some() && item.path == selected;
+        }
+        self.desktop_stamp = folder.as_deref().and_then(changed_at);
+        self.desktop_folder = folder;
+        self.desktop = items;
+        self.desktop_pressed = None;
+    }
+
+    /// Once a second: the desktop is read again when its folder has changed (an entry
+    /// was added, removed or renamed), or is there now and was not before.
+    fn watch_desktop(&mut self) {
+        if self.desktop_folder.as_deref().and_then(changed_at) != self.desktop_stamp {
+            self.read_desktop();
+        }
+    }
+
+    /// Opens a desktop item with the application that opens its kind, off the
+    /// interface's thread.
+    fn open_desktop_item(&mut self, index: usize) -> Task<Message> {
+        let Some((name, path)) = self
+            .desktop
+            .get(index)
+            .and_then(|item| Some((item.name.clone(), item.path.clone()?)))
+        else {
+            return Task::none();
+        };
+        Task::perform(
+            async move {
+                let (sender, receiver) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let _ = sender.send(open_with_the_system(&path));
+                });
+                receiver.await.ok().flatten()
+            },
+            move |problem| Message::ItemOpened(name.clone(), problem),
+        )
     }
 
     /// Rebuilds the taskbar from the session's state.
@@ -2041,8 +2187,10 @@ impl Shell {
                 Task::none()
             }
             Message::SettingsTick => {
-                // This tick comes once a second: the focus timer counts by it.
+                // This tick comes once a second: the focus timer counts by it, and the
+                // desktop looks whether its folder has changed.
                 let focus = self.second();
+                self.watch_desktop();
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
@@ -2490,8 +2638,39 @@ impl Shell {
                 for (position, item) in self.desktop.iter_mut().enumerate() {
                     item.selected = position == index;
                 }
+                // A second press on the same item soon after the first opens it.
+                let now = std::time::Instant::now();
+                let again = self
+                    .desktop_pressed
+                    .is_some_and(|(pressed, at)| pressed == index && now.duration_since(at) <= DOUBLE_PRESS);
+                if again {
+                    self.desktop_pressed = None;
+                    self.open_desktop_item(index)
+                } else {
+                    self.desktop_pressed = Some((index, now));
+                    Task::none()
+                }
+            }
+            Message::DesktopPressed => {
+                for item in &mut self.desktop {
+                    item.selected = false;
+                }
+                self.desktop_pressed = None;
                 Task::none()
             }
+            Message::ItemOpened(name, problem) => match problem {
+                Some(problem) => {
+                    eprintln!("amity-shell: {name} could not be opened: {problem}");
+                    self.notify(
+                        ToastKind::Failure,
+                        &format!("{} could not be opened", ellipsize(&name, 24)),
+                        ellipsize(&problem, 40),
+                        &[("Dismiss", "dismiss")],
+                    );
+                    self.sync_toast_surface()
+                }
+                None => Task::none(),
+            },
             Message::ToastAction(id, key) => {
                 self.toasts.retain(|toast| toast.id != id);
                 let answer = self
@@ -3007,6 +3186,78 @@ mod tests {
         // With no dialog open, a key is nobody's.
         let _ = shell.update(Message::Key(elsewhere, Key::Named(Named::Escape)));
         assert!(shell.calendar_state().is_none() && shell.launcher.is_none());
+    }
+
+    #[test]
+    fn the_desktop_shows_the_home_folder_and_what_is_in_the_desktop_folder() {
+        let home = std::env::temp_dir().join(format!("amity-desktop-shell-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("Desktop/photos")).unwrap();
+        std::fs::write(home.join("Desktop/notes.txt"), "x").unwrap();
+        let mut shell = session();
+        shell.home = Some(home.clone());
+        shell.read_desktop();
+        assert_eq!(
+            shell.desktop_items(),
+            [("Home", false), ("notes.txt", false), ("photos", false)]
+        );
+
+        // A press selects. What is selected stays selected when the folder is read
+        // again, wherever it then stands.
+        let _ = shell.update(Message::DesktopItemPressed(1));
+        assert_eq!(shell.desktop_items()[1], ("notes.txt", true));
+        std::fs::write(home.join("Desktop/a first.txt"), "x").unwrap();
+        // The folder's time of change has whole seconds on some file systems: the
+        // reading is asked for.
+        shell.desktop_stamp = None;
+        shell.watch_desktop();
+        assert_eq!(
+            shell.desktop_items(),
+            [
+                ("Home", false),
+                ("a first.txt", false),
+                ("notes.txt", true),
+                ("photos", false)
+            ]
+        );
+        // A press beside the items takes the selection away.
+        let _ = shell.update(Message::DesktopPressed);
+        assert!(shell.desktop_items().iter().all(|(_, selected)| !selected));
+
+        // A second press soon after the first opens the item, and is no first press.
+        let _ = shell.update(Message::DesktopItemPressed(3));
+        assert!(shell.desktop_pressed.is_some());
+        let _ = shell.update(Message::DesktopItemPressed(3));
+        assert!(shell.desktop_pressed.is_none());
+        // A press on another item is a first press, and so is a late second one.
+        let _ = shell.update(Message::DesktopItemPressed(2));
+        let _ = shell.update(Message::DesktopItemPressed(3));
+        assert_eq!(shell.desktop_pressed.map(|(index, _)| index), Some(3));
+        let long_ago = std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(2))
+            .unwrap();
+        shell.desktop_pressed = Some((3, long_ago));
+        let _ = shell.update(Message::DesktopItemPressed(3));
+        assert!(shell.desktop_pressed.is_some_and(|(_, at)| at > long_ago));
+
+        // What could not be opened is said; what was opened is not.
+        let _ = shell.update(Message::ItemOpened(
+            "photos".into(),
+            Some("nothing here opens it".into()),
+        ));
+        assert_eq!(shell.toast_titles(), ["photos could not be opened"]);
+        let _ = shell.update(Message::ItemOpened("notes.txt".into(), None));
+        assert_eq!(shell.toast_titles().len(), 1);
+
+        // Without a Desktop folder the home folder stands alone; without a home
+        // directory nothing does.
+        std::fs::remove_dir_all(home.join("Desktop")).unwrap();
+        shell.watch_desktop();
+        assert_eq!(shell.desktop_items(), [("Home", false)]);
+        shell.home = None;
+        shell.read_desktop();
+        assert!(shell.desktop_items().is_empty());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

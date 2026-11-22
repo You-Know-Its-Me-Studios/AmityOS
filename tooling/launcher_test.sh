@@ -19,6 +19,9 @@ main() {
     local home=$runtime/home marks=$runtime/marks tools=$runtime/bin status=0
     mkdir -p "$home/projects/web/src" "$home/projects/tool/src" "$home/Documents" \
         "$home/.local/share/applications" "$marks" "$tools" "$runtime/config" "$runtime/share"
+    # What stands on the desktop: a file and a folder in the Desktop folder.
+    mkdir -p "$home/Desktop/Pictures"
+    echo 'remember' >"$home/Desktop/notes.txt"
 
     # Two projects: one used two hours ago, one just now.
     echo '{ "name": "web-shop" }' >"$home/projects/web/package.json"
@@ -146,6 +149,32 @@ PY
     check "the taskbar says what answers for Amity: its stand-in" \
         shows 'taskbar["amity"] == "stand-in" and not taskbar["offline"]'
 
+    # --- the desktop: the home folder, and what is in the user's Desktop folder
+    check "the desktop shows the home folder and what is in the Desktop folder, by name" \
+        shows '[item["name"] for item in desktop] == ["Home", "notes.txt", "Pictures"]'
+    echo 'later' >"$home/Desktop/todo.txt"
+    check "a file that is put there appears within seconds" \
+        shows '[item["name"] for item in desktop] == ["Home", "notes.txt", "Pictures", "todo.txt"]'
+    # The items stand in a column from the top left, 104 apart: the second one's middle.
+    click 72,176
+    check "a press selects an item" shows '[item["selected"] for item in desktop] == [False, True, False, False]'
+    click 700,400
+    check "a press beside the items takes the selection away" shows 'not any(item["selected"] for item in desktop)'
+    # A second press soon after the first opens it. On a busy machine two presses can be
+    # further apart than that: the second is then a first one, and the next opens.
+    for _ in 1 2 3 4 5; do
+        click 72,176; click 72,176
+        sleep 0.7
+        [ -n "$(mark opened)" ] && break
+    done
+    check "a second press opens the item with what the system has for it ($(mark opened))" \
+        [ "$(mark opened)" = "$home/Desktop/notes.txt" ]
+    rm -f "$marks/opened"
+    rm -f "$home/Desktop/todo.txt"
+    check "a file that is taken away is gone from the desktop" \
+        shows '[item["name"] for item in desktop] == ["Home", "notes.txt", "Pictures"]'
+    click 700,400
+
     # --- the launcher asks Amity
     key super+space
     check "Super+Space opens the launcher, asking Amity, with the keyboard" \
@@ -264,8 +293,8 @@ PY
     echo offline >"$runtime/link"
     WAIT=20 check "within seconds the taskbar says that Amity is offline" \
         shows 'taskbar["offline"] and taskbar["amity"] == "offline"'
-    key super+space
-    shows 'launcher and comp["keyboard_focus"] == "layer:amity-launcher"' >/dev/null
+    # What is typed before the launcher's field has the keyboard is lost: wait for it.
+    open_launcher
     check "the launcher says so too" shows 'launcher["link"] == "offline"'
     type_text 'Explain%20the%20build%20error'
     key Return

@@ -6,3 +6,10 @@
 01 text 829,847,873,867
 01 text 881,847,929,867
 01 text 34,840,68,872
+# The items on the desktop: the home folder, and from the capture home's Desktop folder a
+# file in the third place and a folder in the fourth, where the reference has such too.
+01 text 20,24,124,80
+01 text 50,86,94,102
+01 text 20,238,124,290
+01 text 36,296,110,309
+01 text 20,336,124,392

@@ -24,9 +24,9 @@
 #
 # The session runs in a home directory that is made for the capture and removed after
 # it, so that a capture neither depends on nor changes anybody's files. It holds two
-# small projects and three calendars with events of today and tomorrow: lists that
-# would be empty in an empty home have rows to look at. Everything else on the screen is
-# what the programs read from this system.
+# small projects, three calendars with events of today and tomorrow, and a Desktop folder
+# with three folders and a file: lists that would be empty in an empty home have rows to
+# look at. Everything else on the screen is what the programs read from this system.
 #
 # The frame is written when everything asked for is on the screen and nothing has been
 # redrawn for a moment.
@@ -41,6 +41,9 @@ capture_home() {
     today=$(date +%Y%m%d); tomorrow=$(date -d tomorrow +%Y%m%d)
     mkdir -p "$home/projects/website/src" "$home/projects/engine/src" "$home/Documents" "$home/Downloads" \
         "$home/.local/share/amityos/calendars"
+    # What stands on the desktop: three folders and a file in the Desktop folder.
+    mkdir -p "$home/Desktop/Projects" "$home/Desktop/Sketches" "$home/Desktop/Website drafts 2026"
+    echo 'Read me first.' >"$home/Desktop/README.txt"
     echo '{ "name": "website" }' >"$home/projects/website/package.json"
     echo '{}' >"$home/projects/website/package-lock.json"
     echo 'console.log(1)' >"$home/projects/website/src/index.js"

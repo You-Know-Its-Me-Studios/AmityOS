@@ -8,7 +8,7 @@ use amity_ui::{
 };
 use iced::{
     alignment::Horizontal,
-    widget::{column, container, image, pin, space, stack, text::Wrapping, Stack},
+    widget::{column, container, image, mouse_area, pin, space, stack, text::Wrapping, Stack},
     Alignment, Background, Color, ContentFit, Element, Length, Padding,
 };
 
@@ -45,6 +45,11 @@ pub fn cell_position(index: usize, rows: usize) -> (f32, f32) {
 /// How many items fit in a column on a screen whose work area is `height` high.
 pub fn rows_for(height: f32) -> usize {
     (((height - MARGIN) / CELL).floor() as usize).max(1)
+}
+
+/// How many columns of items fit on a screen `width` wide, each whole.
+pub fn columns_for(width: f32) -> usize {
+    (((width - MARGIN - CELL) / COLUMN_PITCH).floor().max(0.0) as usize) + 1
 }
 
 fn cell<'a>(item: &'a DesktopItem, index: usize, icon_scale: f32) -> Element<'a, Message> {
@@ -118,7 +123,8 @@ pub fn view<'a>(
         }
     };
 
-    let mut layers: Stack<'a, Message> = stack![backdrop];
+    // A press beside the items takes the selection away.
+    let mut layers: Stack<'a, Message> = stack![mouse_area(backdrop).on_press(Message::DesktopPressed)];
     let veil = match dim {
         Dim::None => None,
         Dim::Dialog => Some(veil::DIALOG),
@@ -160,5 +166,10 @@ mod tests {
     fn a_work_area_of_824_holds_seven_rows() {
         assert_eq!(rows_for(824.0), 7);
         assert_eq!(rows_for(50.0), 1);
+        // Twelve whole columns on a screen 1440 wide: the twelfth ends at 1356.
+        assert_eq!(columns_for(1440.0), 12);
+        assert_eq!(cell_position(11 * 7, 7).0 + CELL, 1356.0);
+        assert_eq!(columns_for(124.0), 1);
+        assert_eq!(columns_for(10.0), 1);
     }
 }
