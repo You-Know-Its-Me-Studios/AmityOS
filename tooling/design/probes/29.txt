@@ -1,0 +1,81 @@
+# Settings > Desktops & workspaces (29). The workspaces in the table (names, folders,
+# applications, what Amity knows of them, which one is active) are this system's: they are
+# measured where they begin.
+29 text 418,118,760,158
+# New workspace: a primary button with a plus
+29 corner 1122,118 tl
+29 rect 1131,125 0
+29 text 1136,128,1156,148
+29 text 1158,128,1272,148
+# YOUR WORKSPACES and the table's card
+29 text 418,178,600,194
+29 corner 421,204 tl
+29 corner 1279,475 br
+29 v 600 200 245 0.5
+29 v 1265 290 480 0.5
+# The table's headings
+29 text 436,214,540,230
+29 text 614,214,690,230
+29 text 792,214,900,230
+29 text 970,214,1100,230
+# Row 1: Personal
+29 text 436,262,452,278
+29 words 455,258,580,282
+29 words 614,258,700,282
+29 words 792,258,965,282
+29 words 970,258,1110,282
+29 corner 1215.5,253 tl
+29 h 258 1205 1270 0.5
+29 v 1236 248 290 0.5
+29 text 1222,260,1254,280
+# Row 2: the active workspace, two lines in its cells, the tag "Active"
+29 h 327 421 470 1
+29 text 436,320,452,336
+29 words 455,308,552,348
+29 corner 559,318.25 tl
+29 v 563 316 338 0.5
+29 h 322 552 612 0.5
+29 text 562,320,604,334
+29 words 614,316,785,338
+29 words 792,308,968,348
+29 words 970,308,1125,348
+29 corner 1139,311 tl
+29 h 316 1130 1195 0.5
+29 v 1145 305 350 0.5
+29 text 1145,318,1180,336
+29 text 1196,318,1256,336
+# Row 3 and row 4
+29 text 436,379,452,395
+29 words 455,376,580,398
+29 words 614,376,785,398
+29 words 792,376,968,398
+29 words 970,367,1125,407
+29 words 455,435,600,457
+29 words 614,426,785,466
+29 words 792,426,968,466
+29 words 970,426,1125,466
+29 text 436,438,452,454
+# BEHAVIOR and its card: rows 60 apart
+29 text 418,497,520,513
+29 corner 421,523 tl
+29 corner 1279,764 br
+29 v 1265 520 768 0.5
+29 text 436,535,700,553
+29 text 436,555,760,572
+29 corner 1182,537 tl
+29 h 541 1175 1268 0.5
+29 v 1186 532 576 0.5
+29 text 1190,544,1230,564
+29 text 1232,548,1250,560
+29 text 436,595,700,613
+29 text 436,615,800,632
+29 h 614 1205 1265 1
+29 v 1236 592 636 0.5
+29 text 436,655,740,673
+29 text 436,675,800,692
+29 text 436,715,700,733
+29 text 436,735,800,752
+29 corner 1121,717 tl
+29 h 721 1115 1268 0.5
+29 v 1124 712 756 0.5
+29 text 1128,724,1255,744

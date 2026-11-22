@@ -4,8 +4,9 @@ the whole screen) and prints the centre of the one asked for: wifi, volume or ba
 
 usage: find_symbols.py FRAME.ppm SYMBOL [SCALE]
 
-The symbols stand left of the clock, in this order, with gaps of 21 to 24 between them;
-the clock's time is the last ink at the right of the taskbar. Their place moves with the
+The symbols stand left of the clock (and of the workspace, in the full taskbar), in this
+order, with gaps of 21 to 24 between them; the clock's time is the last ink at the right of
+the taskbar. Their place moves with the
 width of the clock's text, so tests look for them instead of pressing a fixed point.
 Prints "X Y" in logical pixels, or nothing (exit status 1) when they are not found.
 """
@@ -61,8 +62,16 @@ def main():
         groups.append((start, last))
     if len(groups) < 4:
         sys.exit(1)
-    # From the right: the clock's time, then the battery, the volume and the Wi-Fi.
-    order = {'battery': -2, 'volume': -3, 'wifi': -4}
+    # From the right: the clock's time, then (in the full taskbar) the workspace's words and
+    # its symbol 10 to 16 before them, then the battery, the volume and the Wi-Fi.
+    skip = 0
+    if len(groups) >= 6:
+        words, symbol_left = groups[-2], groups[-3]
+        wide = (words[1] - words[0]) / scale > 30
+        close = 6 * scale <= words[0] - symbol_left[1] <= 18 * scale
+        if wide and close and (symbol_left[1] - symbol_left[0]) / scale < 24:
+            skip = 2
+    order = {'battery': -2 - skip, 'volume': -3 - skip, 'wifi': -4 - skip}
     left, right = groups[order[symbol]]
     rows = [y for y in range(top, bottom) for x in range(left, right + 1)
             if sum(pixels[(y * width + x) * 3:(y * width + x) * 3 + 3]) > 420]

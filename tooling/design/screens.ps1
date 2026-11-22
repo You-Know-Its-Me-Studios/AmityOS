@@ -34,6 +34,7 @@ $screens = @(
     @{ Id = '04'; Size = '2880x2360'; Client = '/work/target/release/amity-gallery --bare' },
     @{ Id = '07'; Env = $place; Client = "$settings --page amity" },
     @{ Id = '28'; Env = $place; Client = "$settings --page appearance" },
+    @{ Id = '29'; Env = $place; Client = "$settings --page desktops" },
     @{ Id = '30'; Env = $place + @('AMITY_COMP_HEADLESS_DISPLAYS=eDP-1:2560x1600@60,1920x1200@60,2560x1600@120:built-in'); Client = "$settings --page displays" },
     @{ Id = '31'; Env = $place; Client = "$settings --page network" },
     @{ Id = '32'; Env = $place; Client = "$settings --page sound" },
