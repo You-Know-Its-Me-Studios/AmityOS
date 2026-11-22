@@ -1,0 +1,8 @@
+# The lock screen (05): Super+L, then two notifications sent while the session is locked
+# (the words are the capture's own), which the lock screen lists.
+key super+l
+layer amity-lock
+wait 1
+notify -a Backup "Backup finished" "website and engine · 1,204 files copied to the archive drive"
+notify -a Downloads "Download complete" "engine-0.4.tar.gz in Downloads"
+wait 2

@@ -23,6 +23,7 @@ $place = @('AMITY_COMP_HEADLESS_PLACE=120,40')
 $screens = @(
     @{ Id = '01' },
     @{ Id = '02' },
+    @{ Id = '05' },
     @{ Id = '09' },
     @{ Id = '14' },
     @{ Id = '10'; Env = $place; Client = "$settings --page about" },
