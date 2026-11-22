@@ -181,25 +181,6 @@ impl Page {
     pub fn from_name(name: &str) -> Option<Page> {
         Page::ALL.into_iter().find(|page| page.name() == name)
     }
-
-    /// The page a design reference shows, by the reference's number.
-    pub fn of_reference(number: &str) -> Option<Page> {
-        Some(match number {
-            "07" => Page::Amity,
-            "28" => Page::Appearance,
-            "29" => Page::Desktops,
-            "30" => Page::Displays,
-            "31" => Page::Network,
-            "32" => Page::Sound,
-            "33" => Page::Keyboard,
-            "34" => Page::Privacy,
-            "35" => Page::Storage,
-            "36" => Page::Developer,
-            "37" => Page::Updates,
-            "38" => Page::About,
-            _ => return None,
-        })
-    }
 }
 
 /// A page that is not built yet: its title only.
@@ -217,14 +198,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pages_are_found_by_name_and_by_reference() {
+    fn pages_are_found_by_name() {
         for page in Page::ALL {
             assert_eq!(Page::from_name(page.name()), Some(page));
         }
         assert_eq!(Page::from_name("nope"), None);
-        assert_eq!(Page::of_reference("07"), Some(Page::Amity));
-        assert_eq!(Page::of_reference("38"), Some(Page::About));
-        assert_eq!(Page::of_reference("01"), None);
     }
 
     #[test]

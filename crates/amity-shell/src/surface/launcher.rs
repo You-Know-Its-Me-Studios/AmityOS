@@ -504,8 +504,7 @@ fn amity_sections<'a>(state: &'a LauncherState) -> Element<'a, Message> {
     };
     let has_terminal = state.tools.contains(&"Terminal");
     let actions = column![
-        // Builds are not remembered yet: outside a design fixture there is no last one
-        // to run.
+        // Builds are not remembered yet: there is no last one to run.
         action_row(
             Icon::Play,
             "Run last build".to_owned(),

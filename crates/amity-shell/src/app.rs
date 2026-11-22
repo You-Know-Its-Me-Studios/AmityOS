@@ -23,7 +23,6 @@ use iced_layershell::{
 
 use crate::{
     channel,
-    fixture::{self, Fixture},
     logic::{
         application_name, clone_folder_name, ellipsize, has_default_route, initials, move_selection,
         page_start, power_command, real_name, repository_address, task_action, task_order, terminal,
@@ -222,7 +221,9 @@ pub enum Message {
     PowerChoose(PowerChoice),
     PowerConfirm,
     PowerCancel,
-    /// "Save" of the unsaved application in row N of the power dialog.
+    /// "Save" of the unsaved application in row N of the power dialog. Applications
+    /// cannot say that they have unsaved work yet: the list is empty and nothing is saved.
+    #[allow(dead_code)]
     PowerSave(usize),
     /// The command of the power dialog ended; the text says what went wrong, if anything.
     PowerDone(String),
@@ -379,8 +380,6 @@ pub struct Shell {
     reveal_strip: Option<window::Id>,
     /// When old items were last cleared from the trash.
     trash_checked: Option<std::time::Instant>,
-    /// The state of a design reference, shown instead of the system's (verification only).
-    fixture: Option<Fixture>,
     /// The taskbar as shown: rebuilt whenever something it shows changes.
     bar: Taskbar,
     desktop: Vec<DesktopItem>,
@@ -555,7 +554,8 @@ pub fn session_taskbar(
         // Set by the shell while the calendar is open.
         calendar_open: false,
         status: Status::default(),
-        workspace: "Personal".to_owned(),
+        // There are no workspaces yet: nothing names one, and its place is not drawn.
+        workspace: String::new(),
         time: now.format("%H:%M").to_string(),
         date: now.format("%a %-d %b").to_string(),
         icon_scale: appearance.icon_size.factor(),
@@ -564,18 +564,10 @@ pub fn session_taskbar(
 
 impl Shell {
     pub fn boot(connected: bool) -> (Self, Task<Message>) {
-        let fixture = std::env::var(fixture::FIXTURE_ENV)
-            .ok()
-            .and_then(|name| fixture::load(&name));
         let taskbar = window::Id::unique();
         let catalogue = amity_apps::installed_applications();
         let now = Local::now();
-        // A design fixture is shown with the default settings, whatever the user's are.
-        let (appearance, appearance_stamp) = if fixture.is_some() {
-            (Appearance::default(), None)
-        } else {
-            (Appearance::load(), Appearance::stamp())
-        };
+        let (appearance, appearance_stamp) = (Appearance::load(), Appearance::stamp());
         theme::set_accent(amity_ui::tokens::Accent::from_name(&appearance.accent).unwrap_or_default());
         theme::set_glass_opacity(appearance.glass_opacity());
         let amity_status = amityd::provider().status();
@@ -608,12 +600,7 @@ impl Shell {
             amity,
             amity_source: amity_status.source,
             amity_last_answered: amity.answers().then_some(now),
-            // A design fixture shows what its reference has, not what waits here.
-            waiting: if fixture.is_some() {
-                amityd::Queue::load_from(None)
-            } else {
-                amityd::Queue::load()
-            },
+            waiting: amityd::Queue::load(),
             sending: false,
             offline: None,
             offline_surface: None,
@@ -640,18 +627,8 @@ impl Shell {
             trash_checked: None,
             desktop: Vec::new(),
             toasts: Vec::new(),
-            fixture,
             state_file: crate::debug::state_file(),
         };
-        if let Some(fixture) = &shell.fixture {
-            shell.bar = fixture.taskbar.clone();
-            shell.desktop = fixture.desktop.clone();
-            shell.toasts = fixture.toasts.clone();
-            shell.power = fixture.power.clone();
-            shell.offline = fixture.offline.clone();
-            shell.sheet = fixture.sheet.clone();
-            shell.calendar = fixture.calendar.clone();
-        }
         let (anchor, margin, zone) = taskbar_placement(shell.appearance.taskbar_position, false);
         let open_taskbar = Task::done(Message::NewLayerShell {
             settings: NewLayerShellSettings {
@@ -669,43 +646,7 @@ impl Shell {
         });
         shell.sync_taskbar_glass();
         let toasts = shell.sync_toast_surface();
-        let power = if shell.power.is_some() {
-            shell.open_power()
-        } else {
-            Task::none()
-        };
-        // A design fixture can show the launcher open.
-        let shows_launcher = shell
-            .fixture
-            .as_ref()
-            .is_some_and(|fixture| fixture.launcher.is_some());
-        let launcher = if shows_launcher {
-            shell.open_launcher()
-        } else {
-            Task::none()
-        };
-        // And the dialog that says Amity cannot be reached.
-        let offline = if shell.offline.is_some() {
-            shell.open_offline()
-        } else {
-            Task::none()
-        };
-        // And the shortcut sheet.
-        let sheet = if shell.sheet.is_some() {
-            shell.open_sheet()
-        } else {
-            Task::none()
-        };
-        // And the calendar above the clock.
-        let calendar = if shell.calendar.is_some() {
-            shell.open_calendar()
-        } else {
-            Task::none()
-        };
-        (
-            shell,
-            Task::batch([open_taskbar, toasts, power, launcher, offline, sheet, calendar]),
-        )
+        (shell, Task::batch([open_taskbar, toasts]))
     }
 
     pub fn namespace() -> String {
@@ -714,11 +655,12 @@ impl Shell {
 
     /// How the wallpaper is veiled: by what stands on the desktop.
     fn dim(&self) -> Dim {
-        match &self.fixture {
-            Some(fixture) => fixture.dim,
-            None if self.windows.iter().any(|window| !window.minimized) => Dim::Window,
-            None if self.offline_surface.is_some() => Dim::Dialog,
-            None => Dim::None,
+        if self.windows.iter().any(|window| !window.minimized) {
+            Dim::Window
+        } else if self.offline_surface.is_some() {
+            Dim::Dialog
+        } else {
+            Dim::None
         }
     }
 
@@ -799,17 +741,10 @@ impl Shell {
             self.refresh_offline();
             return Task::batch([close_launcher, close_power]);
         }
-        // A design fixture brings the dialog of its reference.
-        if self.offline.is_none() {
-            self.offline = Some(OfflineDialog::default());
-        }
+        self.offline = Some(OfflineDialog::default());
         let id = window::Id::unique();
         self.offline_surface = Some(id);
-        if self.fixture.is_none() {
-            self.refresh_offline();
-        } else {
-            self.sync_offline_glass();
-        }
+        self.refresh_offline();
         // The desktop is veiled while the dialog stands on it.
         self.sync_taskbar_glass();
         let open = Task::done(Message::NewLayerShell {
@@ -853,10 +788,7 @@ impl Shell {
             self.close_offline(),
             self.close_calendar(),
         ]);
-        // A design fixture brings the sheet of its reference.
-        if self.sheet.is_none() {
-            self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::stored()));
-        }
+        self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::stored()));
         let id = window::Id::unique();
         self.sheet_surface = Some(id);
         // The whole surface is a scrim: the desktop behind it is blurred beyond
@@ -910,10 +842,9 @@ impl Shell {
     }
 
     /// Puts the calendar together again from the time, the month that is shown, the
-    /// calendars as last read and the focus timer. A design fixture keeps its
-    /// reference's.
+    /// calendars as last read and the focus timer.
     fn refresh_calendar(&mut self) {
-        if self.fixture.is_some() || self.calendar.is_none() {
+        if self.calendar.is_none() {
             return;
         }
         self.calendar = Some(CalendarState::of(
@@ -972,7 +903,7 @@ impl Shell {
             self.close_offline(),
             self.close_sheet(),
         ]);
-        let read = if self.fixture.is_none() {
+        let read = {
             self.now = Local::now();
             self.calendar_month = (
                 chrono::Datelike::year(&self.now),
@@ -995,8 +926,6 @@ impl Shell {
                 },
                 move |read| Message::CalendarsRead(reading, read),
             )
-        } else {
-            Task::none()
         };
         let id = window::Id::unique();
         self.calendar_surface = Some(id);
@@ -1033,9 +962,6 @@ impl Shell {
     /// Starts the focus timer, or stops it. While it runs the shell's notifications are
     /// kept back; they are shown when it ends.
     fn toggle_focus(&mut self) -> Task<Message> {
-        if self.fixture.is_some() {
-            return Task::none();
-        }
         if self.focus_until.is_some() {
             return self.end_focus(false);
         }
@@ -1071,7 +997,7 @@ impl Shell {
             Some(until) if std::time::Instant::now() >= until => self.end_focus(true),
             Some(_) => {
                 let left = self.focus_left();
-                if let (None, Some(calendar)) = (&self.fixture, &mut self.calendar) {
+                if let Some(calendar) = &mut self.calendar {
                     calendar.count(left);
                 }
                 Task::none()
@@ -1140,12 +1066,8 @@ impl Shell {
         }
     }
 
-    /// Asks how Amity's link is, off the interface's thread. A design fixture stays as
-    /// its reference has it.
+    /// Asks how Amity's link is, off the interface's thread.
     fn look_at_amity(&self) -> Task<Message> {
-        if self.fixture.is_some() {
-            return Task::none();
-        }
         on_worker(|| Some(amityd::provider().status()), Message::AmitySeen)
     }
 
@@ -1182,7 +1104,7 @@ impl Shell {
     /// Sends the request that has waited longest, if Amity answers and none is on its
     /// way. It leaves the queue when its answer is here.
     fn send_waiting(&mut self) -> Task<Message> {
-        if self.sending || !self.amity.answers() || self.fixture.is_some() {
+        if self.sending || !self.amity.answers() {
             return Task::none();
         }
         let Some(request) = self.waiting.requests().first().cloned() else {
@@ -1339,7 +1261,6 @@ impl Shell {
             toast::view(&self.toasts)
         } else {
             let dim = self.dim();
-            let fixed_rows = self.fixture.is_some().then_some(6);
             let icon_scale = self.appearance.icon_size.factor();
             // The taskbar and its margin are not part of the desktop's grid.
             let reserved = (taskbar::HEIGHT as i32 + TASKBAR_BOTTOM_MARGIN) as f32;
@@ -1350,7 +1271,7 @@ impl Shell {
             // The desktop covers the screen: its size is the screen's, which the shell
             // needs to say where a dialog on it stands.
             sensor(responsive(move |size| {
-                let rows = fixed_rows.unwrap_or_else(|| background::rows_for(size.height - reserved));
+                let rows = background::rows_for(size.height - reserved);
                 background::view(&self.backdrop, &self.desktop, rows, dim, icon_scale, top_inset)
             }))
             .on_show(Message::ScreenSized)
@@ -1438,19 +1359,17 @@ impl Shell {
         task
     }
 
-    /// Rebuilds the taskbar from the session's state. A fixture keeps its own.
+    /// Rebuilds the taskbar from the session's state.
     fn refresh_taskbar(&mut self) {
-        if self.fixture.is_none() {
-            self.bar = session_taskbar(
-                &self.windows,
-                self.focused,
-                &self.catalogue,
-                self.now,
-                &self.appearance,
-                self.amity,
-            );
-            self.bar.calendar_open = self.calendar_surface.is_some();
-        }
+        self.bar = session_taskbar(
+            &self.windows,
+            self.focused,
+            &self.catalogue,
+            self.now,
+            &self.appearance,
+            self.amity,
+        );
+        self.bar.calendar_open = self.calendar_surface.is_some();
     }
 
     /// Once an hour: deletes what has been in the trash longer than Settings > Storage
@@ -1674,20 +1593,9 @@ impl Shell {
         self.catalogue = amity_apps::installed_applications();
         self.launch_error = None;
         self.launcher_work += 1;
-        // A design fixture shows the launcher as its reference has it.
-        let shown = self.fixture.as_ref().and_then(|fixture| fixture.launcher.clone());
-        let find_projects = match shown {
-            Some((state, query)) => {
-                self.prompt = state;
-                self.query = query;
-                Task::none()
-            }
-            None => {
-                self.query.clear();
-                self.prompt = self.fresh_launcher();
-                self.find_projects()
-            }
-        };
+        self.query.clear();
+        self.prompt = self.fresh_launcher();
+        let find_projects = self.find_projects();
         self.refresh_results();
         let id = window::Id::unique();
         self.launcher = Some(id);
@@ -1744,7 +1652,7 @@ impl Shell {
         self.prompt.search += 1;
         self.prompt.files.clear();
         let (number, query) = (self.prompt.search, self.query.clone());
-        let Some(home) = home_directory().filter(|_| self.fixture.is_none()) else {
+        let Some(home) = home_directory() else {
             return Task::none();
         };
         if query.trim().chars().count() < amity_fs::search::SHORTEST {
@@ -1769,9 +1677,8 @@ impl Shell {
 
     /// Enter in the launcher's field, or its button.
     fn submit_launcher(&mut self) -> Task<Message> {
-        // A design fixture is looked at, not acted on; a launcher that is closing takes
-        // no second Enter.
-        if self.fixture.is_some() || self.launcher.is_none() || self.prompt.busy {
+        // A launcher that is closing takes no second Enter.
+        if self.launcher.is_none() || self.prompt.busy {
             return Task::none();
         }
         let refuse = |shell: &mut Shell, text: &str| -> Task<Message> {
@@ -1837,7 +1744,7 @@ impl Shell {
 
     /// One of the launcher's actions, on the highlighted project.
     fn launcher_action(&mut self, action: LauncherAction) -> Task<Message> {
-        if self.launcher.is_none() || self.fixture.is_some() || self.prompt.mode == LauncherMode::Search {
+        if self.launcher.is_none() || self.prompt.mode == LauncherMode::Search {
             return Task::none();
         }
         match action {
@@ -1959,10 +1866,6 @@ impl Shell {
     /// Carries out the dialog's choice. The dialog stays until the command has ended:
     /// it closes when all went well and says what went wrong otherwise.
     fn confirm_power(&mut self) -> Task<Message> {
-        // A design fixture is looked at, not acted on.
-        if self.fixture.is_some() {
-            return Task::none();
-        }
         let Some(choice) = self.power.as_ref().map(|dialog| dialog.choice) else {
             return Task::none();
         };
@@ -2044,7 +1947,7 @@ impl Shell {
     /// Opens a row of the launcher's search: starts the application, or opens the file.
     fn activate(&mut self, row: usize) -> Task<Message> {
         // A launcher that is closing opens nothing a second time.
-        if self.fixture.is_some() || self.launcher.is_none() {
+        if self.launcher.is_none() {
             return Task::none();
         }
         enum Found {
@@ -2131,16 +2034,13 @@ impl Shell {
                 self.now = Local::now();
                 self.refresh_taskbar();
                 // The clocks of the calendar, and at midnight its day.
-                if self.calendar.is_some() && self.fixture.is_none() {
+                if self.calendar.is_some() {
                     self.read_places();
                 }
                 self.refresh_calendar();
                 Task::none()
             }
             Message::SettingsTick => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
                 // This tick comes once a second: the focus timer counts by it.
                 let focus = self.second();
                 self.clear_old_trash();
@@ -2167,11 +2067,10 @@ impl Shell {
                 self.place_taskbar(true)
             }
             Message::SurfaceOpened(id) => {
-                // The launcher's field has the keyboard from the start. Not in a design
-                // fixture: its reference has no caret in the field.
-                if Some(id) == self.launcher && self.fixture.is_none() {
+                // The launcher's field has the keyboard from the start.
+                if Some(id) == self.launcher {
                     iced::widget::operation::focus(QUERY_ID)
-                } else if Some(id) == self.sheet_surface && self.fixture.is_none() {
+                } else if Some(id) == self.sheet_surface {
                     // The same for the shortcut sheet's search.
                     iced::widget::operation::focus(sheet::SEARCH_ID)
                 } else {
@@ -2226,7 +2125,7 @@ impl Shell {
                             }
                         }
                     }
-                    Some(Press::Nothing) | None => {}
+                    None => {}
                 }
                 Task::none()
             }
@@ -2239,10 +2138,6 @@ impl Shell {
             }
             Message::CloseLauncher => self.close_launcher(),
             Message::Query(query) => {
-                // A design fixture keeps the text of its reference.
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
                 let limit = match self.prompt.mode {
                     LauncherMode::Search => QUERY_LIMIT,
                     LauncherMode::Amity | LauncherMode::Clone => REQUEST_LIMIT,
@@ -2263,9 +2158,6 @@ impl Shell {
                 Task::none()
             }
             Message::ProjectPressed(index) => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
                 let Some(path) = self
                     .prompt
                     .projects
@@ -2296,7 +2188,7 @@ impl Shell {
                 let cloned = clone && !said.failed;
                 // A new project belongs in the list of an open launcher, whether or not
                 // this launcher still waits for the clone.
-                let projects = if cloned && self.launcher.is_some() && self.fixture.is_none() {
+                let projects = if cloned && self.launcher.is_some() {
                     let (folder, folder_path) = Self::working_folder();
                     self.prompt.folder = folder;
                     self.prompt.folder_path = folder_path;
@@ -2424,19 +2316,8 @@ impl Shell {
                     Some(Asked { result: Err(_), .. }) | None => Task::none(),
                 }
             }
-            Message::OpenOffline => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
-                self.open_offline()
-            }
-            Message::CloseOffline => {
-                // A design fixture keeps the dialog of its reference.
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
-                self.close_offline()
-            }
+            Message::OpenOffline => self.open_offline(),
+            Message::CloseOffline => self.close_offline(),
             Message::OfflineView => {
                 if let Some(dialog) = &mut self.offline {
                     dialog.listed = !dialog.listed && !dialog.waiting.is_empty();
@@ -2446,48 +2327,28 @@ impl Shell {
                 Task::none()
             }
             Message::OfflineForget => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
                 // What could not be forgotten on the disk goes on waiting, and shows.
                 let _ = self.waiting.clear();
                 self.refresh_offline();
                 Task::none()
             }
             Message::OfflineRetry => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
                 if let Some(dialog) = &mut self.offline {
                     dialog.trying = true;
                 }
                 self.look_at_amity()
             }
-            Message::OfflineNetwork => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
-                match self.open_settings(Some("network")) {
-                    Ok(()) => self.close_offline(),
-                    Err(problem) => {
-                        if let Some(dialog) = &mut self.offline {
-                            dialog.detail = problem;
-                        }
-                        Task::none()
+            Message::OfflineNetwork => match self.open_settings(Some("network")) {
+                Ok(()) => self.close_offline(),
+                Err(problem) => {
+                    if let Some(dialog) = &mut self.offline {
+                        dialog.detail = problem;
                     }
+                    Task::none()
                 }
-            }
-            Message::CloseSheet => {
-                // A design fixture keeps the sheet of its reference.
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
-                self.close_sheet()
-            }
+            },
+            Message::CloseSheet => self.close_sheet(),
             Message::SheetQuery(query) => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
                 if let Some(sheet) = &mut self.sheet {
                     sheet.search(query.chars().take(QUERY_LIMIT).collect());
                 }
@@ -2502,23 +2363,15 @@ impl Shell {
                 Task::none()
             }
             Message::ToggleCalendar => {
-                // A design fixture keeps the calendar of its reference.
-                if self.fixture.is_some() {
-                    Task::none()
-                } else if self.calendar_surface.is_some() {
+                if self.calendar_surface.is_some() {
                     self.close_calendar()
                 } else {
                     self.open_calendar()
                 }
             }
-            Message::CloseCalendar => {
-                if self.fixture.is_some() {
-                    return Task::none();
-                }
-                self.close_calendar()
-            }
+            Message::CloseCalendar => self.close_calendar(),
             Message::CalendarMonth(by) => {
-                if self.fixture.is_none() && self.calendar.is_some() {
+                if self.calendar.is_some() {
                     let (year, month) = self.calendar_month;
                     self.calendar_month = crate::calendar::month_after(year, month, by.clamp(-1, 1));
                     self.refresh_calendar();
@@ -2648,7 +2501,7 @@ impl Shell {
                     .map(|at| self.answers.remove(at).1);
                 let toasts = self.sync_toast_surface();
                 // "Show answer": the launcher opens with what Amity said.
-                match answer.filter(|_| key == ANSWER_KEY && self.fixture.is_none()) {
+                match answer.filter(|_| key == ANSWER_KEY) {
                     Some(text) => {
                         let close = self.close_launcher();
                         let open = self.open_launcher();
@@ -2761,11 +2614,10 @@ mod tests {
         assert!(!should_hide_taskbar(false, &windows, Some(1)));
     }
 
-    /// A shell as in a session, with no compositor behind it and no design fixture.
-    /// Nothing it starts is run: the tasks its updates return are dropped.
+    /// A shell as in a session, with no compositor behind it. Nothing it starts is run:
+    /// the tasks its updates return are dropped.
     fn session() -> Shell {
         let (mut shell, _) = Shell::boot(false);
-        shell.fixture = None;
         // What waits for Amity in a test is not what waits on this computer, and is not
         // kept on its disk.
         shell.waiting = amityd::Queue::load_from(None);

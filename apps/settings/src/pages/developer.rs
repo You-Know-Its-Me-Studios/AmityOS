@@ -21,7 +21,7 @@ use iced::{
 };
 
 use super::on_worker;
-use crate::developer::{self, Facts, Shell, SshKey, Tools};
+use crate::developer::{self, Facts, Shell};
 
 /// What was typed is stored when nothing more is typed for this long.
 const PAUSE: Duration = Duration::from_millis(600);
@@ -30,7 +30,7 @@ const PAUSE: Duration = Duration::from_millis(600);
 pub struct Model {
     settings: amity_config::Developer,
     facts: Facts,
-    /// The facts were read from the system (or are a design fixture's).
+    /// The facts were read from the system.
     loaded: bool,
     loading: bool,
     home: PathBuf,
@@ -40,8 +40,8 @@ pub struct Model {
     variables_changed: bool,
     copied: bool,
     notice: Option<String>,
-    /// Whether anything reaches the system: not in a design fixture, and not without a
-    /// home directory.
+    /// Whether anything is read from the system and reaches it: not without a home
+    /// directory.
     live: bool,
 }
 
@@ -61,42 +61,10 @@ pub enum Message {
     /// Storing finished; the text says what went wrong, if anything.
     Stored(String),
     CopyKey,
-    Manage(usize),
-}
-
-fn fixture() -> Facts {
-    let shell = |name: &str| Shell {
-        name: name.to_owned(),
-        path: PathBuf::from("/bin").join(name),
-    };
-    let variable = |name: &str, value: &str| (name.to_owned(), value.to_owned());
-    Facts {
-        tools: Tools {
-            rust: Some("stable [VERSION]".into()),
-            node: Some("LTS [VERSION]".into()),
-            python: Some("[VERSION]".into()),
-            git: Some("[VERSION]".into()),
-        },
-        git_name: "[NAME]".into(),
-        git_email: "[EMAIL]".into(),
-        // The reference names a shell that does not exist; AmityOS has the usual ones.
-        shells: vec![shell("bash"), shell("sh"), shell("zsh")],
-        login_shell: Some(PathBuf::from("/bin/bash")),
-        variables: vec![
-            variable("EDITOR", "amity-code --wait"),
-            variable("CARGO_HOME", "~/.cargo"),
-            variable("NODE_ENV", "development"),
-        ],
-        key: Some(SshKey {
-            name: "id_ed25519".into(),
-            fingerprint: "[KEY FINGERPRINT]".into(),
-            public: String::new(),
-        }),
-    }
 }
 
 impl Model {
-    pub fn load(fixture_name: Option<&str>) -> Model {
+    pub fn load() -> Model {
         let blank = Model {
             settings: amity_config::Developer::default(),
             facts: Facts::default(),
@@ -110,13 +78,6 @@ impl Model {
             notice: None,
             live: false,
         };
-        if fixture_name == Some("36") {
-            return Model {
-                facts: fixture(),
-                loaded: true,
-                ..blank
-            };
-        }
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|home| home.is_absolute() && home.parent().is_some());
@@ -257,9 +218,7 @@ impl Model {
                     self.copied = true;
                     return iced::clipboard::write(key.public.clone());
                 }
-            }
-            // Installing and updating tool chains comes with the first-run setup.
-            Message::Manage(_) => {}
+            } // Installing and updating tool chains comes with the first-run setup.
         }
         Task::none()
     }
@@ -312,7 +271,7 @@ fn tile<'a>(letters: &'static str, fill: Color, letter: Color) -> Element<'a, Me
         .into()
 }
 
-fn tool_row<'a>(index: usize, version: Option<&str>, loaded: bool, can_manage: bool) -> Element<'a, Message> {
+fn tool_row<'a>(index: usize, version: Option<&str>, loaded: bool) -> Element<'a, Message> {
     // Letters, name, the tile's fill and the colour of its letters (from the reference).
     const TOOLS: [(&str, &str, u32, u32); 4] = [
         ("Rs", "Rust", 0x372632, 0xFDBA74),
@@ -335,10 +294,11 @@ fn tool_row<'a>(index: usize, version: Option<&str>, loaded: bool, can_manage: b
             space().width(Length::Fill),
             label(version, typography::CODE.size(12.0, 18.0)).color(theme::muted()),
             space().width(11.8),
+            // Nothing manages a toolchain yet: the button cannot be pressed.
             super::outlined("Manage", 30.0)
                 .width(68)
                 .padding(0)
-                .on_press_maybe(can_manage.then_some(Message::Manage(index))),
+                .on_press_maybe(None),
         ]
         .align_y(Alignment::Center),
     )
@@ -542,7 +502,7 @@ fn shell_card<'a>(model: &'a Model, enabled: bool) -> Element<'a, Message> {
     .into()
 }
 
-fn ssh_card<'a>(model: &'a Model, fixture: bool) -> Element<'a, Message> {
+fn ssh_card<'a>(model: &'a Model) -> Element<'a, Message> {
     let (name, detail, can_copy) = match &model.facts.key {
         Some(key) => (
             key.name.clone(),
@@ -564,7 +524,7 @@ fn ssh_card<'a>(model: &'a Model, fixture: bool) -> Element<'a, Message> {
     let copy = super::outlined(if model.copied { "Copied" } else { "Copy public key" }, 30.0)
         .width(113)
         .padding(0)
-        .on_press_maybe((can_copy || fixture).then_some(Message::CopyKey));
+        .on_press_maybe(can_copy.then_some(Message::CopyKey));
     let key_row = container(
         row![
             icon(Icon::Key, 16.0, theme::accent_soft()),
@@ -593,8 +553,7 @@ fn ssh_card<'a>(model: &'a Model, fixture: bool) -> Element<'a, Message> {
     .align_y(Vertical::Center);
 
     // Changing what the kernel logs needs the rights of the system's administrator: the
-    // switch waits for the part of AmityOS that asks for them. In a fixture it is drawn
-    // as the reference has it.
+    // switch waits for the part of AmityOS that asks for them, and cannot be pressed.
     let log = container(
         row![
             row_text(
@@ -602,7 +561,7 @@ fn ssh_card<'a>(model: &'a Model, fixture: bool) -> Element<'a, Message> {
                 Some("Write verbose kernel messages to the system journal")
             ),
             space().width(Length::Fill),
-            switch(false).on_press_maybe(fixture.then_some(Message::Manage(usize::MAX))),
+            switch(false).on_press_maybe(None),
         ]
         .align_y(Alignment::Center),
     )
@@ -620,9 +579,8 @@ fn ssh_card<'a>(model: &'a Model, fixture: bool) -> Element<'a, Message> {
 }
 
 pub fn view(model: &Model) -> Element<'_, Message> {
-    let fixture = !model.live && model.loaded;
     // With developer mode off the page shows what there is and changes nothing.
-    let enabled = model.settings.developer_mode && (model.live || fixture);
+    let enabled = model.settings.developer_mode && model.live;
     let header = row![
         // On this page the title stands 4 px higher than on the others: its line and
         // the switch share their middle.
@@ -634,7 +592,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         row![
             label("Developer mode", typography::LABEL.size(14.0, 20.0)).color(theme::text()),
             switch(model.settings.developer_mode)
-                .on_press_maybe((model.live || fixture).then_some(Message::DeveloperMode)),
+                .on_press_maybe(model.live.then_some(Message::DeveloperMode)),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
@@ -646,7 +604,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     let tool_rows = versions
         .iter()
         .enumerate()
-        .map(|(index, version)| tool_row(index, version.as_deref(), model.loaded, fixture && enabled));
+        .map(|(index, version)| tool_row(index, version.as_deref(), model.loaded));
     let left = column![
         container(section("Toolchains")).height(16),
         space().height(9.8),
@@ -664,7 +622,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
         space().height(18.2),
         container(section("SSH & debugging")).height(16),
         space().height(9.8),
-        ssh_card(model, fixture),
+        ssh_card(model),
     ]
     .width(420);
 
@@ -680,12 +638,39 @@ pub fn view(model: &Model) -> Element<'_, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::developer::Tools;
 
+    /// A page with facts made for these tests: nothing of this computer's is read.
     fn model() -> Model {
+        let shell = |name: &str| Shell {
+            name: name.to_owned(),
+            path: PathBuf::from("/bin").join(name),
+        };
+        let variable = |name: &str, value: &str| (name.to_owned(), value.to_owned());
         Model {
-            live: true,
+            settings: amity_config::Developer::default(),
+            facts: Facts {
+                tools: Tools::default(),
+                git_name: "Someone".into(),
+                git_email: "someone@example.org".into(),
+                shells: vec![shell("bash"), shell("sh"), shell("zsh")],
+                login_shell: Some(PathBuf::from("/bin/bash")),
+                variables: vec![
+                    variable("EDITOR", "vi"),
+                    variable("CARGO_HOME", "~/.cargo"),
+                    variable("NODE_ENV", "development"),
+                ],
+                key: None,
+            },
+            loaded: true,
+            loading: false,
             home: std::env::temp_dir(),
-            ..Model::load(Some("36"))
+            edits: 0,
+            git_changed: false,
+            variables_changed: false,
+            copied: false,
+            notice: None,
+            live: true,
         }
     }
 
@@ -704,7 +689,7 @@ mod tests {
 
         // The pause of the last edit ends: both are taken to be stored, once.
         let (git, variables) = model.take_changes();
-        assert_eq!(git, Some(("Ada".to_owned(), "[EMAIL]".to_owned())));
+        assert_eq!(git, Some(("Ada".to_owned(), "someone@example.org".to_owned())));
         assert_eq!(
             variables.unwrap()[2],
             ("NODE_ENV".to_owned(), "production".to_owned())
@@ -750,13 +735,15 @@ mod tests {
     }
 
     #[test]
-    fn a_design_fixture_stores_nothing() {
-        let mut fixture = Model::load(Some("36"));
-        assert!(!fixture.live && fixture.loaded);
-        let _ = fixture.update(Message::GitName("Ada".into()));
-        let _ = fixture.update(Message::Settled(fixture.edits));
+    fn without_a_home_directory_nothing_is_stored() {
+        let mut page = Model {
+            live: false,
+            ..model()
+        };
+        let _ = page.update(Message::GitName("Ada".into()));
+        let _ = page.update(Message::Settled(page.edits));
         // Nothing was taken to be stored.
-        assert!(fixture.git_changed);
+        assert!(page.git_changed);
     }
 
     #[test]
@@ -765,6 +752,6 @@ mod tests {
         let short = shortened(fingerprint, 30);
         assert_eq!(short.chars().count(), 30);
         assert!(short.starts_with("SHA256:AbCdEf") && short.ends_with("f01234") && short.contains('…'));
-        assert_eq!(shortened("[KEY FINGERPRINT]", 30), "[KEY FINGERPRINT]");
+        assert_eq!(shortened("SHA256:short", 30), "SHA256:short");
     }
 }

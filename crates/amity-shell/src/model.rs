@@ -1,9 +1,8 @@
 //! What the shell shows, independent of where the data comes from.
 //!
-//! The views draw these values. In a session they are filled from the system (windows
-//! from the compositor, the clock, files on the desktop, and so on). For the design
-//! verification they are filled from `fixture.rs` with the content of a reference
-//! screenshot, so that a capture can be compared with it.
+//! The views draw these values. They are filled from the system and from nothing else:
+//! windows from the compositor, the clock, the user's files and settings. A part whose
+//! system code is not written yet stays empty and is not drawn.
 
 use std::path::PathBuf;
 
@@ -23,7 +22,8 @@ pub enum Picture {
 /// The mark under a taskbar button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// Pinned, not running.
+    /// Pinned, not running. Nothing can be pinned yet, so no button has it.
+    #[allow(dead_code)]
     None,
     Running,
     /// The focused window's application.
@@ -35,9 +35,10 @@ pub enum Mark {
 pub enum Press {
     /// Focus, restore or minimize this window.
     Window(u64),
-    /// Start the application with this desktop file id.
+    /// Start the application with this desktop file id: a pinned application that is
+    /// not running. Nothing can be pinned yet, so no button has it.
+    #[allow(dead_code)]
     Launch(String),
-    Nothing,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +54,11 @@ pub struct AppButton {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentKind {
     Ready,
+    /// At work, and waiting for the user: Amity's stand-in is never either, so nothing
+    /// says them yet.
+    #[allow(dead_code)]
     Working,
+    #[allow(dead_code)]
     Waiting,
     Stopped,
     /// Amity Cloud does not exist yet: its stand-in answers (decision 0006).
@@ -100,16 +105,6 @@ impl Sections {
         agent: true,
         status: true,
         workspace: true,
-    };
-
-    /// Amity button, prompt and clock: the form of most application screenshots.
-    pub const REDUCED: Sections = Sections {
-        apps: false,
-        prompt: true,
-        key_caps: false,
-        agent: false,
-        status: false,
-        workspace: false,
     };
 }
 
@@ -279,13 +274,16 @@ pub struct DesktopItem {
     pub name: String,
     pub picture: Picture,
     pub selected: bool,
-    /// What it opens; `None` in fixtures.
+    /// What it opens.
     pub path: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {
+    /// Nothing the shell says yet is a success or a warning.
+    #[allow(dead_code)]
     Success,
+    #[allow(dead_code)]
     Warning,
     Failure,
     Information,
@@ -510,8 +508,8 @@ pub struct LauncherState {
     pub notice: Option<Notice>,
     /// A request or an action is under way.
     pub busy: bool,
-    /// There is a last build to run again. Builds are not remembered yet, so only a
-    /// design fixture has one.
+    /// There is a last build to run again. Builds are not remembered yet: there never
+    /// is one, and the row that runs it cannot be pressed.
     pub has_build: bool,
     /// Files that match the search, and the number of the search they belong to.
     pub files: Vec<FoundFile>,

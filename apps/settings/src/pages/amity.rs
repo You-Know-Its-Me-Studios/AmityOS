@@ -34,8 +34,6 @@ pub struct Model {
     pub clipboard_and_screen: bool,
     /// Why the last change was not stored.
     pub problem: Option<String>,
-    /// Whether changes are stored: not in a design fixture.
-    live: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -50,26 +48,9 @@ pub enum Message {
 }
 
 impl Model {
-    /// The page's state: of design reference 07 for the verification, otherwise what
-    /// is known without the Amity service, which does not exist yet.
-    pub fn load(fixture: Option<&str>) -> Model {
-        if fixture == Some("07") {
-            return Model {
-                cloud: CloudState::Connected,
-                model_name: "[MODEL NAME]".into(),
-                user: "Amity User".into(),
-                response_time: "120 ms".into(),
-                usage: "[USAGE]".into(),
-                files: Allowance::Allowed,
-                commands: Allowance::Ask,
-                packages: Allowance::Ask,
-                control_windows: true,
-                remember_context: true,
-                clipboard_and_screen: false,
-                problem: None,
-                live: false,
-            };
-        }
+    /// The page's state: what is stored, and what is known without the Amity service,
+    /// which does not exist yet.
+    pub fn load() -> Model {
         let stored = amity_config::Amity::load();
         // Amity Cloud does not exist yet: what answers is its stand-in, which has no
         // model, no accounts and no usage to report.
@@ -93,7 +74,6 @@ impl Model {
             remember_context: stored.remember_context,
             clipboard_and_screen: stored.clipboard_and_screen,
             problem: None,
-            live: true,
         }
     }
 
@@ -120,10 +100,8 @@ impl Model {
             Message::RememberContext => self.remember_context = !self.remember_context,
             Message::ClipboardAndScreen => self.clipboard_and_screen = !self.clipboard_and_screen,
         }
-        if self.live {
-            let stored = self.stored().save();
-            self.settle(before, stored);
-        }
+        let stored = self.stored().save();
+        self.settle(before, stored);
     }
 
     /// After a change was written, or was not: the page shows what is stored. A change
@@ -150,8 +128,10 @@ mod tests {
 
     #[test]
     fn a_change_that_was_not_stored_is_taken_back_and_said() {
-        // The fixture's values, with nothing written anywhere.
-        let mut page = Model::load(Some("07"));
+        // Nothing is written anywhere here: what storing brought is given to the page.
+        let mut page = Model::load();
+        page.files = Allowance::Allowed;
+        page.clipboard_and_screen = false;
         let before = page.stored();
         page.clipboard_and_screen = true;
         page.files = Allowance::Never;

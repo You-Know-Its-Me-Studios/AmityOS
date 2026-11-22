@@ -1,8 +1,7 @@
 //! AmityOS Settings (design screenshots 07 and 28 to 38).
 //!
 //! One window: a sidebar with the pages, and the chosen page. Each page is a module in
-//! `pages` with its own model. `--page NAME` opens a page; `AMITY_FIXTURE=NN` shows the
-//! content of design reference NN instead of the system's state (verification only).
+//! `pages` with its own model. `--page NAME` opens a page.
 
 mod developer;
 mod pages;
@@ -25,26 +24,20 @@ use pages::Page;
 
 fn main() -> iced::Result {
     let arguments: Vec<String> = std::env::args().collect();
-    let fixture = std::env::var("AMITY_FIXTURE").ok();
     let page = arguments
         .iter()
         .position(|argument| argument == "--page")
         .and_then(|at| arguments.get(at + 1))
         .and_then(|name| Page::from_name(name))
-        .or_else(|| fixture.as_deref().and_then(Page::of_reference))
         .unwrap_or(Page::Amity);
 
-    let mut application = iced::application(
-        move || Settings::new(page, fixture.as_deref()),
-        Settings::update,
-        Settings::view,
-    )
-    .title("Settings")
-    .subscription(Settings::subscription)
-    .theme(|_: &Settings| iced::Theme::Dark)
-    .style(|_, _| window::style())
-    .default_font(amity_ui::text::font(typography::BODY))
-    .window(window::settings(1200.0, 756.0));
+    let mut application = iced::application(move || Settings::new(page), Settings::update, Settings::view)
+        .title("Settings")
+        .subscription(Settings::subscription)
+        .theme(|_: &Settings| iced::Theme::Dark)
+        .style(|_, _| window::style())
+        .default_font(amity_ui::text::font(typography::BODY))
+        .window(window::settings(1200.0, 756.0));
     for font in amity_ui::FONTS {
         application = application.font(font);
     }
@@ -105,16 +98,16 @@ fn recorded(event: iced::Event, _status: iced::event::Status, _window: iced::win
 }
 
 impl Settings {
-    fn new(page: Page, fixture: Option<&str>) -> (Self, Task<Message>) {
+    fn new(page: Page) -> (Self, Task<Message>) {
         let mut settings = Settings {
             page,
             search: String::new(),
-            amity: pages::amity::Model::load(fixture),
-            appearance: pages::appearance::Model::load(fixture),
-            about: pages::about::Model::load(fixture),
-            storage: pages::storage::Model::load(fixture),
-            developer: pages::developer::Model::load(fixture),
-            keyboard: pages::keyboard::Model::load(fixture),
+            amity: pages::amity::Model::load(),
+            appearance: pages::appearance::Model::load(),
+            about: pages::about::Model::load(),
+            storage: pages::storage::Model::load(),
+            developer: pages::developer::Model::load(),
+            keyboard: pages::keyboard::Model::load(),
         };
         let entered = settings.entered(page);
         settings.write_state();

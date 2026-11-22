@@ -9,7 +9,6 @@ mod app;
 mod calendar;
 mod channel;
 mod debug;
-mod fixture;
 mod logic;
 mod model;
 mod surface;

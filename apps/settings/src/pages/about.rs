@@ -36,8 +36,6 @@ pub struct Model {
     error: Option<String>,
     copied: bool,
     showing_licenses: bool,
-    /// Whether changes reach the system: not in a design fixture.
-    live: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -51,31 +49,7 @@ pub enum Message {
 }
 
 impl Model {
-    pub fn load(fixture: Option<&str>) -> Model {
-        if fixture == Some("38") {
-            return Model {
-                facts: Facts {
-                    os_version: "[VERSION]".into(),
-                    device_name: "amity-studio".into(),
-                    processor: "[PROCESSOR]".into(),
-                    cores: 16,
-                    memory_bytes: 32 << 30,
-                    storage_bytes: 1_000_000_000_000,
-                    storage_free_bytes: 412_000_000_000,
-                    graphics: "[GRAPHICS]".into(),
-                    // The reference names a kernel that does not exist; AmityOS runs Linux.
-                    kernel: "Linux [VERSION]".into(),
-                },
-                channel: "Stable".into(),
-                account: Some(("Amity User".into(), "[PLAN]".into())),
-                cloud: super::CloudState::Connected,
-                editing: None,
-                error: None,
-                copied: false,
-                showing_licenses: false,
-                live: false,
-            };
-        }
+    pub fn load() -> Model {
         let cloud = amityd::provider().status();
         Model {
             facts: system::facts(),
@@ -87,7 +61,6 @@ impl Model {
             error: None,
             copied: false,
             showing_licenses: false,
-            live: true,
         }
     }
 
@@ -126,12 +99,7 @@ impl Model {
                 if name == self.facts.device_name {
                     return Task::none();
                 }
-                let result = if self.live {
-                    system::set_device_name(&name)
-                } else {
-                    Ok(())
-                };
-                match result {
+                match system::set_device_name(&name) {
                     Ok(()) => {
                         self.facts.device_name = name;
                         self.error = None;

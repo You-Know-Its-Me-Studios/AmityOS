@@ -31,8 +31,6 @@ pub struct Model {
     settings: Appearance,
     /// The AmityOS wallpaper, for its thumbnail.
     default_image: Option<image::Handle>,
-    /// Whether changes are written: not in a design fixture.
-    persistent: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -66,25 +64,14 @@ fn parse_hex(text: &str) -> Color {
 }
 
 impl Model {
-    pub fn load(fixture: Option<&str>) -> Model {
+    pub fn load() -> Model {
         let path = std::env::var_os("AMITY_WALLPAPER")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_WALLPAPER));
         let default_image = path.is_file().then(|| image::Handle::from_path(path));
-        if fixture == Some("28") {
-            return Model {
-                settings: Appearance {
-                    glass_transparency: 70,
-                    ..Appearance::default()
-                },
-                default_image,
-                persistent: false,
-            };
-        }
         let model = Model {
             settings: Appearance::load(),
             default_image,
-            persistent: true,
         };
         model.apply();
         model
@@ -132,11 +119,9 @@ impl Model {
             }
             Message::Font(_) => return,
         }
-        if self.persistent {
-            self.apply();
-            if let Err(error) = self.settings.save() {
-                eprintln!("amity-settings: the appearance settings were not saved: {error}");
-            }
+        self.apply();
+        if let Err(error) = self.settings.save() {
+            eprintln!("amity-settings: the appearance settings were not saved: {error}");
         }
     }
 }

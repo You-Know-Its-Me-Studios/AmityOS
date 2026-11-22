@@ -275,9 +275,6 @@ pub struct Model {
     /// this window read when it opened.
     shortcuts_stamp: Stamp,
     keyboard_stamp: Stamp,
-    /// Whether the page shows design reference 33 instead of the system's state: nothing
-    /// is stored then, and "Talk to Amity" is drawn as the reference has it.
-    fixture: bool,
 }
 
 /// A key press as the page takes it while it waits for keys.
@@ -311,27 +308,10 @@ pub enum Message {
     CustomName(usize, String),
     CustomCommand(usize, String),
     RemoveCustom(usize),
-    /// The switch of "Talk to Amity" in the design reference. Amity cannot listen yet.
-    TalkToAmity,
 }
 
 impl Model {
-    pub fn load(fixture: Option<&str>) -> Model {
-        if fixture == Some("33") {
-            return Model {
-                keyboard: Keyboard::default(),
-                shortcuts: Shortcuts::default(),
-                layouts: layouts(Keyboard::COMMON_LAYOUT),
-                listed: Action::SETTINGS_FIRST.to_vec(),
-                recording: Some(Bound::Action(Action::SnapLayouts)),
-                wait: 0,
-                refused: None,
-                problem: None,
-                shortcuts_stamp: None,
-                keyboard_stamp: None,
-                fixture: true,
-            };
-        }
+    pub fn load() -> Model {
         let mut model = Model {
             keyboard: Keyboard::default(),
             shortcuts: Shortcuts::default(),
@@ -343,7 +323,6 @@ impl Model {
             problem: None,
             shortcuts_stamp: None,
             keyboard_stamp: None,
-            fixture: false,
         };
         model.read_shortcuts();
         model.read_keyboard();
@@ -354,7 +333,7 @@ impl Model {
     /// Whether the page waits for the new keys of a shortcut: it then wants every key
     /// press of the window.
     pub fn is_recording(&self) -> bool {
-        self.recording.is_some() && !self.fixture
+        self.recording.is_some()
     }
 
     /// Says where a file went that could not be read.
@@ -397,9 +376,6 @@ impl Model {
     /// Before a change: what another window of Settings stored since this one read or
     /// wrote is taken first, so that the change is made to it and does not undo it.
     fn refresh(&mut self) {
-        if self.fixture {
-            return;
-        }
         if stamp_of(&Shortcuts::path()) != self.shortcuts_stamp {
             self.read_shortcuts();
         }
@@ -409,25 +385,21 @@ impl Model {
     }
 
     fn store_keyboard(&mut self) {
-        if !self.fixture {
-            self.problem = self
-                .keyboard
-                .save()
-                .err()
-                .map(|error| format!("The setting was not saved: {error}"));
-            self.keyboard_stamp = stamp_of(&Keyboard::path());
-        }
+        self.problem = self
+            .keyboard
+            .save()
+            .err()
+            .map(|error| format!("The setting was not saved: {error}"));
+        self.keyboard_stamp = stamp_of(&Keyboard::path());
     }
 
     fn store_shortcuts(&mut self) {
-        if !self.fixture {
-            self.problem = self
-                .shortcuts
-                .save()
-                .err()
-                .map(|error| format!("The shortcuts were not saved: {error}"));
-            self.shortcuts_stamp = stamp_of(&Shortcuts::path());
-        }
+        self.problem = self
+            .shortcuts
+            .save()
+            .err()
+            .map(|error| format!("The shortcuts were not saved: {error}"));
+        self.shortcuts_stamp = stamp_of(&Shortcuts::path());
     }
 
     /// Stops waiting for keys and turns the system's shortcuts back on. Only a wait of
@@ -597,10 +569,6 @@ impl Model {
                 self.change_keyboard(|keyboard| keyboard.set_delay_fraction(fraction));
             }
             Message::Record(bound) => {
-                // A design fixture is looked at, not acted on.
-                if self.fixture {
-                    return Task::none();
-                }
                 // A second press on the same keys stops the wait.
                 if self.recording.as_ref() == Some(&bound) {
                     self.stop_recording();
@@ -632,7 +600,7 @@ impl Model {
                 }
             }
             Message::AddCustom => {
-                if !self.fixture && self.shortcuts.custom.len() < Shortcuts::CUSTOM_LIMIT {
+                if self.shortcuts.custom.len() < Shortcuts::CUSTOM_LIMIT {
                     self.stop_recording();
                     self.shortcuts.custom.push(CustomShortcut::default());
                     self.store_shortcuts();
@@ -658,7 +626,6 @@ impl Model {
                     self.store_shortcuts();
                 }
             }
-            Message::TalkToAmity => {}
         }
         Task::none()
     }
@@ -1018,7 +985,7 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     let mut list: Vec<Element<'_, Message>> = Vec::with_capacity(count);
     for (index, action) in model.listed.iter().enumerate() {
         // What the system does not do yet is said: its keys can be chosen already.
-        let note = (!action.available() && !model.fixture).then_some("Not available yet");
+        let note = (!action.available()).then_some("Not available yet");
         list.push(shortcut_row(
             model,
             shortcut_name(action.settings_label(), note),
@@ -1051,16 +1018,8 @@ pub fn view(model: &Model) -> Element<'_, Message> {
     }
     let shortcuts = card(rows(list)).width(Length::Fill);
 
-    // Amity cannot listen yet: outside the design reference the switch is off and cannot
-    // be turned on.
-    let (talk_note, talk_switch) = if model.fixture {
-        (
-            "Hold this key and speak. Release to send.",
-            switch(true).on_press(Message::TalkToAmity),
-        )
-    } else {
-        ("Not available yet: Amity cannot listen.", switch(false))
-    };
+    // Amity cannot listen yet: the switch is off and cannot be turned on.
+    let (talk_note, talk_switch) = ("Not available yet: Amity cannot listen.", switch(false));
     // A card with a border of the accent, like the other places where Amity is spoken to.
     let talk_edge = Color {
         a: 0.30,
@@ -1111,12 +1070,11 @@ pub fn view(model: &Model) -> Element<'_, Message> {
 mod tests {
     use super::*;
 
-    /// The page as in a session, storing nothing.
-    fn page() -> Model {
-        let mut model = Model::load(Some("33"));
-        model.listed = Action::in_settings();
-        model.recording = None;
-        model
+    /// The page as in a session, with a settings folder of the test's own: what it
+    /// stores goes there. The turn is held for as long as the page is used.
+    fn page() -> (std::sync::MutexGuard<'static, ()>, Model) {
+        let (turn, _) = settings_folder("page");
+        (turn, Model::load())
     }
 
     /// A press of a key that types what it is, at a place that says nothing: the place
@@ -1192,7 +1150,7 @@ mod tests {
 
     #[test]
     fn new_keys_are_taken_or_refused_with_the_reason() {
-        let mut model = page();
+        let (_turn, mut model) = page();
         let snap = Bound::Action(Action::SnapLayouts);
         model.recording = Some(snap.clone());
 
@@ -1241,7 +1199,7 @@ mod tests {
 
     #[test]
     fn a_key_of_another_script_is_taken_as_the_key_english_has_there() {
-        let mut model = page();
+        let (_turn, mut model) = page();
         // A Russian layout: the key at the place of A gives a Cyrillic letter. The
         // compositor matches it as "a", so that is what is stored.
         model.recording = Some(Bound::Action(Action::SnapLayouts));
@@ -1295,7 +1253,7 @@ mod tests {
 
     #[test]
     fn keys_that_could_never_do_what_they_say_are_refused() {
-        let mut model = page();
+        let (_turn, mut model) = page();
         let snap = Bound::Action(Action::SnapLayouts);
         model.recording = Some(snap.clone());
 
@@ -1364,8 +1322,8 @@ mod tests {
     #[test]
     fn a_change_is_made_to_what_another_window_stored() {
         let (_turn, folder) = settings_folder("windows");
-        let mut first = Model::load(None);
-        let mut second = Model::load(None);
+        let mut first = Model::load();
+        let mut second = Model::load();
 
         // The first window gives Open Amity other keys.
         let _ = first.update(Message::Record(Bound::Action(Action::AskAmity)));
@@ -1418,7 +1376,7 @@ mod tests {
         // One entry that is no keys: the file as a whole cannot be read.
         let broken = r#"{ "keys": { "ask_amity": "hyper+x" }, "custom": [ { "name": "Notes", "command": "notes" } ] }"#;
         std::fs::write(folder.join("shortcuts.json"), broken).unwrap();
-        let mut model = Model::load(None);
+        let mut model = Model::load();
         assert!(model
             .problem
             .as_deref()
@@ -1436,13 +1394,10 @@ mod tests {
 
     #[test]
     fn the_users_own_shortcuts_are_added_named_and_removed() {
-        let mut model = page();
-        // The page of the design reference stores nothing and adds nothing.
+        let (_turn, mut model) = page();
         let _ = model.update(Message::AddCustom);
-        assert!(model.shortcuts.custom.is_empty());
-
-        model.shortcuts.custom.push(CustomShortcut::default());
-        model.shortcuts.custom.push(CustomShortcut::default());
+        let _ = model.update(Message::AddCustom);
+        assert_eq!(model.shortcuts.custom.len(), 2);
         let _ = model.update(Message::CustomName(1, "n".repeat(Shortcuts::NAME_LIMIT + 10)));
         let _ = model.update(Message::CustomCommand(1, "notes --new".to_owned()));
         assert_eq!(model.shortcuts.custom[1].name.len(), Shortcuts::NAME_LIMIT);
@@ -1478,7 +1433,7 @@ mod tests {
 
     #[test]
     fn the_clock_of_an_earlier_wait_does_not_end_this_one() {
-        let mut model = page();
+        let (_turn, mut model) = page();
         model.recording = Some(Bound::Action(Action::AskAmity));
         model.wait = 3;
         let _ = model.update(Message::RecordingOver(2));

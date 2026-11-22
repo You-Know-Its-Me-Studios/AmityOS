@@ -39,7 +39,7 @@ pub struct Model {
     measuring: bool,
     /// Something is being deleted: nothing else can be started.
     cleaning: bool,
-    /// Whether anything reaches the system: not in a design fixture.
+    /// Whether anything is measured and can be deleted: not without a home directory.
     live: bool,
 }
 
@@ -103,53 +103,6 @@ impl Job {
     }
 }
 
-const GB: u64 = 1_000_000_000;
-
-fn fixture() -> Scan {
-    let folder = |title: &str, location: &str, gigabytes: u64, kind: FolderKind| Folder {
-        title: title.to_owned(),
-        location: location.to_owned(),
-        bytes: gigabytes * GB,
-        kind,
-    };
-    Scan {
-        breakdown: Breakdown {
-            total: 1000 * GB,
-            free: 412 * GB,
-            system: 42 * GB,
-            apps: 96 * GB,
-            projects: 318 * GB,
-            caches: 132 * GB,
-        },
-        build_caches: vec![usage::BuildCache {
-            path: PathBuf::from("/home/amity/projects/old/node_modules"),
-            kind: usage::CacheKind::NodeModules,
-            bytes: 18 * GB,
-            idle_days: 45,
-        }],
-        folders: vec![
-            folder(
-                "node_modules caches",
-                "~/projects/*/node_modules",
-                46,
-                FolderKind::BuildCaches(Vec::new()),
-            ),
-            folder(
-                "Godot exports",
-                "~/games/skyline/export",
-                21,
-                FolderKind::AppCaches(PathBuf::new()),
-            ),
-            folder(
-                "Downloads",
-                "~/Downloads",
-                14,
-                FolderKind::Downloads(PathBuf::new()),
-            ),
-        ],
-    }
-}
-
 /// The home directory, when the session names one that can be one: an absolute path
 /// that is not the root of the file system.
 fn home() -> Option<PathBuf> {
@@ -159,21 +112,7 @@ fn home() -> Option<PathBuf> {
 }
 
 impl Model {
-    pub fn load(fixture_name: Option<&str>) -> Model {
-        if fixture_name == Some("35") {
-            let scan = fixture();
-            return Model {
-                capacity: (scan.breakdown.total, scan.breakdown.free),
-                scan: Some(scan),
-                home: PathBuf::from("/home/amity"),
-                settings: amity_config::Storage::default(),
-                reviewing: false,
-                notice: None,
-                measuring: false,
-                cleaning: false,
-                live: false,
-            };
-        }
+    pub fn load() -> Model {
         let Some(home) = home() else {
             // Nothing is measured and nothing can be deleted.
             return Model {
@@ -805,14 +744,17 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_started_in_a_design_fixture_or_while_cleaning() {
-        let mut fixture = Model::load(Some("35"));
-        assert!(!fixture.live);
-        let _ = fixture.update(Message::FreeIdleCaches);
-        let _ = fixture.update(Message::CleanUp(0));
-        assert!(!fixture.cleaning && fixture.notice.is_none() && fixture.scan.is_some());
-
+    fn nothing_is_started_without_a_home_directory_or_while_cleaning() {
         let home = home_with_projects("busy");
+        // A page that may not reach the disk (as without a home directory) starts nothing.
+        let mut detached = Model {
+            live: false,
+            ..measured(&home)
+        };
+        let _ = detached.update(Message::FreeIdleCaches);
+        let _ = detached.update(Message::CleanUp(0));
+        assert!(!detached.cleaning && detached.notice.is_none() && detached.scan.is_some());
+
         let mut model = measured(&home);
         model.cleaning = true;
         let _ = model.update(Message::FreeIdleCaches);
