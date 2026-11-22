@@ -240,6 +240,29 @@ pub fn bottom_left_radius() -> Radius {
     }
 }
 
+/// Corner radii for a part that touches the frame's corners named: `radius` (the frame's,
+/// less its border) at those, square elsewhere.
+pub fn corners_of(
+    radius: f32,
+    top_left: bool,
+    top_right: bool,
+    bottom_right: bool,
+    bottom_left: bool,
+) -> Radius {
+    let at = |touches: bool| if touches { radius } else { 0.0 };
+    Radius {
+        top_left: at(top_left),
+        top_right: at(top_right),
+        bottom_right: at(bottom_right),
+        bottom_left: at(bottom_left),
+    }
+}
+
+/// [`corners_of`] for the frame of [`frame`].
+pub fn corners(top_left: bool, top_right: bool, bottom_right: bool, bottom_left: bool) -> Radius {
+    corners_of(INNER, top_left, top_right, bottom_right, bottom_left)
+}
+
 /// Corner radii for a part that touches both bottom corners (a status bar).
 pub fn bottom_radius() -> Radius {
     Radius {
@@ -257,17 +280,27 @@ pub fn frame<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_action: impl Fn(WindowAction) -> Message,
 ) -> Element<'a, Message> {
+    rounded_frame(content, on_action, radius::WINDOW)
+}
+
+/// [`frame`] with corners of `radius` (a dialog-like window: the first-run setup); its
+/// parts round theirs with [`corners_of`] and `radius - 1`.
+pub fn rounded_frame<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_action: impl Fn(WindowAction) -> Message,
+    radius: f32,
+) -> Element<'a, Message> {
     let body: Container<'a, Message> = container(content)
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(1)
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             background: Some(Background::Color(theme::surface())),
             text_color: Some(theme::body()),
             border: Border {
                 color: theme::over(theme::tinted(crate::tokens::text::TEXT, 9), theme::surface()),
                 width: 1.0,
-                radius: radius::WINDOW.into(),
+                radius: radius.into(),
             },
             ..container::Style::default()
         });

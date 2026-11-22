@@ -387,7 +387,13 @@ impl Monitor {
                     bottom: 19.0,
                     left: 24.0
                 })
-                .style(|_| filled(theme::surface())),
+                .style(|_| container::Style {
+                    border: Border {
+                        radius: window::bottom_radius(),
+                        ..Border::default()
+                    },
+                    ..filled(theme::surface())
+                }),
         ];
         window::frame(content, Message::Window)
     }

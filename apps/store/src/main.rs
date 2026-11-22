@@ -434,13 +434,25 @@ impl Store {
             container(self.sidebar())
                 .width(SIDEBAR)
                 .height(Length::Fill)
-                .style(|_| filled(theme::sunken())),
+                .style(|_| container::Style {
+                    border: Border {
+                        radius: window::corners(true, false, false, true),
+                        ..Border::default()
+                    },
+                    ..filled(theme::sunken())
+                }),
             container(space().width(1).height(Length::Fill))
                 .style(|_| filled(Color::from_rgb8(0x19, 0x18, 0x29))),
             container(self.content())
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(|_| filled(theme::surface())),
+                .style(|_| container::Style {
+                    border: Border {
+                        radius: window::corners(false, true, true, false),
+                        ..Border::default()
+                    },
+                    ..filled(theme::surface())
+                }),
         ];
         let frame = window::frame(body, Message::Window);
         // The close button stands in the content's corner; the window has no title bar.
