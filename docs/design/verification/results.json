@@ -62,6 +62,13 @@
     "percent_over_8": 1.59,
     "percent_over_32": 1.28
   },
+  "17": {
+    "reference": "17 - Terminal.png",
+    "comparison": "17-terminal.jpg",
+    "mean_difference": 6.557,
+    "percent_over_8": 11.34,
+    "percent_over_32": 3.97
+  },
   "19": {
     "reference": "19 - Text Editor.png",
     "comparison": "19-text-editor.jpg",
