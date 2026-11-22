@@ -1,0 +1,12 @@
+[package]
+name = "amity-markdown"
+description = "Markdown for AmityOS's applications"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# CommonMark (MIT); no command line, no HTML output.
+pulldown-cmark = { version = "0.13", default-features = false }
