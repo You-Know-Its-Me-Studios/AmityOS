@@ -1,0 +1,65 @@
+{
+  "name": "amity",
+  "displayName": "Amity",
+  "description": "Ask Amity about your workspace and have it explain errors, through AmityOS's amityd.",
+  "version": "0.1.0",
+  "publisher": "amityos",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "amity.ask",
+        "title": "Ask Amity",
+        "category": "Amity"
+      },
+      {
+        "command": "amity.explainSelection",
+        "title": "Explain This",
+        "category": "Amity"
+      },
+      {
+        "command": "amity.explainProblems",
+        "title": "Explain the File's Problems",
+        "category": "Amity"
+      },
+      {
+        "command": "amity.status",
+        "title": "Refresh Amity's Status",
+        "category": "Amity"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "amity.explainSelection",
+          "group": "amity",
+          "when": "editorHasSelection"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Amity",
+      "properties": {
+        "amity.socketPath": {
+          "type": "string",
+          "default": "",
+          "description": "amityd's socket. Empty: $XDG_RUNTIME_DIR/amityd.sock."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/client.test.js"
+  },
+  "private": true
+}
