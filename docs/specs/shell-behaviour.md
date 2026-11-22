@@ -267,6 +267,14 @@ Every application the shell starts runs in a service of its own (`amity_apps::la
 - "Include recovery details in report" (ticked): the report has the command line it was started with (what it had open).
 - "Send report" keeps the report in `~/.local/state/amityos/crash-reports`, where it waits until AmityOS can send reports (Phase 8), and says so in place of the box. "Close" and Escape close the dialog; "Reopen" and Enter start the application again.
 
+### 2.17 Workspaces (redesign)
+
+Design screenshots 29 and 01. Checked by `tooling/spaces_test.sh` on the headless compositor.
+
+A workspace is a Space (decision 0011, `amity-spaces`): the catalogue (`~/.local/share/amityos/spaces/spaces.json`) lists them with their kind, project folder and the applications they open with; Personal (Space 1) is the user's own home. The shell reads the catalogue when it starts and again within a second of a change, names the visible workspace on the taskbar and lists the workspaces when its button is pressed. Choosing one writes it as visible and tells the compositor (`VisibleSpace`): the compositor hides the windows of every other workspace (as it hides minimized ones) and shows the chosen one's; nothing is stopped. The taskbar and the window switcher show the visible workspace's windows only. The first time a workspace is shown in a session, the applications it opens with are started in it.
+
+An application started while a workspace is visible runs in it: in the workspace's systemd slice (`app-AmitySpace<id>.slice`), with its home, settings, data and temporary folders, the variables of its environment document, confined by `amity-space-run` (Landlock) to its folders and the folders shared into it, and in its project (`Shared/<name>` in its home) when it has one. A window belongs to the workspace of its process's slice, which the process cannot change.
+
 ### 2.10 The clock and the calendar above it (redesign)
 
 Design screenshot 25. Checked by `tooling/calendar_test.sh` on the headless compositor.

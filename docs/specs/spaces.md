@@ -572,3 +572,21 @@ The byte-exact quota results (Q3–Q7, Q10) are specific to the FAT charging for
 - **Processes.** A systemd user slice per Space. Children stay in the Space's slice, and only the desktop or Settings starts units in a chosen Space. Per-Space task limits (2 running) map onto slice or unit limits.
 - **Network.** Per-Space deny via the cgroup, for example an nftables cgroupv2 match, or a network namespace per Space. Default allow; fail closed on an unreadable policy; abort established connections when access is denied.
 - **Clipboard.** Partition it by the Space of the requesting client, resolved from the client's cgroup or pidfd, never from anything the client claims. Keep the 1 MiB total and 32-entry limits, and keep the content in memory only.
+
+## 13. What the Linux base has (Phase 5)
+
+Decision [0011](../decisions/0011-spaces-on-linux.md) chose the mechanisms; `amity-spaces`
+implements them, and the shell, the compositor and Settings use them (shell-behaviour 2.17,
+Settings > Desktops & workspaces).
+
+| Part | State |
+|---|---|
+| Catalogue (ids, names, quotas, shares, the visible Space; workspaces' kind, project and applications) | Built and tested; Settings makes, changes and lists Spaces, the shell switches |
+| A Space's folders (a btrfs subvolume where it can be) and its share links | Built; made when an application first starts in the Space |
+| Applications in a Space (its slice, folders, variables, project, confinement by `amity-space-run`) | Built; checked without systemd (the build root has none), so the slice is not seen |
+| Windows of a Space hidden while another is shown, never stopped | Built and checked, with a window in the control group systemd would make |
+| Quotas enforced (btrfs qgroups need root: a system service, not built) | Stored, not enforced |
+| Session restore (records of each Space's windows, restored after a restart) | Records and plans written and tested in `amity-spaces`; not yet written by the compositor or restored by the shell |
+| Clipboard per Space, network policy per Space | Not built |
+| Project tasks (`amity-tasks`) | Not built |
+
