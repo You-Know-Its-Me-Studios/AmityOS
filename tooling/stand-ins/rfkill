@@ -1,0 +1,18 @@
+#!/bin/sh
+# A stand-in for util-linux's `rfkill`, for tests and captures: the computer's Bluetooth
+# is blocked or not as the file AMITY_STANDIN_RFKILL says ("blocked", "unblocked"; no
+# file: no Bluetooth). It answers `rfkill --json` and `rfkill block|unblock bluetooth`.
+file=${AMITY_STANDIN_RFKILL:-}
+[ -n "$file" ] && echo "$*" >>"$(dirname "$file")/rfkill.log"
+case $1 in
+    --json|-J)
+        if [ -r "$file" ]; then
+            state=$(cat "$file")
+            printf '{\n   "": [\n      {\n         "id": 0,\n         "type": "bluetooth",\n         "device": "hci0",\n         "soft": "%s",\n         "hard": "unblocked"\n      }\n   ]\n}\n' "$state"
+        else
+            printf '{\n   "": [\n   ]\n}\n'
+        fi ;;
+    block) [ -r "$file" ] && echo blocked >"$file" ;;
+    unblock) [ -r "$file" ] && echo unblocked >"$file" ;;
+    *) exit 1 ;;
+esac

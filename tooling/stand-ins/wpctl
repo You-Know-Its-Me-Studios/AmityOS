@@ -1,6 +1,20 @@
 #!/bin/sh
 # A stand-in for WirePlumber's `wpctl`, for tests and captures on a machine without a
-# sound server: it says the volume of the default output, which is the number in the file
-# that AMITY_STANDIN_VOLUME names ("0.62", or "0.62 [MUTED]").
-[ "$1" = get-volume ] && [ -r "${AMITY_STANDIN_VOLUME:-}" ] || exit 1
-echo "Volume: $(cat "$AMITY_STANDIN_VOLUME")"
+# sound server: the volume of the default output is the number in the file that
+# AMITY_STANDIN_VOLUME names ("0.62", or "0.62 [MUTED]"); it is said, set and muted.
+file=${AMITY_STANDIN_VOLUME:-}
+[ -r "$file" ] || exit 1
+echo "$*" >>"$(dirname "$file")/wpctl.log"
+read -r level muted <"$file"
+case $1 in
+    get-volume) echo "Volume: $(cat "$file")" ;;
+    set-volume) echo "$3${muted:+ $muted}" >"$file" ;;
+    set-mute)
+        # 1 mutes, 0 unmutes, toggle does what it says.
+        case $3 in
+            1) echo "$level [MUTED]" >"$file" ;;
+            0) echo "$level" >"$file" ;;
+            *) if [ -n "$muted" ]; then echo "$level" >"$file"; else echo "$level [MUTED]" >"$file"; fi ;;
+        esac ;;
+    *) exit 1 ;;
+esac

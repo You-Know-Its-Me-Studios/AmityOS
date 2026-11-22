@@ -20,3 +20,12 @@
 01 text 1132,846,1156,868
 01 text 1170,846,1196,868
 01 moved 0,0
+# The notification at the top right: an application's, with the capture's own words.
+01 corner 1420,20 tr
+01 corner 1076,136 bl
+01 text 1100,45,1122,66
+01 words 1138,38,1300,55
+01 words 1138,58,1380,76
+# The buttons are as wide as their words, which are the application's: where the
+# first one's words begin.
+01 words 1150,96,1176,112

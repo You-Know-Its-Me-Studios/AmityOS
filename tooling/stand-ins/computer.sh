@@ -20,14 +20,22 @@ stand_ins=/mnt/f/AmityOS/tooling/stand-ins
 stand_in_computer() {
     local folder=$1
     mkdir -p "$folder/devices/net/wlan0/wireless" "$folder/devices/net/lo" \
-        "$folder/devices/power/BAT0" "$folder/bin"
+        "$folder/devices/power/BAT0" "$folder/devices/backlight/intel_backlight" "$folder/bin"
     echo up >"$folder/devices/net/wlan0/operstate"
     echo 1 >"$folder/devices/net/wlan0/carrier"
     echo Battery >"$folder/devices/power/BAT0/type"
     echo 84 >"$folder/devices/power/BAT0/capacity"
     echo Discharging >"$folder/devices/power/BAT0/status"
+    # 5 h 10 min left: 43 Wh at 8.32 W.
+    echo 43000000 >"$folder/devices/power/BAT0/energy_now"
+    echo 50000000 >"$folder/devices/power/BAT0/energy_full"
+    echo 8322580 >"$folder/devices/power/BAT0/power_now"
+    echo 1200 >"$folder/devices/backlight/intel_backlight/max_brightness"
+    echo 860 >"$folder/devices/backlight/intel_backlight/brightness"
+    echo raw >"$folder/devices/backlight/intel_backlight/type"
+    echo blocked >"$folder/rfkill"
     echo 0.62 >"$folder/volume"
-    install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$folder/bin/"
+    install -m 755 "$stand_ins/nmcli" "$stand_ins/wpctl" "$stand_ins/rfkill" "$stand_ins/busctl" "$folder/bin/"
     cat >"$folder/nmcli.json" <<'EOF'
 {"device": "wlan0", "enabled": true, "connected": "Harbour 5G", "address": "192.168.0.18",
  "kept": ["Harbour 5G", "Lighthouse", "Station Cafe"], "autoconnect": {"Station Cafe": false},
@@ -46,5 +54,7 @@ EOF
 on_stand_in_computer() {
     local folder=$1; shift
     PATH="$folder/bin:$PATH" AMITY_STANDIN_NMCLI="$folder/nmcli.json" AMITY_STANDIN_VOLUME="$folder/volume" \
+        AMITY_STANDIN_RFKILL="$folder/rfkill" \
+        AMITY_STANDIN_BACKLIGHT="$folder/devices/backlight/intel_backlight/brightness" \
         exec python3 "$stand_ins/devices.py" "$folder/devices" -- "$@"
 }

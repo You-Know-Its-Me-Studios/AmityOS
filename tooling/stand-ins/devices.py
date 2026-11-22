@@ -5,8 +5,9 @@ test's own, in a mount namespace that only the command and what it starts are in
 
 usage: devices.py FOLDER -- COMMAND [ARGUMENT...]
 
-FOLDER/net stands in for /sys/class/net and FOLDER/power for /sys/class/power_supply
-(either may be missing: that list is then the kernel's own). For everything outside the
+FOLDER/net stands in for /sys/class/net, FOLDER/power for /sys/class/power_supply and
+FOLDER/backlight for /sys/class/backlight (each may be missing: that list is then the
+kernel's own). For everything outside the
 command the lists are as they were. It needs the right to mount, which root has in the
 build root.
 
@@ -20,7 +21,7 @@ import sys
 
 CLONE_NEWNS = 0x00020000
 MS_BIND, MS_REC, MS_PRIVATE = 0x1000, 0x4000, 1 << 18
-PLACES = (('net', '/sys/class/net'), ('power', '/sys/class/power_supply'))
+PLACES = (('net', '/sys/class/net'), ('power', '/sys/class/power_supply'), ('backlight', '/sys/class/backlight'))
 
 
 def main():
@@ -40,7 +41,8 @@ def main():
     done('keeping /sys to this namespace', libc.mount(None, b'/sys', None, MS_REC | MS_PRIVATE, None))
     for name, place in PLACES:
         source = os.path.join(folder, name)
-        if os.path.isdir(source):
+        # A list the kernel does not have cannot be put out of sight (nothing to mount on).
+        if os.path.isdir(source) and os.path.isdir(place):
             done(f'{source} in place of {place}',
                  libc.mount(source.encode(), place.encode(), None, MS_BIND, None))
     os.execvp(sys.argv[3], sys.argv[3:])

@@ -1,0 +1,50 @@
+# The control centre and the notification centre (09). What the tiles, the figures and
+# the notifications say is this system's (and the capture's notifications are its own):
+# those are measured where they begin.
+09 corner 1423,358 tr
+09 corner 1009,807 bl
+# The tiles
+09 text 1040,394,1062,416
+09 text 1070,390,1112,406
+09 words 1070,407,1160,422
+09 text 1235,394,1258,416
+09 text 1265,390,1312,406
+09 words 1265,407,1380,422
+09 text 1040,465,1062,488
+09 text 1068,462,1140,477
+09 words 1068,478,1100,491
+09 text 1235,465,1257,488
+09 text 1265,462,1310,477
+09 words 1265,478,1380,492
+# The four buttons
+09 text 1060,537,1082,559
+09 text 1157,537,1179,559
+09 text 1254,537,1276,559
+09 text 1351,537,1373,559
+# Brightness and volume: the symbols and where the tracks begin
+09 text 1040,603,1060,622
+09 text 1038,633,1058,652
+09 words 1066,608,1090,617
+09 words 1066,638,1090,647
+# The processor and the memory
+09 text 1038,694,1070,708
+09 wordsr 1170,694,1212,708
+09 text 1220,694,1272,708
+09 wordsr 1350,694,1393,708
+# The battery and the three buttons
+09 text 1026,760,1048,780
+09 words 1052,762,1166,778
+09 text 1288,760,1308,780
+09 text 1332,760,1352,780
+09 text 1376,760,1396,780
+# The notification column: its heading, then its newest two cards
+09 text 612,462,712,482
+09 text 933,466,976,478
+09 corner 612,807 bl
+09 text 625,756,660,790
+09 words 668,758,850,776
+09 words 668,777,950,794
+09 wordsr 955,758,980,772
+09 text 625,680,660,714
+09 words 668,682,850,700
+09 words 668,701,950,718

@@ -1,0 +1,12 @@
+#!/bin/sh
+# A stand-in for systemd's `busctl`, for tests and captures: it answers the login manager's
+# SetBrightness, setting the stand-in backlight's level (the file that
+# AMITY_STANDIN_BACKLIGHT names), and writes down what it was asked.
+file=${AMITY_STANDIN_BACKLIGHT:-}
+[ -n "${AMITY_STANDIN_NMCLI:-}" ] && echo "$*" >>"$(dirname "$AMITY_STANDIN_NMCLI")/busctl.log"
+case "$*" in
+    *SetBrightness*)
+        for level; do :; done
+        [ -n "$file" ] && echo "$level" >"$file" && echo "()" ;;
+    *) exit 1 ;;
+esac

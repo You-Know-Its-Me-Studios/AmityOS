@@ -23,6 +23,8 @@
 #   layer NAME       wait until the shell has a surface of that name (amity-launcher)
 #   wait SECONDS
 #   amity STATE      what Amity's stand-in is to act as from here on (offline, connected)
+#   notify ARGS      send a notification as an application does (notify-send ARGS, read
+#                    as a shell reads them); the session has a bus of its own
 #
 # The session runs in a home directory that is made for the capture and removed after
 # it, so that a capture neither depends on nor changes anybody's files. It holds two
@@ -97,6 +99,14 @@ main() {
     capture_home "$home"
     stand_in_computer "$runtime/computer"
     echo connected >"$runtime/link"
+    # The session's bus, for the notifications that steps send (`notify`).
+    local bus=
+    if command -v dbus-daemon >/dev/null; then
+        dbus-daemon --session --address="unix:path=$runtime/bus" --nofork --nopidfile >/dev/null 2>&1 &
+        bus=$!
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+        for _ in $(seq 1 50); do [ -S "$runtime/bus" ] && break; sleep 0.1; done
+    fi
 
     # Software rendering on purpose (Mesa llvmpipe and lavapipe): the same pixels on
     # every machine.
@@ -117,7 +127,7 @@ main() {
         "$bin/amity-comp" --headless >"$log" 2>&1 &
     local compositor=$!
     # A capture that is interrupted leaves neither the compositor nor its home behind.
-    trap 'kill "$compositor" 2>/dev/null; rm -rf "$runtime"; exit 130' INT TERM
+    trap 'kill "$compositor" $bus 2>/dev/null; rm -rf "$runtime"; exit 130' INT TERM
 
     # The compositor answers between frames. A frame can take seconds here (software
     # rendering at full size, shaders compiled on first use), so every question is asked
@@ -195,6 +205,7 @@ main() {
                     layer) until_state "\"$rest\"" || { echo "FAIL: no surface $rest"; status=1; break; }; sleep 0.5 ;;
                     wait) sleep "$rest" ;;
                     amity) echo "$rest" >"$runtime/link" ;;
+                    notify) eval "notify-send $rest" >/dev/null 2>&1 & sleep 0.6 ;;
                     *) echo "FAIL: unknown step: $verb $rest"; status=1; break ;;
                 esac
             done <"$steps"
@@ -217,6 +228,7 @@ main() {
     fi
     grep -E "panicked|ERROR" "$log" | head -5
     kill "$compositor" 2>/dev/null; wait "$compositor" 2>/dev/null
+    [ -n "$bus" ] && kill "$bus" 2>/dev/null
     if [ "$status" = 0 ] && [ -z "${AMITY_CAPTURE_KEEP:-}" ]; then rm -rf "$runtime"; else echo "logs kept in $runtime"; fi
     return "$status"
 }
