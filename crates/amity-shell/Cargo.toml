@@ -13,6 +13,10 @@ amity-config = { path = "../amity-config" }
 amity-fs = { path = "../amity-fs" }
 amity-ipc = { path = "../amity-ipc" }
 amity-net = { path = "../amity-net" }
+# The session's notification service on D-Bus (MIT).
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+# The notification service's waits (tokio is iced's runtime already).
+tokio = { version = "1", features = ["time"] }
 amityd = { path = "../amityd" }
 amity-ui = { path = "../amity-ui", features = ["iced"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

@@ -314,6 +314,10 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
         );
         gap = 24.0;
     }
+    // The sound and the battery are one button, which opens the control centre (screen
+    // 09) and is filled while it is open.
+    let mut sound_power = row![].align_y(Alignment::Center);
+    let mut inner_gap = 0.0;
     if let Some(volume) = bar.status.volume {
         let symbol = if volume <= 0.0 {
             Icon::VolumeX
@@ -323,11 +327,8 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
             // Feather's loud speaker is wider than the reference's.
             Icon::VolumeLoud
         };
-        icons =
-            icons
-                .push(space().width(gap))
-                .push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
-        gap = 21.0;
+        sound_power = sound_power.push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
+        inner_gap = 21.0;
     }
     if let Some((_, charging)) = bar.status.battery {
         let symbol = if charging {
@@ -335,10 +336,31 @@ fn status<'a>(bar: &'a Taskbar) -> Row<'a, Message> {
         } else {
             Icon::BatteryFull
         };
-        icons =
-            icons
-                .push(space().width(gap))
-                .push(icon_stroked(symbol, 18.0, status_color(), STATUS_STROKE));
+        sound_power = sound_power.push(space().width(inner_gap)).push(icon_stroked(
+            symbol,
+            18.0,
+            status_color(),
+            STATUS_STROKE,
+        ));
+    }
+    if bar.status.volume.is_some() || bar.status.battery.is_some() {
+        let open = bar.control_open;
+        icons = icons.push(space().width(gap)).push(
+            pressable(sound_power)
+                .height(18)
+                .center()
+                .outset(Padding::new(11.0))
+                .on_press(Message::ToggleControl)
+                .style(move |status| {
+                    if open {
+                        Appearance::filled(theme::tinted(theme::accent().color(), 29), WIFI_BUTTON_CORNER)
+                    } else if status.hovered || status.pressed {
+                        Appearance::filled(theme::tinted(amity_ui::tokens::text::TEXT, 6), WIFI_BUTTON_CORNER)
+                    } else {
+                        Appearance::clear(WIFI_BUTTON_CORNER)
+                    }
+                }),
+        );
     }
     icons
 }

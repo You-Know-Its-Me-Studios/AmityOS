@@ -11,7 +11,9 @@ mod channel;
 mod debug;
 mod desktop;
 mod logic;
+mod machine;
 mod model;
+mod notifications;
 mod status;
 mod surface;
 

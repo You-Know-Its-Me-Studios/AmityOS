@@ -29,13 +29,14 @@ use crate::{
         time_ago, tools, without_credentials,
     },
     model::{
-        AmityLink, AppButton, CalendarState, DesktopItem, Dim, FoundFile, LauncherAction, LauncherMode,
-        LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press, Project,
-        Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind, WifiPicker, WorkspaceKind,
+        AmityLink, AppButton, CalendarState, ControlCentre, DesktopItem, Dim, FoundFile, LauncherAction,
+        LauncherMode, LauncherState, Mark, Notice, OfflineDialog, Picture, PowerChoice, PowerDialog, Press,
+        Project, Sections, SheetState, Status, Taskbar, Toast, ToastAction, ToastKind, WifiPicker,
+        WorkspaceKind,
     },
     surface::{
         background::{self, Backdrop},
-        calendar, launcher, offline, overlay, power, sheet, taskbar, toast, wifi,
+        calendar, control, launcher, offline, overlay, power, sheet, taskbar, toast, wifi,
     },
 };
 
@@ -95,6 +96,8 @@ const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Runs `work` on a thread of its own and delivers what it returns; a worker that dies
 /// delivers the default.
+use crate::machine::ControlReading;
+
 fn on_worker<T: Default + Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     done: impl Fn(T) -> Message + Send + 'static,
@@ -311,6 +314,28 @@ pub enum Message {
     /// What was asked of NetworkManager ended: the number of the request, and what went
     /// wrong, if anything.
     WifiDone(u64, Option<String>),
+    /// The control centre: opened or closed (Super+A, the button of the sound and the
+    /// battery), a press beside it, and what was read for it.
+    ToggleControl,
+    CloseControl,
+    ControlRead(Option<Box<ControlReading>>),
+    ControlWifi,
+    ControlAmity,
+    ControlBluetooth,
+    Brightness(f32),
+    Volume(f32),
+    Mute,
+    ControlSettings,
+    ControlPower,
+    /// What was asked for from the control centre ended: its number, what went wrong.
+    ControlDone(u64, Option<String>),
+    /// A slider's change ended (0 brightness, 1 volume): what went wrong.
+    SliderDone(usize, Option<String>),
+    ClearNotifications,
+    /// The notification service said something.
+    Service(crate::notifications::Event),
+    /// A signal to an application went out, or could not.
+    ServiceSent(Result<(), String>),
     /// The files of search number N were found.
     FilesFound(u64, Vec<FoundFile>),
     Query(String),
@@ -411,6 +436,31 @@ pub struct Shell {
     /// shows it again when it is opened before the request ended.
     wifi_task: u64,
     wifi_under_way: Option<String>,
+    /// The control centre while it is open, the places of its glass as the compositor
+    /// was last told, the seconds since it was read, the processor's times at the last
+    /// reading (how busy it is is between two), and the request under way.
+    control: Option<ControlCentre>,
+    control_surface: Option<window::Id>,
+    control_glass: Option<Vec<(i32, i32, i32, i32)>>,
+    control_age: u8,
+    cpu_before: Option<crate::machine::CpuTimes>,
+    control_task: u64,
+    /// The notification service's connection, once it is on the bus: what the user does
+    /// with an application's notification goes back through it.
+    service: Option<zbus::Connection>,
+    /// The notifications that are kept for the notification centre, the newest first.
+    history: Vec<Toast>,
+    /// Applications' notifications that went out of the centre (past its 50) and whose
+    /// applications are still to be told so.
+    closing: Vec<u32>,
+    /// Whether a reading of the control centre has not come back yet.
+    control_reading: bool,
+    /// The sliders (brightness, volume): whether a change of each is under way, the
+    /// value wanted since, and when one was last moved (a reading does not move it back
+    /// while it is being moved).
+    slider_out: [bool; 2],
+    slider_wanted: [Option<f32>; 2],
+    slid_at: Option<std::time::Instant>,
     /// The user's calendars as last read, and the number of the latest reading: what an
     /// earlier one brings is not taken.
     calendars: crate::calendar::Calendars,
@@ -628,6 +678,7 @@ pub fn session_taskbar(
         // Set by the shell while the calendar is open.
         calendar_open: false,
         wifi_open: false,
+        control_open: false,
         status: Status::default(),
         // There are no workspaces yet: nothing names one, and its place is not drawn.
         workspace: String::new(),
@@ -694,6 +745,19 @@ impl Shell {
             wifi_reading: false,
             wifi_task: 0,
             wifi_under_way: None,
+            control: None,
+            control_surface: None,
+            control_glass: None,
+            control_age: 0,
+            cpu_before: None,
+            control_task: 0,
+            service: None,
+            history: Vec::new(),
+            closing: Vec::new(),
+            control_reading: false,
+            slider_out: [false; 2],
+            slider_wanted: [None; 2],
+            slid_at: None,
             calendars: crate::calendar::Calendars::default(),
             calendars_read: 0,
             clocks: crate::calendar::SystemClocks::default(),
@@ -828,6 +892,7 @@ impl Shell {
             self.close_sheet(),
             self.close_calendar(),
             self.close_wifi(),
+            self.close_control(),
         ]);
         let close_power = self.close_power();
         if self.offline_surface.is_some() {
@@ -881,6 +946,7 @@ impl Shell {
             self.close_offline(),
             self.close_calendar(),
             self.close_wifi(),
+            self.close_control(),
         ]);
         self.sheet = Some(SheetState::of(&amity_config::shortcuts::Shortcuts::stored()));
         let id = window::Id::unique();
@@ -1045,6 +1111,7 @@ impl Shell {
             self.close_offline(),
             self.close_sheet(),
             self.close_calendar(),
+            self.close_control(),
         ]);
         self.wifi = Some(WifiPicker {
             cloud: self.amity == AmityLink::Cloud,
@@ -1217,6 +1284,7 @@ impl Shell {
             self.close_offline(),
             self.close_sheet(),
             self.close_wifi(),
+            self.close_control(),
         ]);
         let read = {
             self.now = Local::now();
@@ -1475,16 +1543,348 @@ impl Shell {
                     key: (*key).to_owned(),
                 })
                 .collect(),
+            source: None,
+            at: Some(std::time::SystemTime::now()),
+            resident: false,
+            until: None,
         };
+        /// No more are shown at the top right at once; the older make way there and stay
+        /// in the notification centre.
+        const SHOWN: usize = 5;
+        self.keep(toast.clone());
         if self.focus_until.is_some() && !at_once {
             if self.kept_back.len() >= KEPT_BACK {
                 self.kept_back.remove(0);
             }
             self.kept_back.push(toast);
-        } else {
+        } else if self.control_surface.is_none() {
+            // While the control centre is open it shows in its column.
             self.toasts.insert(0, toast);
+            self.toasts.truncate(SHOWN);
         }
         id
+    }
+
+    /// Keeps a notification for the notification centre, the newest first; the oldest
+    /// make way after 50.
+    fn keep(&mut self, toast: Toast) {
+        const KEPT: usize = 50;
+        self.history.retain(|kept| kept.id != toast.id);
+        self.history.insert(0, toast);
+        // An application's notification that leaves the centre is gone: its application
+        // is told (when it is not still shown or kept back).
+        while self.history.len() > KEPT {
+            if let Some(gone) = self.history.pop() {
+                let elsewhere = self
+                    .toasts
+                    .iter()
+                    .chain(self.kept_back.iter())
+                    .any(|toast| toast.id == gone.id);
+                if let (Some((_, number)), false) = (gone.source, elsewhere) {
+                    self.closing.push(number);
+                }
+            }
+        }
+        self.sync_control_glass();
+    }
+
+    /// Shows a notification an application sent, or puts it in the place of the one it
+    /// replaces. It is kept back while the focus timer runs, as the shell's own are.
+    fn post_app(&mut self, notification: crate::notifications::AppNotification) -> Task<Message> {
+        // Its own actions, or "Dismiss" when it has none: in both its first showing and
+        // its replacements.
+        let mut actions: Vec<ToastAction> = notification
+            .actions
+            .iter()
+            .map(|(key, label)| ToastAction {
+                label: label.clone(),
+                key: key.clone(),
+            })
+            .collect();
+        if actions.is_empty() {
+            actions.push(ToastAction {
+                label: "Dismiss".to_owned(),
+                key: "dismiss".to_owned(),
+            });
+        }
+        let until = notification
+            .shown_for
+            .map(|shown| std::time::Instant::now() + shown);
+        // What kind it is, from its category where it says one: something done, something
+        // that failed; else from its urgency.
+        let category = notification.category.as_str();
+        let kind = if category.ends_with(".error") || category.ends_with(".failed") {
+            ToastKind::Failure
+        } else if category.ends_with(".complete") || category.ends_with(".done") {
+            ToastKind::Success
+        } else if notification.urgency >= 2 {
+            ToastKind::Warning
+        } else {
+            ToastKind::Information
+        };
+        // A title is one line, shortened to what fits beside the age.
+        let title = ellipsize(
+            if notification.summary.is_empty() {
+                &notification.app
+            } else {
+                &notification.summary
+            },
+            40,
+        );
+        let detail = notification.body.lines().next().unwrap_or("").to_owned();
+        let source = Some((notification.app.clone(), notification.id));
+        // One that takes the place of one shown before keeps its place.
+        let mut replaced = false;
+        for toast in self
+            .toasts
+            .iter_mut()
+            .chain(self.kept_back.iter_mut())
+            .chain(self.history.iter_mut())
+        {
+            // Only the application that sent it replaces it.
+            if toast.source == source && notification.replaces {
+                toast.kind = kind;
+                toast.title = title.clone();
+                toast.detail = ellipsize(&detail, toast::DETAIL_FITS);
+                toast.actions = actions.clone();
+                toast.resident = notification.resident;
+                toast.at = Some(std::time::SystemTime::now());
+                if toast.until.is_some() {
+                    toast.until = until;
+                }
+                replaced = true;
+            }
+        }
+        if replaced {
+            // A replaced notification is new again: first in the centre.
+            if let Some(at) = self.history.iter().position(|toast| toast.source == source) {
+                let toast = self.history.remove(at);
+                self.history.insert(0, toast);
+            }
+            self.sync_control_glass();
+            return self.sync_toast_surface();
+        }
+        let labels: Vec<(&str, &str)> = actions
+            .iter()
+            .map(|action| (action.label.as_str(), action.key.as_str()))
+            .collect();
+        let id = self.notify(kind, &title, detail, &labels);
+        for toast in self
+            .toasts
+            .iter_mut()
+            .chain(self.kept_back.iter_mut())
+            .chain(self.history.iter_mut())
+        {
+            if toast.id == id {
+                toast.source = source.clone();
+                toast.resident = notification.resident;
+                toast.until = until;
+            }
+        }
+        self.sync_toast_surface()
+    }
+
+    /// Sends a signal to an application through the notification service.
+    fn signal(
+        &self,
+        send: impl std::future::Future<Output = Result<(), String>> + Send + 'static,
+    ) -> Task<Message> {
+        Task::perform(send, Message::ServiceSent)
+    }
+
+    /// Takes a notification away (shown, kept back and kept), telling its application
+    /// why when it sent it.
+    fn take_notification(&mut self, id: u32, why: crate::notifications::Closed) -> Task<Message> {
+        let source = self
+            .toasts
+            .iter()
+            .chain(self.kept_back.iter())
+            .chain(self.history.iter())
+            .find(|toast| toast.id == id)
+            .and_then(|toast| toast.source.clone());
+        self.toasts.retain(|toast| toast.id != id);
+        self.kept_back.retain(|toast| toast.id != id);
+        self.history.retain(|toast| toast.id != id);
+        let told = match (source, self.service.clone()) {
+            (Some((_, number)), Some(connection)) => {
+                self.signal(crate::notifications::closed(connection, number, why))
+            }
+            _ => Task::none(),
+        };
+        Task::batch([self.sync_toast_surface(), told, self.sync_control_glass_task()])
+    }
+
+    fn sync_control_glass_task(&mut self) -> Task<Message> {
+        self.sync_control_glass();
+        Task::none()
+    }
+
+    /// Tells the compositor where the control centre's glass is: its panel and the cards
+    /// of the notification column.
+    fn sync_control_glass(&mut self) {
+        let (Some(screen), Some(_)) = (self.screen, self.control_surface) else {
+            return;
+        };
+        let (position, reserved) = (self.appearance.taskbar_position, self.taskbar_reserved());
+        let (left, top) = control::place(screen, position, reserved);
+        let mut places = vec![(
+            left as i32,
+            top as i32,
+            control::WIDTH as i32,
+            control::HEIGHT as i32,
+        )];
+        for (x, y, width, height) in control::cards(screen, position, reserved, &self.history) {
+            places.push((x as i32, y as i32, width as i32, height as i32));
+        }
+        if self.control_glass.as_ref() == Some(&places) {
+            return;
+        }
+        let regions = places
+            .iter()
+            .enumerate()
+            .map(|(index, place)| GlassRegion {
+                x: place.0,
+                y: place.1,
+                width: place.2,
+                height: place.3,
+                radius: if index == 0 {
+                    control::CORNER as u16
+                } else {
+                    control::CARD_CORNER as u16
+                },
+                shadow: GlassShadow::None,
+                blur: GlassBlur::Panel,
+            })
+            .collect();
+        self.control_glass = Some(places);
+        channel::send(&ShellMessage::Glass {
+            namespace: "amity-control".to_owned(),
+            regions,
+        });
+    }
+
+    /// Reads what the control centre shows of the computer, off the interface's thread.
+    fn read_control(&mut self) -> Task<Message> {
+        self.control_age = 0;
+        self.control_reading = true;
+        on_worker(|| Some(Box::new(ControlReading::read())), Message::ControlRead)
+    }
+
+    /// Asks for a slider's value (0 brightness, 1 volume): at once when no change of it
+    /// is under way, else when that one has ended (only the last value wanted).
+    fn slide(&mut self, slider: usize, fraction: f32) -> Task<Message> {
+        self.slid_at = Some(std::time::Instant::now());
+        if self.slider_out[slider] {
+            self.slider_wanted[slider] = Some(fraction);
+            return Task::none();
+        }
+        self.slider_out[slider] = true;
+        let light = self.control.as_ref().and_then(|centre| centre.backlight.clone());
+        on_worker(
+            move || {
+                Some(match (slider, light) {
+                    (0, Some(light)) => crate::machine::set_brightness(&light, fraction).err(),
+                    (0, None) => None,
+                    _ => crate::status::set_volume(fraction).err(),
+                })
+            },
+            move |problem: Option<Option<String>>| Message::SliderDone(slider, problem.flatten()),
+        )
+    }
+
+    /// Whether a slider was moved a moment ago: a reading does not move it back then.
+    fn sliding(&self) -> bool {
+        self.slid_at
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(1500))
+    }
+
+    fn open_control(&mut self) -> Task<Message> {
+        if self.control_surface.is_some() {
+            return Task::none();
+        }
+        let close = Task::batch([
+            self.close_launcher(),
+            self.close_power(),
+            self.close_offline(),
+            self.close_sheet(),
+            self.close_calendar(),
+            self.close_wifi(),
+        ]);
+        self.control = Some(ControlCentre::default());
+        // How busy the processor is is between two readings of this opening.
+        self.cpu_before = None;
+        // The notifications shown at the top right are seen now: they go from there and
+        // stay in the notification centre (screenshot 09 shows none beside it).
+        self.toasts.clear();
+        let toasts = self.sync_toast_surface();
+        let id = window::Id::unique();
+        self.control_surface = Some(id);
+        self.control_glass = None;
+        self.sync_control_glass();
+        self.bar.control_open = true;
+        let read = self.read_control();
+        let open = Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: Some((0, 0)),
+                layer: Layer::Overlay,
+                anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                output_option: OutputOption::Active,
+                events_transparent: false,
+                namespace: Some("amity-control".to_owned()),
+            },
+            id,
+        });
+        Task::batch([close, toasts, read, open])
+    }
+
+    fn close_control(&mut self) -> Task<Message> {
+        self.control = None;
+        self.control_glass = None;
+        self.bar.control_open = false;
+        match self.control_surface.take() {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
+        }
+    }
+
+    /// Asks the system for something from the control centre, off the interface's
+    /// thread; one thing at a time.
+    fn ask_from_control(
+        &mut self,
+        saying: &str,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> Task<Message> {
+        let Some(centre) = &mut self.control else {
+            return Task::none();
+        };
+        if centre.busy.is_some() {
+            return Task::none();
+        }
+        centre.busy = Some(saying.to_owned());
+        centre.problem = None;
+        self.control_task += 1;
+        let task = self.control_task;
+        on_worker(
+            move || Some(work().err()),
+            move |done: Option<Option<String>>| {
+                Message::ControlDone(
+                    task,
+                    done.unwrap_or_else(|| Some("The request ended unexpectedly.".to_owned())),
+                )
+            },
+        )
+    }
+
+    /// When the focus timer ends, on the user's clock ("01:00"), while it runs.
+    fn focus_ends(&self) -> Option<String> {
+        let left = self
+            .focus_until?
+            .checked_duration_since(std::time::Instant::now())?;
+        let ends = Local::now() + chrono::Duration::from_std(left).ok()?;
+        Some(ends.format("%H:%M").to_string())
     }
 
     /// Starts Settings, on one of its pages or where it opens by itself.
@@ -1550,6 +1950,7 @@ impl Shell {
         Subscription::batch([
             Subscription::run(channel::events).map(Message::Channel),
             Subscription::run(minute_ticks),
+            Subscription::run(crate::notifications::service).map(Message::Service),
             Subscription::run_with(self.desktop_places.clone(), crate::desktop::watch)
                 .map(Message::DesktopRead),
             iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::SettingsTick),
@@ -1590,6 +1991,31 @@ impl Shell {
             let (position, reserved) = (self.appearance.taskbar_position, self.taskbar_reserved());
             match &self.calendar {
                 Some(state) => responsive(move |size| calendar::view(state, size, position, reserved)).into(),
+                None => space().into(),
+            }
+        } else if Some(id) == self.control_surface {
+            let (position, reserved) = (self.appearance.taskbar_position, self.taskbar_reserved());
+            match &self.control {
+                Some(centre) => {
+                    let focus_until = self.focus_ends();
+                    let (status, amity, history) = (self.status, self.amity, &self.history);
+                    responsive(move |size| {
+                        control::view(
+                            control::Shown {
+                                centre,
+                                status,
+                                amity,
+                                focus_until: focus_until.clone(),
+                                notifications: history,
+                                now: std::time::SystemTime::now(),
+                            },
+                            size,
+                            position,
+                            reserved,
+                        )
+                    })
+                    .into()
+                }
                 None => space().into(),
             }
         } else if Some(id) == self.wifi_surface {
@@ -1715,6 +2141,27 @@ impl Shell {
         self.wifi_glass.filter(|_| self.wifi_surface.is_some())
     }
 
+    /// The control centre, while it is on the screen.
+    pub fn control_centre(&self) -> Option<&ControlCentre> {
+        self.control.as_ref().filter(|_| self.control_surface.is_some())
+    }
+
+    /// When the focus timer ends, while it runs.
+    pub fn focus_end(&self) -> Option<String> {
+        self.focus_ends()
+    }
+
+    /// The titles of the notifications that are kept for the notification centre, the
+    /// newest first.
+    pub fn kept_titles(&self) -> Vec<&str> {
+        self.history.iter().map(|toast| toast.title.as_str()).collect()
+    }
+
+    /// Whether the notification service is on the bus.
+    pub fn serving(&self) -> bool {
+        self.service.is_some()
+    }
+
     /// The titles of the notifications that are shown, the newest first.
     pub fn toast_titles(&self) -> Vec<&str> {
         self.toasts.iter().map(|toast| toast.title.as_str()).collect()
@@ -1723,7 +2170,24 @@ impl Shell {
     /// [`Shell::update`], after which what the shell shows is written for tests when
     /// the environment asks for that.
     pub fn update_and_report(&mut self, message: Message) -> Task<Message> {
-        let task = self.update(message);
+        let mut task = self.update(message);
+        if !self.closing.is_empty() {
+            let numbers = std::mem::take(&mut self.closing);
+            if let Some(connection) = self.service.clone() {
+                let told = self.signal(async move {
+                    for number in numbers {
+                        crate::notifications::closed(
+                            connection.clone(),
+                            number,
+                            crate::notifications::Closed::Dismissed,
+                        )
+                        .await?;
+                    }
+                    Ok(())
+                });
+                task = Task::batch([task, told]);
+            }
+        }
         if let Some(path) = &self.state_file {
             crate::debug::write(path, self);
         }
@@ -1794,6 +2258,7 @@ impl Shell {
         );
         self.bar.calendar_open = self.calendar_surface.is_some();
         self.bar.wifi_open = self.wifi_surface.is_some();
+        self.bar.control_open = self.control_surface.is_some();
         // The status symbols say what the system said last; where it said nothing (no
         // Wi-Fi device, no sound server, no battery) there is no symbol, and without any
         // the taskbar has no place for them.
@@ -2022,6 +2487,7 @@ impl Shell {
             self.close_sheet(),
             self.close_calendar(),
             self.close_wifi(),
+            self.close_control(),
         ]);
         // Rescan on every open, so newly installed applications appear.
         self.catalogue = amity_apps::installed_applications();
@@ -2242,6 +2708,7 @@ impl Shell {
             self.close_sheet(),
             self.close_calendar(),
             self.close_wifi(),
+            self.close_control(),
         ]);
         if self.power.is_none() {
             let user = std::env::var("USER").unwrap_or_default();
@@ -2407,6 +2874,7 @@ impl Shell {
             .or(self.sheet_surface)
             .or(self.calendar_surface)
             .or(self.wifi_surface)
+            .or(self.control_surface)
             .or(self.offline_surface)
             .or(self.launcher)
     }
@@ -2442,7 +2910,14 @@ impl Shell {
                     let launcher = self.close_launcher();
                     let power = self.close_power();
                     let sheet = self.update(Message::CloseSheet);
-                    Task::batch([launcher, power, sheet, self.update(Message::CloseOffline)])
+                    let control = self.close_control();
+                    Task::batch([
+                        launcher,
+                        power,
+                        sheet,
+                        control,
+                        self.update(Message::CloseOffline),
+                    ])
                 }
                 CompositorMessage::Power => self.open_power(),
                 CompositorMessage::ShortcutSheet => {
@@ -2456,6 +2931,7 @@ impl Shell {
                     Ok(()) => Task::none(),
                     Err(problem) => self.say_not_started("Settings", problem),
                 },
+                CompositorMessage::ControlCenter => self.update(Message::ToggleControl),
                 CompositorMessage::OpenTerminal => self.start_terminal(),
                 CompositorMessage::RunShortcut { keys } => self.run_shortcut(&keys),
                 CompositorMessage::Unknown => Task::none(),
@@ -2509,7 +2985,36 @@ impl Shell {
                     }
                     _ => Task::none(),
                 };
-                let focus = Task::batch([focus, status, networks]);
+                // While the control centre is open it is read every two seconds.
+                let centre = match &self.control {
+                    Some(_) => {
+                        self.control_age = self.control_age.saturating_add(1);
+                        // One reading at a time, unless one has not come back for long.
+                        let due = if self.control_reading {
+                            self.control_age >= 20
+                        } else {
+                            self.control_age >= 2
+                        };
+                        if due {
+                            self.read_control()
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    None => Task::none(),
+                };
+                // Applications' notifications leave the top right when their time is up;
+                // they stay in the notification centre.
+                let now = std::time::Instant::now();
+                let shown = self.toasts.len();
+                self.toasts
+                    .retain(|toast| toast.until.is_none_or(|until| until > now));
+                let expired = if self.toasts.len() == shown {
+                    Task::none()
+                } else {
+                    self.sync_toast_surface()
+                };
+                let focus = Task::batch([focus, status, networks, centre, expired]);
                 self.clear_old_trash();
                 let stamp = Appearance::stamp();
                 if stamp == self.appearance_stamp {
@@ -2578,6 +3083,12 @@ impl Shell {
                     self.wifi = None;
                     self.wifi_glass = None;
                     self.bar.wifi_open = false;
+                }
+                if Some(id) == self.control_surface {
+                    self.control_surface = None;
+                    self.control = None;
+                    self.control_glass = None;
+                    self.bar.control_open = false;
                 }
                 if Some(id) == self.toast_surface {
                     self.toast_surface = None;
@@ -2833,6 +3344,7 @@ impl Shell {
                     self.sync_offline_glass();
                     self.sync_calendar_glass();
                     self.sync_wifi_glass();
+                    self.sync_control_glass();
                 }
                 Task::none()
             }
@@ -3105,6 +3617,189 @@ impl Shell {
                 self.sync_wifi_glass();
                 Task::batch([self.read_wifi(false), status, focus])
             }
+            Message::ToggleControl => {
+                if self.control_surface.is_some() {
+                    self.close_control()
+                } else {
+                    self.open_control()
+                }
+            }
+            Message::CloseControl => self.close_control(),
+            Message::ControlRead(reading) => {
+                self.control_reading = false;
+                let sliding = self.sliding();
+                let (Some(centre), Some(reading)) = (&mut self.control, reading) else {
+                    return Task::none();
+                };
+                let reading = *reading;
+                // How busy the processor was since the reading before.
+                centre.cpu = match (self.cpu_before, reading.cpu) {
+                    (Some(before), Some(now)) => crate::machine::cpu_load(before, now).or(centre.cpu),
+                    _ => centre.cpu,
+                };
+                self.cpu_before = reading.cpu.or(self.cpu_before);
+                centre.wifi = Some(reading.wifi);
+                centre.bluetooth = Some(reading.bluetooth);
+                // While a slider is being moved, what it shows is what was asked for.
+                if !sliding || centre.backlight.is_none() {
+                    centre.backlight = reading.backlight;
+                }
+                centre.memory = reading.memory;
+                centre.battery = reading.battery;
+                Task::none()
+            }
+            Message::ControlWifi => {
+                let on = self
+                    .control
+                    .as_ref()
+                    .and_then(|centre| centre.wifi.as_ref())
+                    .filter(|wifi| wifi.device.is_some())
+                    .map(|wifi| !wifi.enabled);
+                match on {
+                    Some(on) => self.ask_from_control(
+                        if on {
+                            "Turning Wi-Fi on…"
+                        } else {
+                            "Turning Wi-Fi off…"
+                        },
+                        move || amity_net::switch(&amity_net::Nmcli, on),
+                    ),
+                    None => Task::none(),
+                }
+            }
+            Message::ControlAmity => match self.open_settings(Some("amity")) {
+                Ok(()) => self.close_control(),
+                Err(problem) => {
+                    if let Some(centre) = &mut self.control {
+                        centre.problem = Some(problem);
+                    }
+                    Task::none()
+                }
+            },
+            Message::ControlBluetooth => {
+                let on = self
+                    .control
+                    .as_ref()
+                    .and_then(|centre| centre.bluetooth.flatten())
+                    .map(|on| !on);
+                match on {
+                    Some(on) => self.ask_from_control(
+                        if on {
+                            "Turning Bluetooth on…"
+                        } else {
+                            "Turning Bluetooth off…"
+                        },
+                        move || crate::machine::set_bluetooth(on),
+                    ),
+                    None => Task::none(),
+                }
+            }
+            Message::Brightness(fraction) => {
+                let Some(light) = self.control.as_mut().and_then(|centre| centre.backlight.as_mut()) else {
+                    return Task::none();
+                };
+                // The slider moves at once; the level follows.
+                light.level = ((light.highest as f32 * fraction).round() as u32).clamp(1, light.highest);
+                self.slide(0, fraction)
+            }
+            Message::Volume(fraction) => {
+                self.status.volume = Some(fraction);
+                self.refresh_taskbar();
+                self.slide(1, fraction)
+            }
+            Message::SliderDone(slider, problem) => {
+                self.slider_out[slider] = false;
+                if let (Some(problem), Some(centre)) = (problem, &mut self.control) {
+                    centre.problem = Some(problem);
+                }
+                match self.slider_wanted[slider].take() {
+                    Some(fraction) => self.slide(slider, fraction),
+                    None => Task::none(),
+                }
+            }
+            Message::Mute => on_worker(
+                || Some(crate::status::toggle_mute().err()),
+                |problem: Option<Option<String>>| Message::ControlDone(0, problem.flatten()),
+            ),
+            Message::ControlSettings => match self.open_settings(None) {
+                Ok(()) => self.close_control(),
+                Err(problem) => {
+                    if let Some(centre) = &mut self.control {
+                        centre.problem = Some(problem);
+                    }
+                    Task::none()
+                }
+            },
+            Message::ControlPower => {
+                let close = self.close_control();
+                Task::batch([close, self.open_power()])
+            }
+            Message::ControlDone(task, problem) => {
+                // 0: a slider or the sound's symbol, which say only what went wrong.
+                if task != 0 && task != self.control_task {
+                    return Task::none();
+                }
+                if let Some(centre) = &mut self.control {
+                    if task != 0 {
+                        centre.busy = None;
+                    }
+                    if problem.is_some() || task != 0 {
+                        centre.problem = problem;
+                    }
+                }
+                let status = on_worker(crate::status::read_status, Message::StatusRead);
+                Task::batch([self.read_control(), status])
+            }
+            Message::ClearNotifications => {
+                let mut ids: Vec<u32> = self
+                    .history
+                    .iter()
+                    .chain(self.toasts.iter())
+                    .chain(self.kept_back.iter())
+                    .map(|toast| toast.id)
+                    .collect();
+                ids.sort_unstable();
+                ids.dedup();
+                let tasks: Vec<Task<Message>> = ids
+                    .into_iter()
+                    .map(|id| self.take_notification(id, crate::notifications::Closed::Dismissed))
+                    .collect();
+                Task::batch(tasks)
+            }
+            Message::Service(event) => match event {
+                crate::notifications::Event::Ready(connection) => {
+                    self.service = Some(connection);
+                    Task::none()
+                }
+                crate::notifications::Event::Unavailable(why) => {
+                    eprintln!("amity-shell: the notification service is not there: {why}");
+                    Task::none()
+                }
+                crate::notifications::Event::Notify(notification) => {
+                    let shown = self.post_app(notification);
+                    self.sync_control_glass();
+                    shown
+                }
+                crate::notifications::Event::Close(number) => {
+                    let id = self
+                        .history
+                        .iter()
+                        .chain(self.toasts.iter())
+                        .chain(self.kept_back.iter())
+                        .find(|toast| toast.source.as_ref().map(|(_, id)| *id) == Some(number))
+                        .map(|toast| toast.id);
+                    match id {
+                        Some(id) => self.take_notification(id, crate::notifications::Closed::ByCall),
+                        None => Task::none(),
+                    }
+                }
+            },
+            Message::ServiceSent(result) => {
+                if let Err(problem) = result {
+                    eprintln!("amity-shell: an application could not be told: {problem}");
+                }
+                Task::none()
+            }
             Message::ToggleCalendar => {
                 if self.calendar_surface.is_some() {
                     self.close_calendar()
@@ -3182,6 +3877,10 @@ impl Shell {
             }
             Message::Key(id, key) if Some(id) == self.sheet_surface => match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseSheet),
+                _ => Task::none(),
+            },
+            Message::Key(id, key) if Some(id) == self.control_surface => match key {
+                Key::Named(Named::Escape) => self.close_control(),
                 _ => Task::none(),
             },
             Message::Key(id, key) if Some(id) == self.wifi_surface => match key {
@@ -3273,7 +3972,10 @@ impl Shell {
                 self.desktop_pressed = None;
                 Task::none()
             }
-            Message::StatusRead(status) => {
+            Message::StatusRead(mut status) => {
+                if self.sliding() {
+                    status.volume = self.status.volume.or(status.volume);
+                }
                 if status != self.status {
                     self.status = status;
                     self.refresh_taskbar();
@@ -3293,8 +3995,59 @@ impl Shell {
                 }
                 None => Task::none(),
             },
+            Message::ToastAction(id, key)
+                if self
+                    .toasts
+                    .iter()
+                    .chain(self.history.iter())
+                    .any(|toast| toast.id == id && toast.source.is_some()) =>
+            {
+                // An application's action goes back to it; "Dismiss" only closes.
+                let number = self
+                    .toasts
+                    .iter()
+                    .chain(self.history.iter())
+                    .find(|toast| toast.id == id)
+                    .and_then(|toast| toast.source.as_ref().map(|(_, number)| *number));
+                let resident = self
+                    .toasts
+                    .iter()
+                    .chain(self.history.iter())
+                    .any(|toast| toast.id == id && toast.resident);
+                if resident && key != "dismiss" {
+                    // It stays: the application is told of the action only.
+                    return match (number, self.service.clone()) {
+                        (Some(number), Some(connection)) => {
+                            self.signal(crate::notifications::invoked(connection, number, key))
+                        }
+                        _ => Task::none(),
+                    };
+                }
+                // The application hears of the action before it hears that the
+                // notification was closed: some wait for the one and end on the other.
+                let told = match (number, self.service.clone()) {
+                    (Some(number), Some(connection)) => self.signal(async move {
+                        if key != "dismiss" {
+                            crate::notifications::invoked(connection.clone(), number, key).await?;
+                        }
+                        crate::notifications::closed(
+                            connection,
+                            number,
+                            crate::notifications::Closed::Dismissed,
+                        )
+                        .await
+                    }),
+                    _ => Task::none(),
+                };
+                self.toasts.retain(|toast| toast.id != id);
+                self.kept_back.retain(|toast| toast.id != id);
+                self.history.retain(|toast| toast.id != id);
+                self.sync_control_glass();
+                Task::batch([told, self.sync_toast_surface()])
+            }
             Message::ToastAction(id, key) => {
                 self.toasts.retain(|toast| toast.id != id);
+                self.history.retain(|toast| toast.id != id);
                 let answer = self
                     .answers
                     .iter()

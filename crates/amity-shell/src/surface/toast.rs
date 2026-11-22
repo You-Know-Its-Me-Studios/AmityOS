@@ -134,6 +134,10 @@ mod tests {
                     key: n.to_string(),
                 })
                 .collect(),
+            source: None,
+            at: None,
+            resident: false,
+            until: None,
         }
     }
 

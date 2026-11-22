@@ -88,6 +88,37 @@ fn volume() -> Option<f32> {
     volume_of(&String::from_utf8_lossy(&asked.stdout))
 }
 
+/// Runs the sound server's tool; what went wrong, in the control centre's words.
+fn wpctl(arguments: &[&str]) -> Result<(), String> {
+    let done = std::process::Command::new("wpctl")
+        .args(arguments)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|error| format!("The sound could not be changed: {error}"))?;
+    if done.success() {
+        Ok(())
+    } else {
+        Err("The sound could not be changed: the sound server refused.".to_owned())
+    }
+}
+
+/// Sets the default output's volume, from 0 to 1.
+pub fn set_volume(fraction: f32) -> Result<(), String> {
+    // A volume that is set is meant to be heard: a muted output is unmuted.
+    wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])?;
+    wpctl(&[
+        "set-volume",
+        "@DEFAULT_AUDIO_SINK@",
+        &format!("{:.2}", fraction.clamp(0.0, 1.0)),
+    ])
+}
+
+/// Mutes the default output, or no longer.
+pub fn toggle_mute() -> Result<(), String> {
+    wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+}
+
 /// What the status symbols say now. It asks the sound server through a program, so it
 /// is not for the interface's thread.
 pub fn read_status() -> Status {

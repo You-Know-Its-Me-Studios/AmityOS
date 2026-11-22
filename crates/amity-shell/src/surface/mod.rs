@@ -2,6 +2,7 @@
 
 pub mod background;
 pub mod calendar;
+pub mod control;
 pub mod launcher;
 pub mod offline;
 pub mod overlay;

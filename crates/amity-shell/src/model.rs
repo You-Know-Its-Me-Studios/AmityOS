@@ -127,6 +127,9 @@ pub struct Taskbar {
     pub calendar_open: bool,
     /// The Wi-Fi picker is open: the Wi-Fi symbol's button is drawn as pressed.
     pub wifi_open: bool,
+    /// The control centre is open: the button of the sound and the battery is drawn as
+    /// pressed.
+    pub control_open: bool,
 }
 
 /// The shortcut sheet (design screenshot 27) while it is open.
@@ -239,6 +242,25 @@ impl CalendarState {
     }
 }
 
+/// The control centre (design screenshot 09) while it is open: what was read of the
+/// computer for it. The taskbar's status, Amity's link, the focus timer and the
+/// notifications are the shell's own and are not copied here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ControlCentre {
+    /// The computer's Wi-Fi as NetworkManager has it; `None` until it was read.
+    pub wifi: Option<amity_net::Wifi>,
+    /// Bluetooth: `None` until read, `Some(None)` when the computer has none, else
+    /// whether it is on.
+    pub bluetooth: Option<Option<bool>>,
+    pub backlight: Option<crate::machine::Backlight>,
+    pub cpu: Option<f32>,
+    pub memory: Option<f32>,
+    pub battery: Option<crate::machine::Battery>,
+    /// What is under way, and what went wrong last.
+    pub busy: Option<String>,
+    pub problem: Option<String>,
+}
+
 /// The Wi-Fi picker above its taskbar button (design screenshot 24), while it is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WifiPicker {
@@ -318,10 +340,8 @@ pub struct DesktopItem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {
-    /// Nothing the shell says yet is a success or a warning.
-    #[allow(dead_code)]
+    /// Applications' notifications: something done (`*.complete`), something urgent.
     Success,
-    #[allow(dead_code)]
     Warning,
     Failure,
     Information,
@@ -346,6 +366,17 @@ pub struct Toast {
     pub age: String,
     /// The first action is the primary one.
     pub actions: Vec<ToastAction>,
+    /// The application that sent it and the number its service gave it; `None` for the
+    /// shell's own.
+    pub source: Option<(String, u32)>,
+    /// When it came, for the notification centre's "2m".
+    pub at: Option<std::time::SystemTime>,
+    /// Whether it stays after one of its actions was pressed (an application's own
+    /// asking).
+    pub resident: bool,
+    /// Until when it stays at the top right; `None` until it is taken away. It stays in
+    /// the notification centre either way.
+    pub until: Option<std::time::Instant>,
 }
 
 /// What the power dialog can do.

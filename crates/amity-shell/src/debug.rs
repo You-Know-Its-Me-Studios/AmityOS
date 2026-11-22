@@ -157,6 +157,22 @@ pub fn state(shell: &Shell) -> Value {
                 "problem": picker.problem,
             })
         }),
+        "control": shell.control_centre().map(|centre| json!({
+            "wifi": centre.wifi.as_ref().map(|wifi| json!({
+                "enabled": wifi.enabled,
+                "connected": wifi.connected.as_ref().map(|network| network.ssid.clone()),
+            })),
+            "bluetooth": centre.bluetooth,
+            "brightness": centre.backlight.as_ref().map(|light| light.level),
+            "cpu": centre.cpu,
+            "memory": centre.memory,
+            "battery": centre.battery.as_ref().map(crate::machine::battery_line),
+            "focus_until": shell.focus_end(),
+            "busy": centre.busy,
+            "problem": centre.problem,
+        })),
+        "notifications": shell.kept_titles(),
+        "serving": shell.serving(),
         "desktop": shell.desktop_items().iter().map(|(name, selected)| json!({
             "name": name,
             "selected": selected,
