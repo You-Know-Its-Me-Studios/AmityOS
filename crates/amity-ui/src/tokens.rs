@@ -321,6 +321,13 @@ pub mod shadow {
         blur: 110.0,
         color: Color::BLACK.at(85),
     };
+    /// The dialog that says an application quit unexpectedly (screenshot 23), fitted
+    /// under its panel: a Gaussian of 60 px, 42 px down, 68 %.
+    pub const CRASH: Shadow = Shadow {
+        offset_y: 42.0,
+        blur: 120.0,
+        color: Color::BLACK.at(68),
+    };
     /// A menu (screenshot 20), drawn by `amity_ui::shadow::cast`. Fitted on the Files
     /// window under the "Open with" menu: a Gaussian of 46 px, 14 px down, 78 %.
     pub const MENU: Shadow = Shadow {
@@ -347,6 +354,8 @@ pub mod veil {
     use super::Color;
     pub const WINDOW: Color = Color::rgb(0x04_04_16).at(44);
     pub const DIALOG: Color = Color::rgb(0x04_01_0F).at(35);
+    /// Behind the dialog that says an application quit unexpectedly (screenshot 23).
+    pub const CRASH: Color = Color::rgb(0x05_03_12).at(55);
 }
 
 /// Motion (inferred from the design language; no screenshot shows motion).

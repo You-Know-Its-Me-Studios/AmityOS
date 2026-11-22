@@ -172,6 +172,9 @@ icons! {
     Restart => "own/restart",
     SignOut => "own/sign-out",
     Timer => "own/timer",
+    // Filled triangles: a disclosure that is open, and one that is closed (screenshot 23).
+    TriangleDown => "own/triangle-down",
+    TriangleRight => "own/triangle-right",
     // A clock with a bar above it: the focus timer of the calendar (screenshot 25).
     FocusTimer => "own/focus-timer",
     VolumeLoud => "own/volume-loud",
